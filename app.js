@@ -1,6 +1,12 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
+const PULT_SUPABASE_URL = "https://zzcxyfgjkmpehuodreeu.supabase.co";
+// Supabase publishable keys identify the project. The server still verifies every user's session.
+const PULT_SUPABASE_PUBLIC_KEY = "sb_publishable_aBH1w5JzeRESNYOVoEiDPw_KoATGQ3S";
+const PULT_SESSION_KEY = "pult-upravleniya:owner-session:v1";
+let ownerRefresh = null;
+
 const DATA_KEY = "pult-upravleniya:demo:v1";
 const SOURCE_KEY = "pult-upravleniya:sheet:v1";
 const SHEET_SNAPSHOT_KEY = "pult-upravleniya:sheet-snapshot:v1";
@@ -337,7 +343,7 @@ function renderSales(end) {
     ? "Последняя загрузка: " + rateUpdateFormat.format(readAt) + " (Екатеринбург). "
     : "";
   let status;
-  if (mode !== "google") status = "Подключите Google Таблицу в формате «Дневной (РНП)», чтобы увидеть продажи.";
+  if (mode !== "google") status = "Войдите в Пульт, чтобы увидеть рабочие показатели.";
   else if (source.format !== RNP_FORMAT) status = "Для продаж нужен формат таблицы «Дневной (РНП)».";
   else if (!navigator.onLine) status = saved + "Нет интернета.";
   else if (phase === "loading") status = saved + (isMonthly ? "Загружаем чистую прибыль за месяц…" : "Загружаем продажи…");
@@ -346,13 +352,15 @@ function renderSales(end) {
     status = (isMonthly ? "P&L26" : "Недельная динамика") + " · обновлено в " + clockFormat.format(readAt) + " по Екатеринбургу.";
     if (isMonthly && thisMonth.net === null) status += " За этот месяц данных нет.";
     if (!isMonthly && !selected.length) status += " За этот период данных нет.";
-  } else status = saved + "Для свежих цифр нажмите «Загрузить продажи», затем «Продолжить с Google».";
+  } else status = saved + (source.managed
+    ? "Для обновления войдите в Пульт."
+    : "Для свежих цифр нажмите «Загрузить продажи», затем «Продолжить с Google».");
   if (isMonthly ? monthlySalesSaveFailed : salesSaveFailed) status += " Устройство не сохранило копию продаж.";
   byId("sales-status").textContent = status;
   const retry = byId("retry-sales");
   retry.hidden = mode !== "google" || source?.format !== RNP_FORMAT || !navigator.onLine
     || (phase !== "error" && phase !== "connect");
-  retry.textContent = authorized() ? "Повторить" : "Загрузить продажи";
+  retry.textContent = (source?.managed ? readOwnerSession() : authorized()) ? "Повторить" : "Загрузить продажи";
   if (isMonthly) {
     byId("sales-net").textContent = money(thisMonth?.net ?? null);
     byId("sales-net-coverage").hidden = true;
@@ -385,8 +393,8 @@ function render() {
   byId("source-status").textContent = sourceText(count);
   byId("retry").hidden = mode !== "google" || googlePhase !== "error";
   byId("return-demo").hidden = mode !== "google";
-  byId("open-source").textContent = mode === "google" && googlePhase === "ready"
-    ? "Настроить Google Таблицу" : "Подключить Google Таблицу";
+  byId("return-demo").textContent = source?.managed ? "Выйти и удалить сохранённые цифры" : "Удалить копию и перейти к пробным данным";
+  byId("open-source").textContent = source?.managed && mode === "google" ? "Доступ к Пульту" : "Войти в Пульт";
 
   const gaps = [];
   for (const field of ["profit", "revenue", ...forecastDetails]) {
@@ -819,16 +827,149 @@ async function fetchMonthlySales(valuesUrl, request, token) {
 }
 
 function refreshMonthlySales() {
+  if (source?.managed) return void refreshOwnerDashboard();
   if (!authorized() || mode !== "google" || source.format !== RNP_FORMAT || !navigator.onLine) return;
   const valuesUrl = "https://sheets.googleapis.com/v4/spreadsheets/" + source.sheetId + "/values";
   void fetchMonthlySales(valuesUrl, requestNumber, authorization.token);
 }
 
+function readOwnerSession() {
+  try {
+    const session = JSON.parse(localStorage.getItem(PULT_SESSION_KEY));
+    return session?.refresh_token && session?.access_token ? session : null;
+  } catch {
+    return null;
+  }
+}
+
+async function requestOwnerSession(grant, body) {
+  const response = await fetch(PULT_SUPABASE_URL + "/auth/v1/token?grant_type=" + grant, {
+    method: "POST", cache: "no-store", signal: AbortSignal.timeout(15000),
+    headers: { apikey: PULT_SUPABASE_PUBLIC_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const error = new Error("Supabase Auth request failed");
+    error.status = response.status;
+    throw error;
+  }
+  const { access_token, refresh_token, expires_at, expires_in } = await response.json();
+  if (!access_token || !refresh_token) throw new Error("Supabase Auth token missing");
+  return { access_token, refresh_token, expires_at: expires_at ?? Date.now() / 1000 + expires_in };
+}
+
+async function renewOwnerSession(previous, attempt) {
+  const renew = async () => {
+    const latest = readOwnerSession();
+    if (attempt !== requestNumber || !latest) return null;
+    if (latest.refresh_token !== previous.refresh_token && latest.expires_at > Date.now() / 1000 + 30) return latest;
+    const session = await requestOwnerSession("refresh_token", { refresh_token: latest.refresh_token });
+    if (attempt !== requestNumber || readOwnerSession()?.refresh_token !== latest.refresh_token) return null;
+    localStorage.setItem(PULT_SESSION_KEY, JSON.stringify(session));
+    return session;
+  };
+  return navigator.locks ? navigator.locks.request(PULT_SESSION_KEY, renew) : renew();
+}
+
+async function fetchOwnerDashboard(session) {
+  const response = await fetch(PULT_SUPABASE_URL + "/functions/v1/pult-metrics", {
+    cache: "no-store", signal: AbortSignal.timeout(30000),
+    headers: { apikey: PULT_SUPABASE_PUBLIC_KEY, Authorization: "Bearer " + session.access_token },
+  });
+  if (!response.ok) {
+    const error = new Error("Supabase dashboard request failed");
+    error.status = response.status;
+    throw error;
+  }
+  return response.json();
+}
+
+function applyOwnerDashboard(data) {
+  const overview = parseRnpSheet(data.forecast.valueRanges);
+  const sales = parseSalesSheet(data.sales.values);
+  const monthStart = currentMonthStart();
+  const [starts, profits] = data.month.valueRanges;
+  const monthIndex = (starts.values?.[0] ?? []).findIndex((value) => sheetDate(value) === monthStart);
+  const monthProfit = profits.values?.[0]?.[monthIndex];
+  const net = Number.isFinite(monthProfit) ? Math.round(monthProfit * 100) : null;
+  const loadedAt = new Date();
+
+  source = { client: "supabase", sheetId: "owner", format: RNP_FORMAT, range: "", managed: true };
+  mode = "google";
+  authorization = null;
+  googleRows = overview.records;
+  salesRows = sales;
+  lastRead = salesReadAt = loadedAt;
+  monthlySales = { date: monthStart, net, loadedAt };
+  salesPhase = monthlySalesPhase = "ready";
+  salesSaveFailed = monthlySalesSaveFailed = false;
+  try {
+    saveSheetSnapshot(SHEET_SNAPSHOT_KEY, googleRows, loadedAt, 30);
+    saveSheetSnapshot(SALES_SNAPSHOT_KEY, salesRows, loadedAt, 7);
+    saveSheetSnapshot(MONTHLY_SALES_KEY, [{ date: monthStart, net }], loadedAt, 31);
+    showNotice("");
+  } catch {
+    showNotice("Устройство не сохранило показатели для следующего запуска.", true);
+  }
+  saveSourcePreference();
+  googleStatus("ready", "");
+}
+
+async function refreshOwnerDashboard(newSession) {
+  if (!navigator.onLine) return false;
+  if (ownerRefresh && !newSession) return ownerRefresh;
+  const session = newSession ?? readOwnerSession();
+  if (!session) return false;
+  const attempt = ++requestNumber;
+  if (source?.managed) {
+    salesPhase = monthlySalesPhase = "loading";
+    googleStatus("loading", "Обновляем показатели…");
+  }
+  const pending = (async () => {
+    let active = session;
+    try {
+      if (!newSession && active.expires_at <= Date.now() / 1000 + 30) active = await renewOwnerSession(active, attempt);
+      if (!active || attempt !== requestNumber) return false;
+      let data;
+      try {
+        data = await fetchOwnerDashboard(active);
+      } catch (error) {
+        if (newSession || error.status !== 401) throw error;
+        active = await renewOwnerSession(active, attempt);
+        if (!active || attempt !== requestNumber) return false;
+        data = await fetchOwnerDashboard(active);
+      }
+      if (attempt !== requestNumber) return false;
+      applyOwnerDashboard(data);
+      if (newSession) localStorage.setItem(PULT_SESSION_KEY, JSON.stringify(active));
+      return true;
+    } catch (error) {
+      if (attempt !== requestNumber) return false;
+      if (!newSession && [400, 401, 403].includes(error.status)) localStorage.removeItem(PULT_SESSION_KEY);
+      if (source?.managed) {
+        const signIn = !readOwnerSession();
+        salesPhase = monthlySalesPhase = signIn ? "connect" : "error";
+        const message = signIn ? "Для обновления войдите в Пульт." : "Сервис обновления временно недоступен. Пульт покажет последнюю копию.";
+        salesProblem = monthlySalesProblem = message;
+        googleStatus(signIn ? "connect" : "error", message);
+      }
+      return false;
+    }
+  })();
+  ownerRefresh = pending;
+  try {
+    return await pending;
+  } finally {
+    if (ownerRefresh === pending) ownerRefresh = null;
+  }
+}
+
 async function refreshSheet() {
+  if (source?.managed) return refreshOwnerDashboard();
   if (!authorized()) {
     salesPhase = "connect";
     monthlySalesPhase = "connect";
-    googleStatus("connect", "Для свежих цифр нажмите «Подключить Google Таблицу» → «Продолжить с Google».");
+    googleStatus("connect", "Для свежих цифр откройте ручное подключение и нажмите «Продолжить с Google».");
     return;
   }
   const request = ++requestNumber;
@@ -957,7 +1098,40 @@ byId("apply-setup-link").addEventListener("click", () => {
   byId("source-setup-status").textContent = "Настройки подставлены. Нажмите «Продолжить с Google».";
 });
 
-byId("open-source").addEventListener("click", () => openSheetSetup());
+const ownerDialog = byId("owner-dialog");
+const ownerForm = byId("owner-form");
+function openOwnerDialog() {
+  byId("owner-error").textContent = "";
+  ownerDialog.showModal();
+}
+
+byId("open-source").addEventListener("click", openOwnerDialog);
+byId("manual-google").addEventListener("click", () => {
+  ownerDialog.close();
+  if (source?.managed) openSheetSetup(null);
+  else openSheetSetup();
+});
+
+ownerForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = ownerForm.querySelector('[type="submit"]');
+  button.disabled = true;
+  byId("owner-error").textContent = "";
+  try {
+    const form = new FormData(ownerForm);
+    const session = await requestOwnerSession("password", {
+      email: String(form.get("email")).trim(),
+      password: form.get("password"),
+    });
+    if (await refreshOwnerDashboard(session)) ownerDialog.close();
+    else byId("owner-error").textContent = "Вход не открыл данные Пульта. Проверьте аккаунт или повторите позже.";
+  } catch {
+    byId("owner-error").textContent = "Вход не удался. Проверьте почту, пароль и интернет.";
+  } finally {
+    ownerForm.elements.password.value = "";
+    button.disabled = false;
+  }
+});
 
 sourceForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -1018,7 +1192,9 @@ sourceForm.addEventListener("submit", (event) => {
 
 byId("retry").addEventListener("click", refreshSheet);
 byId("retry-sales").addEventListener("click", () => {
-  if (!authorized()) openSheetSetup();
+  if (source?.managed && !readOwnerSession()) openOwnerDialog();
+  else if (source?.managed) void refreshOwnerDashboard();
+  else if (!authorized()) openSheetSetup();
   else if (salesPeriod === "month") refreshMonthlySales();
   else refreshSheet();
 });
@@ -1035,6 +1211,13 @@ for (const toggle of document.querySelectorAll("[data-sales-days]")) {
 }
 byId("return-demo").addEventListener("click", () => {
   requestNumber += 1;
+  const owner = readOwnerSession();
+  localStorage.removeItem(PULT_SESSION_KEY);
+  if (owner) {
+    void fetch(PULT_SUPABASE_URL + "/auth/v1/logout?scope=local", {
+      method: "POST", headers: { apikey: PULT_SUPABASE_PUBLIC_KEY, Authorization: "Bearer " + owner.access_token },
+    }).catch(() => {});
+  }
   const cleared = clearSheetSnapshot();
   authorization = null;
   mode = "demo";
@@ -1044,7 +1227,9 @@ byId("return-demo").addEventListener("click", () => {
 });
 window.addEventListener("focus", () => {
   if (Date.now() - ratesCheckedAt > 15 * 60_000) loadRates();
-  if (mode === "google" && googlePhase === "ready"
+  if (mode === "google" && source?.managed && (!lastRead || Date.now() - lastRead.getTime() > 60_000)) {
+    void refreshOwnerDashboard();
+  } else if (mode === "google" && !source?.managed && googlePhase === "ready"
     && (!authorized() || Date.now() - lastRead.getTime() > 60_000)) {
     refreshSheet();
   } else {
@@ -1064,6 +1249,7 @@ window.addEventListener("storage", (event) => {
 window.addEventListener("online", () => {
   render();
   loadRates();
+  if (mode === "google" && source?.managed) void refreshOwnerDashboard();
 });
 window.addEventListener("offline", render);
 
@@ -1074,7 +1260,8 @@ try {
     source = JSON.parse(saved);
     if (source?.active) {
       mode = "google";
-      googleMessage = "Для свежих цифр нажмите «Подключить Google Таблицу» → «Продолжить с Google».";
+      googleMessage = source.managed ? "Для обновления войдите в Пульт."
+        : "Для свежих цифр откройте ручное подключение и нажмите «Продолжить с Google».";
       restoreSheetSnapshot();
     }
   }
@@ -1085,6 +1272,7 @@ render();
 loadRates();
 const sheetSetup = sheetSetupFromLink();
 if (sheetSetup) openSheetSetup(sheetSetup);
+else if (mode === "google" && source?.managed) void refreshOwnerDashboard();
 
 function waitForAppActivation(worker) {
   return new Promise((resolve, reject) => {

@@ -197,6 +197,20 @@
       </div>
     </form>
   </dialog>
+  <dialog id="owner-dialog" aria-labelledby="owner-title">
+    <form id="owner-form">
+      <h2 id="owner-title">Войти в Пульт</h2>
+      <p>После входа Пульт будет обновлять рабочие показатели при открытии.</p>
+      <label>Электронная почта<input type="email" name="email" autocomplete="username" required></label>
+      <label>Пароль Пульта<input type="password" name="password" autocomplete="current-password" required></label>
+      <p id="owner-error" class="form-error" role="alert"></p>
+      <div class="button-row dialog-actions">
+        <button class="button button-quiet" id="manual-google" type="button">Ручное подключение Google</button>
+        <button class="button button-outline" type="button" data-close>Отмена</button>
+        <button class="button button-primary" type="submit">Войти</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="source-dialog" aria-labelledby="source-title">
     <form id="source-form">
       <h2 id="source-title">Подключить Google Таблицу</h2>
