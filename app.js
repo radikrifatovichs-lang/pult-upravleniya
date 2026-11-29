@@ -11,10 +11,10 @@ const ZONE = "Asia/Yekaterinburg";
 const fields = ["revenue", "profit", "costs", "ads"];
 const forecastDetails = ["revenue-before", "commission", "cost"];
 const RNP_FORMAT = "rnp-daily";
-const RNP_PROFIT_ROW = 39;
+const RNP_SNAPSHOT_PROFIT_VERSION = 39;
 // Dates, revenue after discount, margin after ads, ads, selling costs, revenue before discount,
 // commission, and cost of goods.
-const RNP_SOURCE_ROWS = [2, 24, RNP_PROFIT_ROW, 51, 100, 23, 95, 99];
+const RNP_SOURCE_ROWS = [25, 47, 62, 74, 123, 46, 118, 122];
 const SALES_RANGE = "'Недельная динамика'!E9:U94";
 const MONTHLY_SALES_RANGES = ["'P&L26'!C3:Y3", "'P&L26'!C175:Y175"];
 const SALES_FIRST_ROW = 9;
@@ -666,8 +666,8 @@ function saveSourcePreference() {
 
 function sourceIdentity({ client, sheetId, format, range }) {
   const identity = [client, sheetId, format, range];
-  // A saved RNP snapshot must use the current definition of profit.
-  if (format === RNP_FORMAT) identity.push(RNP_PROFIT_ROW);
+  // Keep snapshots when the same profit metric moves to a different row.
+  if (format === RNP_FORMAT) identity.push(RNP_SNAPSHOT_PROFIT_VERSION);
   return JSON.stringify(identity);
 }
 
@@ -848,7 +848,7 @@ async function refreshSheet() {
     url.searchParams.set("valueRenderOption", "UNFORMATTED_VALUE");
     if (rnp) {
       for (const row of RNP_SOURCE_ROWS) {
-        url.searchParams.append("ranges", "'Дневной (РНП)'!S" + row + ":CB" + row);
+        url.searchParams.append("ranges", "'Дневной (РНП)'!G" + row + ":BR" + row);
       }
     }
     const response = await fetch(url, {
