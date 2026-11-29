@@ -24,7 +24,7 @@ const labels = {
   costs: "Затраты", ads: "Реклама", commission: "Комиссия WB", cost: "Себестоимость",
 };
 const salesFields = {
-  "revenue-before": 11, margin: 68, revenue: 12, commission: 18, ads: 27,
+  margin: 68, "revenue-before": 11, revenue: 12, commission: 18, ads: 27,
   cost: 28, operations: 32, penalties: 25, net: 94,
 };
 const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", timeZone: "UTC" });
