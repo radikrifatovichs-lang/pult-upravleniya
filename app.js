@@ -194,8 +194,10 @@ async function loadRates() {
   }
 }
 
-function validatedRows(records, optionalFields = []) {
+function validatedRows(records, format) {
   if (!Array.isArray(records) || records.length > 10000) throw new Error("Список записей повреждён или слишком большой.");
+  const isRnp = format === RNP_FORMAT;
+  const optionalFields = isRnp ? forecastDetails : [];
   const dates = new Set();
   return records.map((record) => {
     if (!record || !validDate(record.date) || dates.has(record.date)) {
@@ -205,7 +207,8 @@ function validatedRows(records, optionalFields = []) {
     const row = { date: record.date };
     for (const field of fields) {
       const value = record[field];
-      if (!Number.isInteger(value) || Math.abs(value) > 100_000_000_000 || (field !== "profit" && value < 0)) {
+      const canBeNegative = field === "profit" || (isRnp && field === "revenue");
+      if (!Number.isInteger(value) || Math.abs(value) > 100_000_000_000 || (value < 0 && !canBeNegative)) {
         throw new Error("В списке есть неверные суммы.");
       }
       row[field] = value;
@@ -574,7 +577,8 @@ function sheetDate(value) {
   return match ? [match[3], match[2].padStart(2, "0"), match[1].padStart(2, "0")].join("-") : value.trim();
 }
 
-function parseSheet(values, optionalFields = []) {
+function parseSheet(values, format) {
+  const optionalFields = format === RNP_FORMAT ? forecastDetails : [];
   const records = [];
   let skipped = 0;
   for (const line of values) {
@@ -592,7 +596,7 @@ function parseSheet(values, optionalFields = []) {
     });
     records.push(record);
   }
-  return { records: validatedRows(records, optionalFields), skipped };
+  return { records: validatedRows(records, format), skipped };
 }
 
 function parseRnpSheet(valueRanges) {
@@ -609,7 +613,7 @@ function parseRnpSheet(valueRanges) {
       ? []
       : [date, revenue[index], profit[index], total, adSpend, revenueBefore[index], commission[index], cost[index]];
   });
-  return parseSheet(rows, forecastDetails);
+  return parseSheet(rows, RNP_FORMAT);
 }
 
 function parseSalesSheet(rows) {
@@ -690,7 +694,7 @@ function readSheetSnapshot(key) {
 function restoreSheetSnapshot() {
   const overview = readSheetSnapshot(SHEET_SNAPSHOT_KEY);
   if (overview) {
-    googleRows = validatedRows(overview.records, source.format === RNP_FORMAT ? forecastDetails : []);
+    googleRows = validatedRows(overview.records, source.format);
     lastRead = overview.savedAt;
   }
   const sales = readSheetSnapshot(SALES_SNAPSHOT_KEY);
