@@ -1,19 +1,19 @@
 {
   "version": 1,
-  "updated_at": "2026-12-03T04:34:13+00:00",
+  "updated_at": "2026-12-04T03:44:21+00:00",
   "cbr": {
-    "effective_on": "2026-12-03",
-    "rate": 0.949601,
+    "effective_on": "2026-12-04",
+    "rate": 0.947266,
     "url": "https://www.cbr.ru/scripts/XML_daily.asp"
   },
   "mbank": {
     "cash": {
-      "effective_at": "2026-12-03T08:30:00+06:00",
+      "effective_at": "2026-12-04T08:30:00+06:00",
       "buy_som": 1.0309278350515463,
       "sell_som": 0.9345794392523364
     },
     "cashless": {
-      "effective_at": "2026-12-03T08:30:00+06:00",
+      "effective_at": "2026-12-04T08:30:00+06:00",
       "buy_som": 0.9699321047526673,
       "sell_som": 0.9267840593141798
     }
