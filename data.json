@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "updated_at": "2026-12-04T03:44:21+00:00",
+  "updated_at": "2026-12-05T03:08:30+00:00",
   "cbr": {
-    "effective_on": "2026-12-04",
-    "rate": 0.947266,
+    "effective_on": "2026-12-05",
+    "rate": 0.953439,
     "url": "https://www.cbr.ru/scripts/XML_daily.asp"
   },
   "mbank": {
