@@ -126,19 +126,24 @@ function displayRates(snapshot, savedCopy) {
     return;
   }
   const updated = new Date(snapshot.updated_at);
+  const savedSources = Array.isArray(snapshot.saved_sources) ? snapshot.saved_sources : [];
   const rate = (value) => rateFormat.format(value) + "\u00a0₽";
   byId("cbr-rate").textContent = rate(snapshot.cbr.rate);
-  byId("cbr-date").textContent = "Курс на " + rateDateFormat.format(new Date(snapshot.cbr.effective_on));
+  byId("cbr-date").textContent = "Курс на " + rateDateFormat.format(new Date(snapshot.cbr.effective_on))
+    + (savedSources.includes("cbr") ? " · сохранённый курс" : "");
   const effectiveDates = [];
   for (const [kind, title] of [["cash", "Наличные"], ["cashless", "Безналичные"]]) {
     const value = snapshot.mbank[kind];
     byId("mbank-" + kind).textContent = rate(value.buy_som) + " / " + rate(value.sell_som);
     effectiveDates.push([title, value.effective_at.slice(0, 10)]);
   }
-  byId("mbank-date").textContent = effectiveDates[0][1] === effectiveDates[1][1]
+  const mbankDate = effectiveDates[0][1] === effectiveDates[1][1]
     ? "Курс на " + rateDateFormat.format(new Date(effectiveDates[0][1]))
     : effectiveDates.map(([title, day]) => title + " — " + rateDateFormat.format(new Date(day))).join(" · ");
-  status.textContent = (savedCopy ? "Сохранённая копия · " : "")
+  byId("mbank-date").textContent = mbankDate
+    + (savedSources.includes("mbank") ? " · сохранённый курс" : "");
+  const oldSnapshot = Date.now() - updated.getTime() > 36 * 60 * 60 * 1000;
+  status.textContent = (savedCopy || oldSnapshot ? "Сохранённая копия · " : "")
     + "Обновлено " + rateUpdateFormat.format(updated) + " (Екатеринбург)";
   byId("rates-values").hidden = false;
 }

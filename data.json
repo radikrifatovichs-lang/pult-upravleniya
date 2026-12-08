@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "updated_at": "2026-12-05T03:08:30+00:00",
+  "updated_at": "2026-12-08T08:12:14+00:00",
   "cbr": {
-    "effective_on": "2026-12-05",
-    "rate": 0.953439,
+    "effective_on": "2026-12-08",
+    "rate": 0.951975,
     "url": "https://www.cbr.ru/scripts/XML_daily.asp"
   },
   "mbank": {
@@ -17,5 +17,8 @@
       "buy_som": 0.9699321047526673,
       "sell_som": 0.9267840593141798
     }
-  }
+  },
+  "saved_sources": [
+    "mbank"
+  ]
 }
