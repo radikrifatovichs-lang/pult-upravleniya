@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHandler, normalizeContent, contentHash } from '../supabase/functions/pult-approvals/core.mjs';
+
+const origin = 'https://radikrifatovichs-lang.github.io';
+const env = key => ({PULT_OWNER_ID: 'owner', SUPABASE_URL: 'https://example.supabase.co',
+  SUPABASE_ANON_KEY: 'public', SUPABASE_SERVICE_ROLE_KEY: 'private-test',
+  PULT_APPROVALS_WORKER_TOKEN: 'worker-test-token-long-enough-123456789'}[key]);
+const draft = {category:'promotions', title:'Пробная акция', summary:'Проверить цену',
+  action:'Установить 1200 ₽ для тестового размера 44', details:[{label:'Прибыль',value:'300 ₽'}]};
+class Store {
+  rows = [];
+  async list(work) { return this.rows.filter(r => !work || ['approved','changes_requested'].includes(r.status)); }
+  async get(id) { return structuredClone(this.rows.find(r => r.id === id) ?? null); }
+  async publish(source_key, content, content_hash, expires_at) {
+    const old = this.rows.filter(r => r.source_key === source_key).at(-1);
+    if (old?.content_hash === content_hash && new Date(old.expires_at) > new Date()) return old;
+    if (old?.status === 'executing') throw Object.assign(new Error('busy'), {status:409});
+    if (old) old.status='superseded';
+    const row={id:crypto.randomUUID(),source_key,content,content_hash,expires_at,status:'pending',
+      revision:(old?.revision??0)+1,created_at:new Date().toISOString(),decision:null,comment:'',result:''};
+    this.rows.push(row); return structuredClone(row);
+  }
+  async change(id, expected, patch) {
+    const row=this.rows.find(r => r.id===id);
+    if (!row || Object.entries(expected).some(([k,v])=>row[k]!==v)
+      || (patch.status==='approved' && Date.parse(row.expires_at)<=Date.now())) return null;
+    Object.assign(row,patch);return structuredClone(row);
+  }
+}
+function setup() {
+  const store=new Store();
+  const fetch=async (_url,opts) => Response.json({id:opts.headers.Authorization==='Bearer owner-token'?'owner':'other'});
+  const handle=createHandler(env,fetch,store);
+  const call=(body,worker=false,token='owner-token',requestOrigin=origin)=>handle(new Request('https://example.supabase.co/functions/v1/pult-approvals',{
+    method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(worker?{'x-worker-token':env('PULT_APPROVALS_WORKER_TOKEN')}:{Authorization:'Bearer '+token}),
+      ...(!worker && requestOrigin?{Origin:requestOrigin}:{})},...(body?{body:JSON.stringify(body)}:{})}));
+  const publish=async (content=draft)=>{
+    const res=await call({operation:'publish',source_key:'test:1',content,expires_at:new Date(Date.now()+3600000).toISOString()},true);
+    assert.equal(res.status,200);return (await res.json()).item;
+  };
+  return {store,call,publish,handle};
+}
+
+test('anonymous, other account and foreign origin cannot read or decide', async()=>{
+  const {call,handle}=setup();
+  assert.equal((await handle(new Request('https://example.com'))).status,401);
+  assert.equal((await call(null,false,'other-token')).status,403);
+  assert.equal((await call(null,false,'owner-token','https://evil.example')).status,403);
+});
+test('worker cannot use owner decision route, owner cannot publish',async()=>{
+  const {call}=setup();
+  assert.equal((await call({operation:'decide'},true)).status,403);
+  assert.equal((await call({operation:'publish'})).status,403);
+});
+test('content hash ignores key order but covers exact action and attachments',async()=>{
+  const a=normalizeContent(draft);
+  assert.equal(await contentHash(a),await contentHash(normalizeContent({...draft,category:'promotions'})));
+  assert.notEqual(await contentHash(a),await contentHash(normalizeContent({...draft,action:'Иная цена'})));
+  assert.throws(()=>normalizeContent({...draft,attachments:[{name:'File',url:'javascript:alert(1)',sha256:'a'.repeat(64)}]}));
+});
+test('same publication is idempotent and changed content supersedes approved revision',async()=>{
+  const {publish,store,call}=setup();const first=await publish();const again=await publish();assert.equal(first.id,again.id);
+  assert.equal((await call({operation:'decide',id:first.id,content_hash:first.content_hash,decision:'approve'})).status,200);
+  const next=await publish({...draft,action:'Установить 1300 ₽'});assert.equal(next.revision,2);assert.equal(next.status,'pending');
+  assert.equal(store.rows[0].status,'superseded');
+  assert.equal((await call({operation:'claim',id:first.id,content_hash:first.content_hash,claim_id:crypto.randomUUID()},true)).status,409);
+});
+test('repeat decision is idempotent; competing decision and hash mismatch conflict',async()=>{
+  const {call,publish,store}=setup();const row=await publish();const body={operation:'decide',id:row.id,content_hash:row.content_hash,decision:'approve'};
+  assert.equal((await call(body)).status,200);assert.equal((await call(body)).status,200);
+  assert.equal((await call({...body,decision:'reject'})).status,409);
+  assert.equal((await call({...body,content_hash:'a'.repeat(64)})).status,409);assert.equal(store.rows[0].status,'approved');
+});
+test('custom option needs nonempty comment and authorizes only revision',async()=>{
+  const {call,publish}=setup();const row=await publish();const body={operation:'decide',id:row.id,content_hash:row.content_hash,decision:'revise'};
+  assert.equal((await call({...body,comment:'  '})).status,400);
+  const res=await call({...body,comment:'Цена 1400 ₽'});assert.equal((await res.json()).item.status,'changes_requested');
+  const claim=await call({operation:'claim',id:row.id,content_hash:row.content_hash,claim_id:crypto.randomUUID()},true);
+  assert.equal((await claim.json()).item.status,'revising');
+});
+test('a request to revise can never be reported as a completed external action via needs_review',async()=>{
+  const {call,publish}=setup();const row=await publish();const claim_id=crypto.randomUUID();
+  await call({operation:'decide',id:row.id,content_hash:row.content_hash,decision:'revise',comment:'Нужен новый текст'});
+  await call({operation:'claim',id:row.id,content_hash:row.content_hash,claim_id},true);
+  const finish={operation:'finish',id:row.id,content_hash:row.content_hash,claim_id,result:'Test'};
+  assert.equal((await call({...finish,status:'needs_review'},true)).status,200);
+  assert.equal((await call({...finish,status:'completed'},true)).status,409);
+});
+test('expired approval cannot be answered or claimed',async()=>{
+  const {call,publish,store}=setup();const row=await publish();store.rows[0].expires_at='2020-01-01T00:00:00Z';
+  assert.equal((await call({operation:'decide',id:row.id,content_hash:row.content_hash,decision:'approve'})).status,409);
+  store.rows[0].status='approved';
+  assert.equal((await call({operation:'claim',id:row.id,content_hash:row.content_hash,claim_id:crypto.randomUUID()},true)).status,409);
+});
+test('two worker claims acquire only once, repeated claim never authorizes a second run',async()=>{
+  const {call,publish}=setup();const row=await publish();await call({operation:'decide',id:row.id,content_hash:row.content_hash,decision:'approve'});
+  const body={operation:'claim',id:row.id,content_hash:row.content_hash,claim_id:crypto.randomUUID()};
+  const responses=await Promise.all([call(body,true),call(body,true)]);
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+  const visible=await (await call()).json();assert.equal(visible.items[0].claim_id,undefined);
+});
+test('execution finishes only with matching claim and exact receipt; unknown result not retried',async()=>{
+  const {call,publish}=setup();const row=await publish();await call({operation:'decide',id:row.id,content_hash:row.content_hash,decision:'approve'});
+  const claim_id=crypto.randomUUID();await call({operation:'claim',id:row.id,content_hash:row.content_hash,claim_id},true);
+  const body={operation:'finish',id:row.id,content_hash:row.content_hash,claim_id,status:'needs_review',result:'Ответ API потерян, нужна сверка'};
+  assert.equal((await call({...body,claim_id:crypto.randomUUID()},true)).status,409);
+  assert.equal((await call(body,true)).status,200);assert.equal((await call(body,true)).status,200);
+  assert.equal((await call({operation:'claim',id:row.id,content_hash:row.content_hash,claim_id},true)).status,409);
+  assert.equal((await call({...body,status:'completed',result:'Проверено чтением: действие выполнено один раз'},true)).status,200);
+});
+test('closed queue unavailable is an error, never a successful empty queue',async()=>{
+  const {call,store}=setup();store.list=async()=>{throw new Error('test-db-down');};
+  assert.equal((await call()).status,503);
+});

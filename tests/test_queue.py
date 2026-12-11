@@ -1,0 +1,75 @@
+import importlib.util
+import json
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+PATH=Path(__file__).resolve().parents[1]/'ops/approvals/pult_queue.py'
+spec=importlib.util.spec_from_file_location('queue_client',PATH)
+queue=importlib.util.module_from_spec(spec);spec.loader.exec_module(queue)
+
+class QueueTests(unittest.TestCase):
+    def test_config_is_private_owned_and_does_not_accept_other_host(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'config.json'
+            path.write_text(json.dumps({'url':queue.API_URL,'token':'x'*40}));path.chmod(0o600)
+            self.assertEqual(queue.read_config(path)['url'],queue.API_URL)
+            path.chmod(0o644)
+            with self.assertRaises(ValueError):queue.read_config(path)
+            path.chmod(0o600)
+            path.write_text(json.dumps({'url':'https://other.example','token':'x'*40}))
+            with self.assertRaises(ValueError):queue.read_config(path)
+
+    def test_claim_attempt_is_created_exclusively_before_network_and_not_retried(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls=[]
+            def lost(body):calls.append(body);raise TimeoutError('no receipt')
+            client=queue.Client({'url':queue.API_URL,'token':'x'*40},Path(tmp),transport=lost)
+            with self.assertRaises(TimeoutError):client.claim('00000000-0000-4000-8000-000000000001','a'*64)
+            with self.assertRaises(ValueError):client.claim('00000000-0000-4000-8000-000000000001','a'*64)
+            self.assertEqual(len(calls),1)
+            self.assertEqual(json.loads(next(Path(tmp).glob('*.json')).read_text())['outcome'],'unknown')
+
+    def test_failed_claim_never_becomes_execution_permission(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client=queue.Client({'url':queue.API_URL,'token':'x'*40},Path(tmp),transport=lambda _: {'error':'claim_conflict'})
+            with self.assertRaises(ValueError):client.claim('00000000-0000-4000-8000-000000000001','a'*64)
+
+    def test_finish_uses_persisted_exact_claim(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls=[]
+            def transport(body):
+                calls.append(body)
+                return {'item':{'id':body['id'],'content_hash':body['content_hash'],
+                    'status':'executing' if body['operation']=='claim' else body['status']}}
+            client=queue.Client({'url':queue.API_URL,'token':'x'*40},Path(tmp),transport=transport)
+            client.claim('00000000-0000-4000-8000-000000000001','a'*64)
+            client.finish('00000000-0000-4000-8000-000000000001','needs_review','Ответ внешнего API потерян')
+            self.assertEqual(calls[0]['claim_id'],calls[1]['claim_id'])
+            self.assertEqual(calls[1]['status'],'needs_review')
+
+    def test_gate_wakes_only_for_new_authorized_work_or_stale_claim(self):
+        now=datetime.now(timezone.utc)
+        def row(status,expires=1,started=0):
+            return {'id':status,'status':status,'expires_at':(now+timedelta(hours=expires)).isoformat(),
+                'started_at':(now-timedelta(hours=started)).isoformat()}
+        self.assertFalse(queue.work_state([row('pending'),row('rejected')],now)['wakeAgent'])
+        expired=queue.work_state([row('pending',-1),row('approved',-1)],now)
+        self.assertTrue(expired['wakeAgent']);self.assertEqual(expired['expired_ids'],['pending','approved'])
+        self.assertTrue(queue.work_state([row('approved')],now)['wakeAgent'])
+        self.assertTrue(queue.work_state([row('changes_requested',-1)],now)['wakeAgent'])
+        result=queue.work_state([row('executing',started=1)],now)
+        self.assertEqual(result['stale_claims'],['executing'])
+        self.assertTrue(result['wakeAgent'])
+
+    def test_publish_requires_exact_scope_and_builds_stable_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls=[]
+            client=queue.Client({'url':queue.API_URL,'token':'x'*40},Path(tmp),transport=lambda body:calls.append(body) or {'item':{'id':'test'}})
+            with self.assertRaises(ValueError):client.publish({'source_key':'other:1','content':{'title':'missing action'}})
+            result=client.publish({'source_key':'other:1','content':{'title':'Example','category':'other','summary':'Test','action':'Prepare exact report'}})
+            self.assertEqual(calls[0]['source_key'],'other:1');self.assertIn('#approvals/test',result['url'])
+
+if __name__=='__main__':unittest.main()

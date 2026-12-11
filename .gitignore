@@ -1,3 +1,5 @@
 /BRIEF.md
 /pult-upravleniya-*.json
 .DS_Store
+__pycache__/
+*.pyc

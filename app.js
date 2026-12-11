@@ -321,10 +321,21 @@ function renderRows(selected, useForecastDetails) {
 }
 
 function showSales(show) {
-  byId("overview-panel").hidden = show;
-  byId("sales-panel").hidden = !show;
-  byId("show-overview").setAttribute("aria-pressed", String(!show));
-  byId("show-sales").setAttribute("aria-pressed", String(show));
+  showView(show ? "sales" : "overview");
+}
+
+function showView(view) {
+  for (const name of ["overview", "sales", "approvals"]) {
+    byId(name + "-panel").hidden = name !== view;
+    byId("show-" + name).setAttribute("aria-pressed", String(name === view));
+  }
+  if (view === "approvals") {
+    if (!location.hash.startsWith("#approvals")) history.replaceState(null, "", "#approvals");
+    window.PultApprovals.open();
+  } else {
+    window.PultApprovals.close();
+    if (location.hash.startsWith("#approvals")) history.replaceState(null, "", location.pathname + location.search);
+  }
 }
 
 function renderSales(end) {
@@ -888,6 +899,34 @@ async function fetchOwnerDashboard(session) {
   return response.json();
 }
 
+async function requestOwnerQueue(body, isCurrent = () => true) {
+  if (!navigator.onLine) throw Object.assign(new Error("offline"), { status: 0 });
+  let session = readOwnerSession();
+  if (!session) throw Object.assign(new Error("sign_in_required"), { status: 401 });
+  const attempt = requestNumber;
+  if (session.expires_at <= Date.now() / 1000 + 30) session = await renewOwnerSession(session, attempt);
+  if (!session) throw Object.assign(new Error("sign_in_required"), { status: 401 });
+  for (let retry = 0; retry < 2; retry++) {
+    if (attempt !== requestNumber || !readOwnerSession() || !isCurrent()) {
+      throw Object.assign(new Error("session_changed"), { status: 401 });
+    }
+    const response = await fetch(PULT_SUPABASE_URL + "/functions/v1/pult-approvals", {
+      method: body ? "POST" : "GET", cache: "no-store", signal: AbortSignal.timeout(25000),
+      headers: { apikey: PULT_SUPABASE_PUBLIC_KEY, Authorization: "Bearer " + session.access_token,
+        "Content-Type": "application/json" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (response.status === 401 && retry === 0) {
+      if (attempt !== requestNumber || !isCurrent()) throw Object.assign(new Error("session_changed"), { status: 401 });
+      session = await renewOwnerSession(session, attempt);
+      if (session) continue;
+    }
+    if (!response.ok) throw Object.assign(new Error("queue_request_failed"), { status: response.status });
+    return response.json();
+  }
+  throw Object.assign(new Error("sign_in_required"), { status: 401 });
+}
+
 function applyOwnerDashboard(data) {
   const overview = parseRnpSheet(data.forecast.valueRanges);
   const sales = parseSalesSheet(data.sales.values);
@@ -965,6 +1004,7 @@ async function refreshOwnerDashboard(newSession) {
     return await pending;
   } finally {
     if (ownerRefresh === pending) ownerRefresh = null;
+    window.dispatchEvent(new Event("pult-session"));
   }
 }
 
@@ -1204,6 +1244,7 @@ byId("retry-sales").addEventListener("click", () => {
 });
 byId("show-overview").addEventListener("click", () => showSales(false));
 byId("show-sales").addEventListener("click", () => showSales(true));
+byId("show-approvals").addEventListener("click", () => showView("approvals"));
 document.querySelector(".brand").addEventListener("click", () => showSales(false));
 for (const toggle of document.querySelectorAll("[data-sales-days]")) {
   toggle.addEventListener("click", () => {
@@ -1217,6 +1258,7 @@ byId("return-demo").addEventListener("click", () => {
   requestNumber += 1;
   const owner = readOwnerSession();
   localStorage.removeItem(PULT_SESSION_KEY);
+  window.dispatchEvent(new Event("pult-session"));
   if (owner) {
     void fetch(PULT_SUPABASE_URL + "/auth/v1/logout?scope=local", {
       method: "POST", headers: { apikey: PULT_SUPABASE_PUBLIC_KEY, Authorization: "Bearer " + owner.access_token },
@@ -1272,6 +1314,11 @@ try {
 } catch {
   showNotice("Не удалось прочитать сохранённые записи или настройки.", true);
 }
+window.PultApprovals.mount({ request: requestOwnerQueue, hasSession: () => Boolean(readOwnerSession()), signIn: openOwnerDialog });
+if (location.hash.startsWith("#approvals")) showView("approvals");
+window.addEventListener("hashchange", () => {
+  if (location.hash.startsWith("#approvals")) showView("approvals");
+});
 render();
 loadRates();
 const sheetSetup = sheetSetupFromLink();
