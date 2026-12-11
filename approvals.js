@@ -92,9 +92,8 @@ window.PultApprovals = (() => {
     if(!api)return;
     const signed=api.hasSession() && !needsSignIn;
     if(!signed){items=[];drafts.clear();ready=false;}
-    $("approvals-sign-in").hidden=signed;
     $("approvals-refresh").disabled=loading||busy||!navigator.onLine||!signed;
-    $("approvals-status").textContent=!signed?"Войди в Пульт, чтобы увидеть личные согласования.":
+    $("approvals-status").textContent=!signed?"Для просмотра согласований войди через кнопку в шапке сайта.":
       !navigator.onLine?"Нет интернета. Решения недоступны до подключения и обновления.":message;
     $("approvals-status").classList.toggle("approval-error",signed && !ready && !loading);
     const pending=items.filter(item=>item.status==="pending"&&!expired(item));
@@ -154,7 +153,6 @@ window.PultApprovals = (() => {
     mount(options){
       api=options;
       $("approvals-refresh").addEventListener("click",()=>load());
-      $("approvals-sign-in").addEventListener("click",()=>api.signIn());
       for(const b of document.querySelectorAll("[data-approval-category]"))b.addEventListener("click",()=>{category=b.dataset.approvalCategory;history.replaceState(null,"","#approvals");render();});
       for(const b of document.querySelectorAll("[data-approval-filter]"))b.addEventListener("click",()=>{filter=b.dataset.approvalFilter;history.replaceState(null,"","#approvals");render();});
       window.addEventListener("offline",()=>{ready=false;render();});

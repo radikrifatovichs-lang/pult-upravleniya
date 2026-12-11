@@ -99,8 +99,15 @@ with sync_playwright() as pw:
     assert page.locator('#approvals-panel img').count()==0
     # Logout in another tab clears sensitive in-memory cards and blocks answers.
     page.evaluate("localStorage.removeItem('pult-upravleniya:owner-session:v1');window.dispatchEvent(new StorageEvent('storage',{key:'pult-upravleniya:owner-session:v1'}))")
-    page.locator('#approvals-panel').get_by_role('button',name='Войти в Пульт',exact=True).wait_for()
+    page.get_by_text('Для просмотра согласований войди через кнопку в шапке сайта.',exact=True).wait_for()
+    assert page.get_by_role('button',name='Войти в Пульт',exact=True).count()==1
+    assert page.locator('#approvals-panel').get_by_role('button',name='Войти в Пульт',exact=True).count()==0
     assert page.locator('.approval-card').count()==0
+    page.screenshot(path=str(OUT/'single-sign-in-mobile.png'),full_page=True)
+    page.set_viewport_size({'width':1280,'height':1000})
+    page.screenshot(path=str(OUT/'single-sign-in-desktop.png'),full_page=True)
+    page.get_by_role('button',name='Войти в Пульт',exact=True).click()
+    assert page.locator('#owner-dialog').is_visible()
     assert not errors,errors
     print(json.dumps({'passed':True,'decisions':len(decisions),'page_errors':errors,'screenshots':str(OUT)}))
     context.close();browser.close()
