@@ -1,10 +1,12 @@
 """Collect public KGS exchange rates without credentials."""
+import argparse
 import json
 import sys
 from datetime import date, datetime, timezone
 from decimal import Decimal, DecimalException
 from html.parser import HTMLParser
 from pathlib import Path
+from stat import S_IMODE
 from tempfile import NamedTemporaryFile
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
@@ -104,7 +106,7 @@ def parse_mbank(data):
 SOURCE_ERRORS = (OSError, ValueError, KeyError, TypeError, DecimalException, ElementTree.ParseError)
 
 
-def collect():
+def fetch_cbr():
     try:
         cbr = parse_cbr(download(CBR))
         cbr["url"] = CBR
@@ -114,32 +116,62 @@ def collect():
         if date.fromisoformat(cbr["effective_on"]) < datetime.now(timezone.utc).date():
             raise ValueError("Зеркало Банка России вернуло устаревший курс")
         cbr["url"] = CBR_MIRROR
-    mbank_rates = parse_mbank(download(MBANK))
-    return {
+    return cbr
+
+
+def collect(previous=None):
+    previous = previous or {}
+    sources = {}
+    saved = []
+    for key, fetch_source in (
+        ("cbr", fetch_cbr),
+        ("mbank", lambda: parse_mbank(download(MBANK))),
+    ):
+        try:
+            sources[key] = fetch_source()
+        except SOURCE_ERRORS as error:
+            if key not in previous:
+                raise
+            print(f"{key}: {error}. Сохранён предыдущий курс этого источника.", file=sys.stderr)
+            sources[key] = previous[key]
+            saved.append(key)
+
+    if len(saved) == len(sources):
+        raise ValueError("Оба источника недоступны")
+    snapshot = {
         "version": 1,
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "cbr": cbr,
-        "mbank": mbank_rates,
+        **sources,
     }
+    if saved:
+        snapshot["saved_sources"] = saved
+    return snapshot
 
 
 def write_snapshot(path, snapshot):
     temporary = None
     try:
+        mode = S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        mode = None
+    try:
         with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as output:
             temporary = Path(output.name)
             json.dump(snapshot, output, ensure_ascii=False, indent=2)
             output.write("\n")
+        if mode is not None:
+            temporary.chmod(mode)
         temporary.replace(path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
 
 
-def main():
+def main(path=DATA):
     try:
-        snapshot = collect()
-        write_snapshot(DATA, snapshot)
+        previous = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+        snapshot = collect(previous)
+        write_snapshot(path, snapshot)
     except SOURCE_ERRORS as error:
         print(f"Снимок не обновлён. Сохранён предыдущий data.json. Причина: {error}", file=sys.stderr)
         return 1
@@ -148,4 +180,6 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    arguments = argparse.ArgumentParser(description=__doc__)
+    arguments.add_argument("--output", type=Path, default=DATA, help="Путь к файлу курсов")
+    sys.exit(main(arguments.parse_args().output))

@@ -1,21 +1,24 @@
 {
   "version": 1,
-  "updated_at": "2026-11-30T03:11:01+00:00",
+  "updated_at": "2026-12-11T02:18:12+00:00",
   "cbr": {
-    "effective_on": "2026-11-28",
-    "rate": 0.940803,
+    "effective_on": "2026-12-11",
+    "rate": 0.946503,
     "url": "https://www.cbr.ru/scripts/XML_daily.asp"
   },
   "mbank": {
     "cash": {
-      "effective_at": "2026-11-30T08:30:00+06:00",
-      "buy_som": 1.0204081632653061,
-      "sell_som": 0.9259259259259259
+      "effective_at": "2026-12-04T08:30:00+06:00",
+      "buy_som": 1.0309278350515463,
+      "sell_som": 0.9345794392523364
     },
     "cashless": {
-      "effective_at": "2026-11-30T08:30:00+06:00",
-      "buy_som": 0.968054211035818,
-      "sell_som": 0.9149130832570905
+      "effective_at": "2026-12-04T08:30:00+06:00",
+      "buy_som": 0.9699321047526673,
+      "sell_som": 0.9267840593141798
     }
-  }
+  },
+  "saved_sources": [
+    "mbank"
+  ]
 }
