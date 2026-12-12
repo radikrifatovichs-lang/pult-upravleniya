@@ -11,6 +11,7 @@
   <title>Пульт управления · Wildberries</title>
   <link rel="stylesheet" href="style.css">
   <script src="approvals.js" defer></script>
+  <script src="campaigns.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -25,11 +26,30 @@
       <nav class="view-nav" aria-label="Разделы Пульта">
         <button class="button" id="show-overview" aria-controls="overview-panel" aria-pressed="true" type="button">Прогноз по заказам</button>
         <button class="button" id="show-sales" aria-controls="sales-panel" aria-pressed="false" type="button">Продажи</button>
+        <button class="button" id="show-campaigns" aria-controls="campaigns-panel" aria-pressed="false" type="button">Кампании</button>
         <button class="button" id="show-approvals" aria-controls="approvals-panel" aria-pressed="false" type="button">Согласования <span id="approvals-count" class="approval-count" hidden></span></button>
       </nav>
       <button class="button button-quiet" id="update-app" type="button" hidden>Обновить приложение</button>
     </div>
     <p id="app-update-status" class="app-update-status" role="status"></p>
+    <section id="campaigns-panel" aria-labelledby="campaigns-title" hidden>
+      <div class="approvals-head"><div><div class="market"><span aria-hidden="true">W</span>Wildberries · Реклама</div><h1 id="campaigns-title">Кампании</h1><p>Результаты рекламы и управление Бидером ВБ.</p></div><button id="campaigns-refresh" type="button" class="button button-outline">Обновить</button></div>
+      <nav id="campaigns-lists" class="campaign-lists" aria-label="Списки кампаний">
+        <button type="button" data-campaign-list="active" aria-pressed="true">Активные <span></span></button>
+        <button type="button" data-campaign-list="paused" aria-pressed="false">Приостановленные <span></span></button>
+        <button type="button" data-campaign-list="other" aria-pressed="false">Остальные <span></span></button>
+      </nav>
+      <div class="campaign-toolbar">
+        <label class="campaign-search">Поиск<input id="campaigns-search" type="search" placeholder="Название, ID или артикул" autocomplete="off"></label>
+        <label>Оплата<select id="campaigns-payment" aria-label="Оплата"><option value="all">CPC и CPM</option><option value="cpc">CPC · за клик</option><option value="cpm">CPM · за 1 000 показов</option></select></label>
+        <label>Зона<select id="campaigns-placement" aria-label="Зона"><option value="all">Все зоны</option><option value="search">Поиск</option><option value="recommendations">Рекомендации</option><option value="mixed">Смешанные</option></select></label>
+        <label>С<input id="campaigns-start" type="date" required></label><label>По<input id="campaigns-end" type="date" required></label>
+      </div>
+      <div class="campaign-view-row"><div class="segmented" role="group" aria-label="Вид таблицы кампаний"><button data-campaign-view="efficiency" aria-pressed="true" type="button">Эффективность</button><button data-campaign-view="management" aria-pressed="false" type="button">Управление</button></div><p id="campaigns-summary"></p></div>
+      <p id="campaigns-status" role="status" aria-live="polite"></p>
+      <div id="campaigns-table" aria-busy="false"></div>
+      <p class="campaign-note">ДРР = расход / сумма рекламных заказов. Заказы WB включают атрибуцию и не равны выкупам. Стоимость продажи — оценка только рекламных расходов с учётом выкупа. «—» означает, что данных недостаточно.</p>
+    </section>
     <section id="approvals-panel" aria-labelledby="approvals-title" hidden>
       <div class="approvals-head">
         <div><h1 id="approvals-title">Согласования</h1><p>Предложения Гермеса и твои решения — в одном месте.</p></div>
@@ -193,6 +213,7 @@
     </section>
     <p id="notice" class="notice" role="status" hidden></p>
   </main>
+  <dialog id="campaign-action-dialog" aria-labelledby="campaign-action-title"></dialog>
   <dialog id="entry-dialog" aria-labelledby="entry-title">
     <form id="entry-form">
       <h2 id="entry-title">Добавить запись</h2>
