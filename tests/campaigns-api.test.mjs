@@ -19,3 +19,9 @@ test('private digest authenticates the worker without exporting its credential',
  const req=(token,origin)=>handler(new Request('https://test/functions/v1/pult-campaigns',{headers:{'x-worker-token':token,...(origin?{Origin:origin}:{})}}));
  assert.equal((await req(credential)).status,200);assert.equal((await req('wrong')).status,403);assert.equal((await req(credential,'https://radikrifatovichs-lang.github.io')).status,403);assert.equal(authCalls,0);
 });
+test('control version survives PostgreSQL JSONB key ordering and WB item ordering',async()=>{
+ const other={...campaign,bids:[...campaign.bids,{nm_id:20,placement:'recommendations',value:5000,min:1000,step:1}],capabilities:{bid:true,clusterBid:false,minus:false}};
+ const roundtrip={...other,bids:other.bids.toReversed().map(b=>({step:b.step,min:b.min,value:b.value,placement:b.placement,nm_id:b.nm_id})),capabilities:{minus:false,clusterBid:false,bid:true}};
+ assert.equal(await controlHash(other),await controlHash(roundtrip));
+ assert.notEqual(await controlHash({...other,placements:['search']}),await controlHash({...other,placements:['recommendations']}));
+});

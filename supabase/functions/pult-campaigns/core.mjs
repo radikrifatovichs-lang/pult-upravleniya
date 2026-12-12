@@ -2,8 +2,9 @@ import {validateAction} from '../../../campaigns-model.mjs';
 const ORIGIN='https://radikrifatovichs-lang.github.io';
 const UUID=/^[a-f0-9-]{36}$/i,HASH=/^[a-f0-9]{64}$/;
 const fail=(status,code)=>{throw Object.assign(new Error(code),{status,code});};
-export async function hash(value){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)));return [...new Uint8Array(h)].map(n=>n.toString(16).padStart(2,'0')).join('');}
-export const controlHash=c=>hash({id:c.id,status:c.status,payment:c.payment,currency:c.currency,bids:c.bids,capabilities:c.capabilities,bidder:{revision:c.bidder?.revision??0,managed_by:c.bidder?.managed_by??null}});
+function canonical(value){if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));return value;}
+export async function hash(value){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(canonical(value))));return [...new Uint8Array(h)].map(n=>n.toString(16).padStart(2,'0')).join('');}
+export const controlHash=c=>hash({id:c.id,status:c.status,payment:c.payment,currency:c.currency,placements:[...(c.placements??[])].sort(),bids:[...(c.bids??[])].sort((a,b)=>a.nm_id-b.nm_id||(a.placement<b.placement?-1:a.placement>b.placement?1:0)),capabilities:c.capabilities,bidder:{revision:c.bidder?.revision??0,managed_by:c.bidder?.managed_by??null}});
 function fresh(s){const age=Date.now()-Date.parse(s?.observed_at);return Number.isFinite(age)&&age>=-60000&&age<900000;}
 export function createRestStore(env,request=fetch){
  const key=env('SUPABASE_SERVICE_ROLE_KEY');
