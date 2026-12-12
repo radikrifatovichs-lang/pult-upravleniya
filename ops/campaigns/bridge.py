@@ -65,7 +65,7 @@ def save(path,value):
     with open(temporary,'w') as f:os.chmod(temporary,0o600);json.dump(value,f,ensure_ascii=False);f.flush();os.fsync(f.fileno())
     temporary.replace(path)
 
-def execute_bid(command,read,write,journal):
+def execute_bid(command,read,write,journal,wait=time.sleep):
     path=journal/(command['id']+'.json')
     if path.exists():return 'needs_review','Запрос уже начинался. Требуется сверка; повтор запрещён.'
     a=command['action']
@@ -82,11 +82,17 @@ def execute_bid(command,read,write,journal):
     payload={'bids':[{'advert_id':c['id'],'nm_bids':[{'nm_id':a['nm_id'],'bid_kopecks':value,'placement':a['placement']}]}]}
     try:write('PATCH','/api/advert/v1/bids',payload)
     except Exception:return 'needs_review','Ответ WB не подтверждён. Повтор не выполняется; нужна сверка ставки.'
-    try:
-        checked=read();actual=next(b['value'] for b in checked['bids'] if b['nm_id']==a['nm_id'] and b['placement']==a['placement'])
-        if actual!=value:return 'needs_review','WB ещё не подтвердил новую ставку. Повтор запрещён; нужна сверка.'
-    except Exception:return 'needs_review','Изменение отправлено, чтение результата не подтверждено.'
-    save(path,{'command':command,'phase':'verified','actual':actual});return 'completed',f'Ставка WB проверена: {a["old"]/100:.2f} → {actual/100:.2f} ₽.'
+    # WB can reflect a successful bid update with a delay. Retry only reads.
+    for delay in (0,2,5,10,15):
+        if delay:wait(delay)
+        try:
+            checked=read();actual=next(b['value'] for b in checked['bids'] if b['nm_id']==a['nm_id'] and b['placement']==a['placement'])
+            if actual==value:
+                save(path,{'command':command,'phase':'verified','actual':actual})
+                return 'completed',f'Ставка WB проверена: {a["old"]/100:.2f} → {actual/100:.2f} ₽.'
+        except Exception:continue
+    return 'needs_review','WB не подтвердил новую ставку после повторного чтения. Повтор записи запрещён; нужна сверка.'
+
 
 class NoRedirects(HTTPRedirectHandler):
     def redirect_request(self,*a,**kw):return None

@@ -50,4 +50,12 @@ class BridgeTests(unittest.TestCase):
    with patch.object(b,'node_contract',action):b.automate(WB(),root,{'items':[state]})
    self.assertEqual(len(writes),1,'An uncertain automatic action must block another bid change after restart')
    self.assertEqual(json.loads((root/'strategies.json').read_text())['1']['state'],'error')
+ def test_delayed_wb_readback_rechecks_only_reads_never_the_write(self):
+  with tempfile.TemporaryDirectory() as d:
+   command={'id':'delayed','campaign_id':1,'action':{'kind':'bid','nm_id':10,'placement':'search','value':1200,'old':1000,'payment':'cpc'}};reads=[];writes=[];waits=[]
+   def read():
+    reads.append(1);value=1200 if len(reads)>=3 else 1000
+    return {'id':1,'status':9,'currency':'RUB','payment':'cpc','bids':[{'nm_id':10,'placement':'search','value':value,'min':500,'step':1}]}
+   status,_=b.execute_bid(command,read,lambda *a:writes.append(a),Path(d),wait=waits.append)
+   self.assertEqual(status,'completed');self.assertEqual(len(writes),1);self.assertGreater(len(reads),2);self.assertTrue(waits)
 if __name__=='__main__':unittest.main()
