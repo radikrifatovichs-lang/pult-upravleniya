@@ -25,3 +25,11 @@ test('control version survives PostgreSQL JSONB key ordering and WB item orderin
  assert.equal(await controlHash(other),await controlHash(roundtrip));
  assert.notEqual(await controlHash({...other,placements:['search']}),await controlHash({...other,placements:['recommendations']}));
 });
+test('owner session probe stays private and does not depend on metrics or campaign data',async()=>{
+ const env=k=>({SUPABASE_URL:'https://test',PULT_OWNER_ID:'owner',PULT_SUPABASE_PUBLIC_KEY:'public'})[k];
+ const req=()=>new Request('https://test/functions/v1/pult-campaigns?session=1',{headers:{Authorization:'Bearer fictional',Origin:'https://radikrifatovichs-lang.github.io'}});
+ const store={getSnapshot:async()=>{throw Error('snapshot unavailable');}};
+ const owner=createHandler(env,async()=>Response.json({id:'owner'}),store);const response=await owner(req());assert.equal(response.status,200);assert.deepEqual(await response.json(),{owner:true});
+ const foreign=createHandler(env,async()=>Response.json({id:'someone-else'}),store);assert.equal((await foreign(req())).status,403);
+ assert.equal((await owner(new Request('https://test/?session=1'))).status,401);
+});

@@ -415,7 +415,7 @@ function render() {
   byId("retry").hidden = mode !== "google" || googlePhase !== "error";
   byId("return-demo").hidden = mode !== "google";
   byId("return-demo").textContent = source?.managed ? "Выйти и удалить сохранённые цифры" : "Удалить копию и перейти к пробным данным";
-  byId("open-source").textContent = source?.managed && mode === "google" ? "Доступ к Пульту" : "Войти в Пульт";
+  byId("open-source").textContent = readOwnerSession() ? "Аккаунт" : "Войти в Пульт";
 
   const gaps = [];
   for (const field of ["profit", "revenue", ...forecastDetails]) {
@@ -995,7 +995,14 @@ async function refreshOwnerDashboard(newSession) {
       return true;
     } catch (error) {
       if (attempt !== requestNumber) return false;
-      if (!newSession && [400, 401, 403].includes(error.status)) localStorage.removeItem(PULT_SESSION_KEY);
+      if (!newSession && [400, 401, 403].includes(error.status)) {
+        // A forecast failure is not proof that the owner's saved login expired.
+        let denied = false;
+        try { await verifyOwnerAccess(active); }
+        catch (accessError) { denied = [400, 401, 403].includes(accessError.status); }
+        if (attempt !== requestNumber) return false;
+        if (denied) localStorage.removeItem(PULT_SESSION_KEY);
+      }
       if (source?.managed) {
         const signIn = !readOwnerSession();
         salesPhase = monthlySalesPhase = signIn ? "connect" : "error";
@@ -1099,18 +1106,9 @@ function fillSheetSetup(settings) {
 }
 
 sourceForm.elements.format.addEventListener("change", renderSourceFormat);
-function openSheetSetup(settings = source) {
-  byId("source-error").textContent = "";
-  byId("source-setup-status").textContent = "";
-  sourceForm.elements.setup.value = "";
-  if (settings) fillSheetSetup(settings);
-  else renderSourceFormat();
-  sourceDialog.showModal();
-  const submit = sourceForm.querySelector("[type=submit]");
-  submit.disabled = true;
-  loadGoogleLibrary().then(() => { submit.disabled = false; }).catch((error) => {
-    byId("source-error").textContent = error.message;
-  });
+function openSheetSetup() {
+  // Old Google setup links and recovery buttons now use the saved Pult login.
+  openOwnerDialog();
 }
 
 function sheetSetupFromLink(url = new URL(location.href)) {
@@ -1151,36 +1149,74 @@ byId("apply-setup-link").addEventListener("click", () => {
 
 const ownerDialog = byId("owner-dialog");
 const ownerForm = byId("owner-form");
+let ownerLoginGeneration = 0;
 function openOwnerDialog() {
+  ownerLoginGeneration += 1;
+  if (sourceDialog.open) sourceDialog.close();
+  const signed = Boolean(readOwnerSession());
+  ownerForm.hidden = signed;
+  byId("owner-account").hidden = !signed;
+  ownerDialog.setAttribute("aria-labelledby", signed ? "owner-account-title" : "owner-title");
   byId("owner-error").textContent = "";
-  ownerDialog.showModal();
+  ownerForm.querySelector('[type="submit"]').disabled = false;
+  if (!ownerDialog.open) ownerDialog.showModal();
 }
-
-byId("open-source").addEventListener("click", openOwnerDialog);
-byId("manual-google").addEventListener("click", () => {
-  ownerDialog.close();
-  if (source?.managed) openSheetSetup(null);
-  else openSheetSetup();
+ownerDialog.addEventListener("close", () => {
+  ownerLoginGeneration += 1;
+  ownerForm.elements.password.value = "";
 });
-
+byId("open-source").addEventListener("click", openOwnerDialog);
+byId("owner-refresh").addEventListener("click", () => {
+  ownerDialog.close();
+  void refreshOwnerDashboard();
+});
+byId("owner-logout").addEventListener("click", () => {
+  ownerDialog.close();
+  byId("return-demo").click();
+});
+async function verifyOwnerAccess(session) {
+  const response = await fetch(PULT_SUPABASE_URL + "/functions/v1/pult-campaigns?session=1", {
+    cache: "no-store", signal: AbortSignal.timeout(15000),
+    headers: { apikey: PULT_SUPABASE_PUBLIC_KEY, Authorization: "Bearer " + session.access_token },
+  });
+  if (!response.ok) throw Object.assign(new Error("owner_access_denied"), {status:response.status});
+  if ((await response.json()).owner !== true) throw new Error("invalid_owner_access");
+}
 ownerForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = ownerForm.querySelector('[type="submit"]');
+  const attempt = ++ownerLoginGeneration;
   button.disabled = true;
   byId("owner-error").textContent = "";
   try {
     const form = new FormData(ownerForm);
     const session = await requestOwnerSession("password", {
-      email: String(form.get("email")).trim(),
-      password: form.get("password"),
+      email: String(form.get("email")).trim(), password: form.get("password"),
     });
-    if (await refreshOwnerDashboard(session)) ownerDialog.close();
-    else byId("owner-error").textContent = "Вход не открыл данные Пульта. Проверьте аккаунт или повторите позже.";
-  } catch {
-    byId("owner-error").textContent = "Вход не удался. Проверьте почту, пароль и интернет.";
+    await verifyOwnerAccess(session);
+    if (attempt !== ownerLoginGeneration || !ownerDialog.open) return;
+    requestNumber += 1;
+    localStorage.setItem(PULT_SESSION_KEY, JSON.stringify(session));
+    source = {client:"supabase", sheetId:"owner", format:RNP_FORMAT, range:"", managed:true};
+    mode = "google";
+    googleRows = []; salesRows = []; monthlySales = null;
+    try { restoreSheetSnapshot(); } catch { /* A broken metric copy must not cancel sign-in. */ }
+    saveSourcePreference();
+    ownerDialog.close();
+    render();
+    // Authentication is independent of forecast/Google availability.
+    void refreshOwnerDashboard();
+    window.dispatchEvent(new Event("pult-session"));
+  } catch (error) {
+    if (attempt !== ownerLoginGeneration) return;
+    byId("owner-error").textContent = error.status === 403
+      ? "Этот аккаунт не имеет доступа к Пульту."
+      : "Вход не удался. Проверьте почту, пароль и интернет.";
   } finally {
-    ownerForm.elements.password.value = "";
-    button.disabled = false;
+    if (attempt === ownerLoginGeneration) {
+      ownerForm.elements.password.value = "";
+      button.disabled = false;
+    }
   }
 });
 
@@ -1281,7 +1317,7 @@ byId("return-demo").addEventListener("click", () => {
 });
 window.addEventListener("focus", () => {
   if (Date.now() - ratesCheckedAt > 15 * 60_000) loadRates();
-  if (mode === "google" && source?.managed && (!lastRead || Date.now() - lastRead.getTime() > 60_000)) {
+  if ((readOwnerSession() || (mode === "google" && source?.managed)) && (!lastRead || Date.now() - lastRead.getTime() > 60_000)) {
     void refreshOwnerDashboard();
   } else if (mode === "google" && !source?.managed && googlePhase === "ready"
     && (!authorized() || Date.now() - lastRead.getTime() > 60_000)) {
@@ -1290,7 +1326,13 @@ window.addEventListener("focus", () => {
     render();
   }
 });
+window.addEventListener("pult-session", render);
 window.addEventListener("storage", (event) => {
+  if (event.key === PULT_SESSION_KEY || event.key === null) {
+    requestNumber += 1;
+    render();
+    if (ownerDialog.open) openOwnerDialog();
+  }
   if (event.key === DATA_KEY || event.key === null) {
     try {
       rows = readRows();
@@ -1303,7 +1345,7 @@ window.addEventListener("storage", (event) => {
 window.addEventListener("online", () => {
   render();
   loadRates();
-  if (mode === "google" && source?.managed) void refreshOwnerDashboard();
+  if (readOwnerSession() || (mode === "google" && source?.managed)) void refreshOwnerDashboard();
 });
 window.addEventListener("offline", render);
 
@@ -1332,9 +1374,10 @@ window.addEventListener("hashchange", () => {
 });
 render();
 loadRates();
+window.addEventListener("hashchange", () => { if (sheetSetupFromLink()) openOwnerDialog(); });
 const sheetSetup = sheetSetupFromLink();
 if (sheetSetup) openSheetSetup(sheetSetup);
-else if (mode === "google" && source?.managed) void refreshOwnerDashboard();
+else if (readOwnerSession() || (mode === "google" && source?.managed)) void refreshOwnerDashboard();
 
 function waitForAppActivation(worker) {
   return new Promise((resolve, reject) => {

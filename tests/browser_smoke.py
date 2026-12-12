@@ -49,6 +49,7 @@ with sync_playwright() as pw:
         decisions.append(body)
         route.fulfill(json={'item':row},headers={'Access-Control-Allow-Origin':'*'})
     context.route('**/functions/v1/pult-approvals*',api)
+    context.route('**/functions/v1/pult-metrics*',lambda r:r.fulfill(status=503,json={},headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}))
     context.route('**/data.json',lambda r:r.fulfill(status=200,json={}))
     context.route('https://raw.githubusercontent.com/**',lambda r:r.fulfill(status=200,json={}))
     context.add_init_script("""localStorage.setItem('pult-upravleniya:owner-session:v1',JSON.stringify({access_token:'fictional',refresh_token:'fictional',expires_at:4102444800}));""")

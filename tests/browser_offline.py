@@ -16,6 +16,7 @@ with sync_playwright() as pw:
         if route.request.method=='OPTIONS':route.fulfill(status=204,headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'});return
         route.fulfill(json={'items':[item]},headers={'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'})
     context.route('**/functions/v1/pult-approvals*',api)
+    context.route('**/functions/v1/pult-metrics*',lambda r:r.fulfill(status=503,json={},headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}))
     campaign={'id':1,'name':'PRIVATE_CAMPAIGN_SENTINEL','currency':'RUB','payment':'cpc','status':9,'placements':['search'],'products':[],'bids':[],'capabilities':{},'bidder':{'state':'unknown'}}
     def campaigns(route):
         if route.request.method=='OPTIONS':route.fulfill(status=204,headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'});return
@@ -35,7 +36,7 @@ with sync_playwright() as pw:
         if((response.headers.get('content-type')||'').includes('text') && /PRIVATE_(QUEUE|CAMPAIGN)_SENTINEL/.test(await response.text()))throw Error('Private queue cached');
       }}return {names,urls};
     }''')
-    assert any('v21' in name for name in caches['names'])
+    assert any('v22' in name for name in caches['names'])
     assert any('approvals.js' in url for url in caches['urls'])
     assert any('campaigns-model.mjs' in url for url in caches['urls'])
     assert not any('pult-approvals' in url or 'pult-campaigns' in url for url in caches['urls'])
@@ -52,5 +53,5 @@ with sync_playwright() as pw:
     page.get_by_role('button',name='Прогноз по заказам',exact=True).click()
     assert page.locator('#overview-panel').is_visible()
     assert not errors,errors
-    print(json.dumps({'offline_shell':True,'private_queue_cached':False,'service_worker':21,'private_campaign_cached':False,'errors':errors}))
+    print(json.dumps({'offline_shell':True,'private_queue_cached':False,'service_worker':22,'private_campaign_cached':False,'errors':errors}))
     context.close();browser.close()

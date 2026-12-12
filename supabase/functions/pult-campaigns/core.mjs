@@ -34,6 +34,7 @@ export function createHandler(env,request=fetch,suppliedStore){return async req=
   else {const auth=req.headers.get('authorization');if(!auth?.startsWith('Bearer '))fail(401,'sign_in_required');if(!env('PULT_OWNER_ID'))fail(503,'unconfigured');const r=await request(env('SUPABASE_URL')+'/auth/v1/user',{headers:{Authorization:auth,apikey:env('PULT_SUPABASE_PUBLIC_KEY')??env('SUPABASE_ANON_KEY')},signal:AbortSignal.timeout(10000)});if([401,403].includes(r.status))fail(401,'sign_in_required');if(!r.ok)fail(503,'auth_unavailable');if((await r.json()).id!==env('PULT_OWNER_ID'))fail(403,'account_denied');}
   if(req.method==='GET'){
    if(worker)return json({commands:await store.work()});
+   if(new URL(req.url).searchParams.get('session')==='1')return json({owner:true});
    const snapshot=await store.getSnapshot();if(!snapshot)fail(503,'no_snapshot');
    return json({snapshot,commands:(await store.listCommands()).map(({claim_id,...c})=>c),stale:!fresh(snapshot)});
   }
