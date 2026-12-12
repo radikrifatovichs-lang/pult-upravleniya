@@ -1,0 +1,46 @@
+"""Fictional campaigns only; no marketplace API or real bids."""
+import copy,json,os
+from datetime import datetime,timezone,timedelta
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+OUT=Path(os.environ.get('PULT_TEST_OUTPUT','/tmp/pult-campaigns-preview'));OUT.mkdir(parents=True,exist_ok=True)
+now=datetime.now(timezone.utc);end=(now-timedelta(days=1)).date().isoformat();start=(now-timedelta(days=7)).date().isoformat()
+def item(cid,name,status,payment,zone):
+ return {'id':cid,'name':name,'status':status,'payment':payment,'currency':'RUB','placements':[zone],'products':[{'nm_id':100+cid,'vendor_code':'sample-'+str(cid),'name':'Пробный товар','rows':[{'date':end,'conversion':'direct','spend':2500,'views':10000,'clicks':500,'carts':50,'orders':20,'revenue':25000}],'buyouts':{'source':'Выдуманный отчёт','start':start,'end':end,'mature':True,'settled':100,'redeemed':60},'phrases':{'active':['брюки'], 'minus':['образец минус-фразы']}}],'bids':[{'nm_id':100+cid,'placement':zone,'value':1000 if payment=='cpc' else 40000,'min':500 if payment=='cpc' else 10000,'step':1}],'capabilities':{'bid':True,'clusterBid':False,'minus':False},'bidder':{'state':'disconnected','revision':0}}
+items=[item(1,'Поиск · пробные брюки',9,'cpc','search'),item(2,'Рекомендации · пробная рубашка',9,'cpm','recommendations'),item(3,'Пауза · пробная юбка',11,'cpm','search')]
+commands=[];calls=[]
+with sync_playwright() as p:
+ browser=p.chromium.launch(executable_path='/usr/bin/google-chrome',headless=True,args=['--no-sandbox','--disable-dev-shm-usage']);context=browser.new_context(viewport={'width':1440,'height':1050},service_workers='block')
+ def api(route):
+  headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Cache-Control':'no-store'}
+  if route.request.method=='OPTIONS':route.fulfill(status=204,headers=headers);return
+  if route.request.method=='GET':route.fulfill(json={'snapshot':{'observed_at':datetime.now(timezone.utc).isoformat(),'period':{'start':start,'end':end,'timezone':'Europe/Moscow'},'items':items},'commands':commands},headers=headers);return
+  b=route.request.post_data_json;calls.append(b)
+  if b['operation']=='preview':
+   c=next(x for x in items if x['id']==b['campaign_id']);a=copy.deepcopy(b['action'])
+   if a['kind']=='bid':a.update(old=c['bids'][0]['value'],payment=c['payment'])
+   command={'id':'00000000-0000-4000-8000-'+str(len(commands)+1).zfill(12),'content_hash':'a'*64,'campaign_id':c['id'],'action':a,'status':'preview','created_at':now.isoformat(),'expires_at':(now+timedelta(minutes=10)).isoformat()};commands.append(command);route.fulfill(json={'command':command},headers=headers)
+  else:
+   c=next(x for x in commands if x['id']==b['id']);c['status']='queued';route.fulfill(json={'command':c},headers=headers)
+ context.route('**/functions/v1/pult-campaigns*',api)
+ context.route('**/functions/v1/pult-metrics*',lambda r:r.fulfill(status=503,json={}))
+ context.route('**/data.json',lambda r:r.fulfill(json={}))
+ context.route('https://raw.githubusercontent.com/**',lambda r:r.fulfill(json={}))
+ context.add_init_script("localStorage.setItem('pult-upravleniya:owner-session:v1',JSON.stringify({access_token:'fictional',refresh_token:'fictional',expires_at:4102444800}));")
+ page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.goto(os.environ['PULT_TEST_URL']+'#campaigns')
+ page.get_by_role('button',name='Поиск · пробные брюки',exact=True).wait_for();assert page.get_by_role('button',name='Пауза · пробная юбка',exact=True).count()==0
+ page.screenshot(path=str(OUT/'campaigns-desktop.png'),full_page=True)
+ page.get_by_role('button',name='Приостановленные',exact=False).click();page.get_by_role('button',name='Пауза · пробная юбка',exact=True).wait_for();assert page.get_by_role('button',name='Поиск · пробные брюки',exact=True).count()==0
+ page.get_by_role('button',name='Активные',exact=False).click();page.get_by_label('Зона',exact=True).select_option('recommendations');assert page.get_by_role('button',name='Поиск · пробные брюки',exact=True).count()==0
+ page.get_by_label('Зона',exact=True).select_option('all');page.get_by_role('button',name='Поиск · пробные брюки',exact=True).click()
+ page.get_by_label('С',exact=True).fill(end);page.locator('#campaigns-start').dispatch_event('input');assert f'Статистика WB: {end} — {end}' in page.locator('.campaign-details').inner_text();page.get_by_role('button',name='Изменить ставку',exact=True).click();page.get_by_label('Новая ставка, ₽').fill('12');page.get_by_role('button',name='Показать изменение').click();page.get_by_role('button',name='Подтверждаю изменение').wait_for();assert len(calls)==1
+ page.get_by_role('button',name='Подтверждаю изменение').click();page.get_by_role('dialog').wait_for(state='hidden');assert len(calls)==2
+ page.get_by_role('button',name='Настроить стратегию').click();page.get_by_label('Действие',exact=True).select_option('bid');page.get_by_label('Минимальная ставка, ₽').fill('5');page.get_by_label('Максимальная ставка, ₽').fill('20');page.get_by_role('button',name='Проверить и показать стратегию').click();page.get_by_role('button',name='Подтверждаю изменение').wait_for();assert calls[-1]['action']['strategy']['minBid']==500
+ page.get_by_role('button',name='Отмена',exact=True).click();assert len([x for x in calls if x['operation']=='confirm'])==1
+ page.get_by_role('button',name='Управление',exact=True).click();page.get_by_role('columnheader',name='Частота проверки').wait_for();page.screenshot(path=str(OUT/'campaigns-management.png'),full_page=True)
+ page.set_viewport_size({'width':390,'height':844});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');assert page.evaluate("Math.abs(document.querySelector('.campaign-table th').getBoundingClientRect().width-document.querySelector('.campaign-identity').getBoundingClientRect().width)<2");page.screenshot(path=str(OUT/'campaigns-mobile.png'),full_page=True)
+ context.set_offline(True);page.wait_for_function('!navigator.onLine');assert page.get_by_role('button',name='Изменить ставку').is_disabled();context.set_offline(False);page.wait_for_function('navigator.onLine');page.wait_for_function('!document.getElementById("campaigns-refresh").disabled')
+ page.evaluate("localStorage.removeItem('pult-upravleniya:owner-session:v1');window.dispatchEvent(new StorageEvent('storage',{key:'pult-upravleniya:owner-session:v1'}))")
+ page.get_by_text('Для просмотра кампаний войди через кнопку в шапке сайта.',exact=True).wait_for();assert page.locator('.campaign-table').count()==0
+ assert not errors,errors
+ print(json.dumps({'passed':True,'commands_sent':len(calls),'page_errors':errors,'screenshots':str(OUT)},ensure_ascii=False));context.close();browser.close()

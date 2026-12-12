@@ -1,0 +1,314 @@
+"""Private Hermes bridge. Never prints credentials or raw responses. No live activation on import."""
+import argparse,fcntl,importlib.util,json,math,os,stat,subprocess,time,uuid
+from datetime import datetime,timedelta,timezone
+from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler
+
+ROOT=Path(__file__).resolve().parents[2]
+STATE=Path('/var/lib/hermes/.hermes/state/pult-campaigns')
+CONFIG=Path('/var/lib/hermes/.hermes/secrets/pult-campaigns.json')
+API_URL='https://zzcxyfgjkmpehuodreeu.supabase.co/functions/v1/pult-campaigns'
+OBSERVER=Path('/srv/workspace/Автоматизации/Агент рекламы WB/observer.py')
+def placement(value):return 'recommendations' if value=='recommendation' else value
+def numeric(value):
+    if isinstance(value,bool) or value is None:return None
+    try:n=float(value)
+    except (ValueError,TypeError):return None
+    return n if math.isfinite(n) and n>=0 else None
+
+def buyout_report(response,start,end,expected):
+    data=response['data']
+    if data.get('currency')!='RUB' or not isinstance(data.get('products'),list):raise ValueError('Unknown analytics schema')
+    result={}
+    for row in data['products']:
+        product=row['product'];nm=product['nmId'];selected=row['statistic']['selected']
+        if nm not in expected or str(nm) in result or selected['period']!={'start':start,'end':end}:raise ValueError('Unexpected analytics scope')
+        buy=numeric(selected.get('buyoutCount'));cancel=numeric(selected.get('cancelCount'));orders=numeric(selected.get('orderCount'))
+        if buy is None or cancel is None or buy!=int(buy) or cancel!=int(cancel):raise ValueError('Unknown outcomes')
+        result[str(nm)]={'source':'Воронка продаж WB: выкупы / (выкупы + отмены)','start':start,'end':end,'redeemed':buy,'settled':buy+cancel,
+            'mature':True,'maturity_note':'Товары в пути исключены. Поздние возвраты могут изменить оценку.',
+            'pending_estimate':max(0,orders-buy-cancel) if orders is not None else None,'observed_at':datetime.now(timezone.utc).isoformat(),
+            'title':product.get('title'),'vendor_code':product.get('vendorCode')}
+    return result
+
+def transform(s,bidder_states=None,buyouts=None):
+    bidder_states=bidder_states or {};buyouts=buyouts or {};stats={}
+    if not s.get('advertising_pages_complete',True) or not s.get('advertising_stats_validated',True):raise ValueError('Incomplete campaign snapshot')
+    for r in s.get('statistics',[]):
+        if r.get('currency')!='RUB' or r.get('conversionType') not in ('direct','associated','multicard'):raise ValueError('Unknown currency or attribution')
+        stats.setdefault((r['advertId'],r['nmId']),[]).append({'date':r['date'],'conversion':r['conversionType'],'placement':placement(r['placement']) if r.get('placement') else None,
+            **{out:numeric(r.get(key)) for out,key in [('spend','sum'),('views','views'),('clicks','clicks'),('carts','atbs'),('orders','orders'),('revenue','sumPrice')]}})
+    budgets={r['advertId']:numeric(r['total']) for r in s.get('budgets',[]) if r.get('currency')=='RUB'}
+    limits={(r['campaign_id'],r['nm_id'],placement(r['placement'])):r for r in s.get('bid_limits',[])}
+    items=[];seen=set()
+    for a in s['campaigns']:
+        cid=a['advertId']
+        if cid in seen:raise ValueError('Duplicate campaign')
+        seen.add(cid);settings=a['settings'];bids=[];products=[]
+        for p in a['nms']:
+            nm=p['nmId'];products.append({'nm_id':nm,'vendor_code':p.get('vendor_code') or buyouts.get(str(nm),{}).get('vendor_code'),'name':p.get('name') or buyouts.get(str(nm),{}).get('title'), 'rows':stats.get((cid,nm),[]),'buyouts':buyouts.get(str(nm)),'phrases':s.get('phrase_lists',{}).get(f'{cid}:{nm}')})
+            for b in p.get('bids',[]):
+                zone=placement(b['type']);limit=limits.get((cid,nm,zone),{})
+                bids.append({'nm_id':nm,'placement':zone,'value':b['value'],'min':limit.get('min'),'step':limit.get('step')})
+        for stat_cid,nm in stats:
+            if stat_cid==cid and not any(p['nm_id']==nm for p in products):
+                products.append({'nm_id':nm,'name':'Товар из атрибуции / прежнего состава','rows':stats[(cid,nm)],'buyouts':buyouts.get(str(nm)),'phrases':None,'advertised':False})
+        items.append({'id':cid,'name':settings['name'],'status':a['status'],'currency':a.get('currency'),'payment':settings['paymentType'],'placements':[placement(p) for p in settings.get('placements',[])],
+            'products':products,'bids':bids,'budget':budgets.get(cid),'capabilities':{'bid':a.get('currency')=='RUB' and settings['paymentType'] in ('cpc','cpm'),'clusterBid':False,'minus':False},
+            'bidder':bidder_states.get(str(cid),{'state':'unknown','revision':0})})
+    return {'observed_at':s['observed_at'],'statistics_observed_at':s.get('statistics_observed_at',s['observed_at']),'period':s['period'],'items':items,'warnings':s.get('warnings',[])}
+
+def save(path,value):
+    path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+    temporary=path.with_suffix('.tmp')
+    with open(temporary,'w') as f:os.chmod(temporary,0o600);json.dump(value,f,ensure_ascii=False);f.flush();os.fsync(f.fileno())
+    temporary.replace(path)
+
+def execute_bid(command,read,write,journal):
+    path=journal/(command['id']+'.json')
+    if path.exists():return 'needs_review','Запрос уже начинался. Требуется сверка; повтор запрещён.'
+    a=command['action']
+    try:
+        c=read();b=next(b for b in c['bids'] if b['nm_id']==a['nm_id'] and b['placement']==a['placement'])
+        if c['id']!=command['campaign_id'] or c['status'] not in (4,9,11) or c['currency']!='RUB' or c['payment']!=a['payment'] or b['value']!=a['old'] or 'query' in a:raise ValueError()
+        value=a['value'];minimum=b['min'];step=b['step']
+        if not isinstance(value,int) or isinstance(value,bool) or not minimum or not step or not minimum<=value<=100000000 or value%step or a['placement'] not in ('search','recommendations','combined'):raise ValueError()
+    except Exception:return 'failed','Текущая кампания, ставка или допустимые значения изменились. Новое согласование.'
+    journal.mkdir(parents=True,exist_ok=True,mode=0o700)
+    try:
+        with path.open('x') as f:os.chmod(path,0o600);json.dump({'command':command,'phase':'intent','at':datetime.now(timezone.utc).isoformat()},f);f.flush();os.fsync(f.fileno())
+    except FileExistsError:return 'needs_review','Повтор исполнения заблокирован журналом.'
+    payload={'bids':[{'advert_id':c['id'],'nm_bids':[{'nm_id':a['nm_id'],'bid_kopecks':value,'placement':a['placement']}]}]}
+    try:write('PATCH','/api/advert/v1/bids',payload)
+    except Exception:return 'needs_review','Ответ WB не подтверждён. Повтор не выполняется; нужна сверка ставки.'
+    try:
+        checked=read();actual=next(b['value'] for b in checked['bids'] if b['nm_id']==a['nm_id'] and b['placement']==a['placement'])
+        if actual!=value:return 'needs_review','WB ещё не подтвердил новую ставку. Повтор запрещён; нужна сверка.'
+    except Exception:return 'needs_review','Изменение отправлено, чтение результата не подтверждено.'
+    save(path,{'command':command,'phase':'verified','actual':actual});return 'completed',f'Ставка WB проверена: {a["old"]/100:.2f} → {actual/100:.2f} ₽.'
+
+class NoRedirects(HTTPRedirectHandler):
+    def redirect_request(self,*a,**kw):return None
+
+class WB:
+    def __init__(self):
+        spec=importlib.util.spec_from_file_location('approved_wb_observer',OBSERVER);self.observer=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.observer)
+        self.reader=self.observer.API();self.last={}
+    def request(self,method,path,query=None,body=None):
+        if (method,path) not in {('POST','/api/advert/v1/bids/min'),('PATCH','/api/advert/v1/bids')}:
+            return self.reader.request(method,path,query,body)
+        delay=(3.1 if method=='POST' else .25)-(time.monotonic()-self.last.get(path,-1e9))
+        if delay>0:time.sleep(delay)
+        self.last[path]=time.monotonic()
+        # No retry on a write, including HTTP errors or delayed WB reflection.
+        r=Request('https://advert-api.wildberries.ru'+path,data=json.dumps(body).encode(),method=method,headers={'Authorization':self.reader.token,'Content-Type':'application/json'})
+        with self.reader.opener.open(r,timeout=40) as response:return json.load(response)
+    def analytics(self,body):
+        delay=21-(time.monotonic()-self.last.get('analytics',-1e9))
+        if delay>0:time.sleep(delay)
+        self.last['analytics']=time.monotonic()
+        req=Request('https://seller-analytics-api.wildberries.ru/api/analytics/v3/sales-funnel/products',data=json.dumps(body).encode(),method='POST',headers={'Authorization':self.reader.token,'Content-Type':'application/json'})
+        with self.reader.opener.open(req,timeout=40) as response:return json.load(response)
+    def single(self,cid):
+        r=self.request('GET','/api/advert/v3/adverts',{'advertIds':str(cid)})
+        rows=r.get('adverts',[])
+        if len(rows)!=1 or rows[0]['advertId']!=cid:raise ValueError('Campaign unavailable')
+        a=rows[0];limits=self.minimums(a)
+        return transform({'observed_at':datetime.now(timezone.utc).isoformat(),'period':{},'campaigns':[a],'bid_limits':limits})['items'][0]
+    def minimums(self,a):
+        if a.get('currency')!='RUB' or a['status'] not in (4,9,11):return []
+        zones=sorted({b['type'] for n in a['nms'] for b in n.get('bids',[])})
+        if not zones:return []
+        out=[]
+        for i in range(0,len(a['nms']),100):
+            nms=a['nms'][i:i+100]
+            r=self.request('POST','/api/advert/v1/bids/min',{}, {'advert_id':a['advertId'],'nm_ids':[n['nmId'] for n in nms],'payment_type':a['settings']['paymentType'],'placement_types':['recommendation' if x=='recommendations' else x for x in zones]})
+            for n in r['bids']:
+                for b in n['bids']:
+                    if b.get('currency')=='RUB':out.append({'campaign_id':a['advertId'],'nm_id':n['nm_id'],'placement':placement(b['type']),'min':b['value'],'step':1})
+        return out
+
+class Queue:
+    def __init__(self,config=CONFIG):
+        st=config.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode&0o077:raise ValueError('Private credential ownership/mode required')
+        c=json.loads(config.read_text())
+        if c.get('url')!=API_URL or not isinstance(c.get('token'),str) or not 32<=len(c['token'])<=512:raise ValueError('Invalid private configuration')
+        self.token=c['token'];self.opener=build_opener(ProxyHandler({}),NoRedirects())
+    def request(self,body=None):
+        r=Request(API_URL,data=json.dumps(body).encode() if body else None,headers={'x-worker-token':self.token,'Content-Type':'application/json'})
+        try:
+            with self.opener.open(r,timeout=40) as response:return json.load(response)
+        except Exception:raise RuntimeError('Pult response unconfirmed; inspect journal before retry') from None
+
+def existing_bidder():
+    """Presence of a strategy file alone never proves a running job."""
+    jobs=json.loads(Path('/var/lib/hermes/.hermes/cron/jobs.json').read_text())['jobs'];job=next((j for j in jobs if j['id']=='be600927b2cb'),None)
+    latest=Path('/var/lib/hermes/.hermes/state/wb-phrase-watch/latest.json')
+    if not job or not latest.exists():return {}
+    r=json.loads(latest.read_text());authorization=json.loads((latest.parent/'authorization.json').read_text())
+    if authorization.get('campaign_id')!=r['campaign']['advertId']:return {}
+    import re
+    policy=authorization.get('policy','')
+    cart=re.search(r'views>=(\d+) AND \(atbs==0 OR spend/atbs>([\d.]+)\)',policy)
+    order=re.search(r'views>=(\d+) AND orders>0 AND spend/orders>=([\d.]+)',policy)
+    summary=(f'Минусовка: от {cart[1]} показов — нет корзин или цена корзины >{cart[2]} ₽; от {order[1]} показов и есть заказы — CPO ≥{order[2]} ₽.' if cart and order else 'Параметры действующего правила не распознаны; автоматическое редактирование недоступно.')
+    verified=[json.loads(p.read_text()) for p in (latest.parent/'transactions').glob('*.json')]
+    last_action=max((t['at'] for t in verified if t.get('phase')=='verified' and t.get('at')),default=None)
+    state='paused' if not job.get('enabled') or not authorization.get('writer_enabled') else 'running' if job.get('last_status')=='ok' else 'error'
+    return {str(r['campaign']['advertId']):{'state':state,'managed_by':'wb-phrase-watch','revision':1,'strategy':{'mode':'minus','intervalMinutes':60,'summary':summary},'last_success':r.get('checked_at') if job.get('last_status')=='ok' else None,'next_check':job.get('next_run_at'),'last_action':last_action}}
+
+def node_contract(operation,campaign,strategy):
+    r=subprocess.run(['node',str(ROOT/'ops/campaigns/engine.mjs')],input=json.dumps({'operation':operation,'campaign':campaign,'strategy':strategy}),text=True,capture_output=True,timeout=15)
+    if r.returncode:raise ValueError('Strategy or current capabilities not confirmed')
+    return json.loads(r.stdout)
+
+def collect(wb,state):
+    now=datetime.now(timezone.utc);raw_file=state/'source.json'
+    raw=json.loads(raw_file.read_text()) if raw_file.exists() else {}
+    adverts=wb.observer.campaigns(wb.request)
+    today=now.astimezone(wb.observer.MSK).date();end=(today-timedelta(days=1)).isoformat();start=(today-timedelta(days=31)).isoformat()
+    if raw.get('period',{}).get('end')!=end or (now-datetime.fromisoformat(raw.get('statistics_observed_at','2000-01-01T00:00:00+00:00'))).total_seconds()>3600:
+        rows=[];ids=[a['advertId'] for a in adverts if a['status'] in (7,9,11)]
+        for i in range(0,len(ids),50):
+            batch=ids[i:i+50];r=wb.request('GET','/api/advert/v4/fullstats',{'advertIds':','.join(map(str,batch)),'beginDate':start,'endDate':end});wb.observer.aggregate(r['rows'],batch,start,end);rows.extend(r['rows'])
+        raw={'statistics':rows,'statistics_observed_at':now.isoformat(),'period':{'start':start,'end':end,'timezone':'Europe/Moscow'}}
+    raw.update(observed_at=datetime.now(timezone.utc).isoformat(),campaigns=adverts,bid_limits=[],budgets=[],phrase_lists={})
+    for a in adverts:
+        if a['status'] not in (4,9,11):continue
+        try:raw['bid_limits'].extend(wb.minimums(a))
+        except Exception:pass # Unknown minimum blocks editing; never make one up.
+    live=[a['advertId'] for a in adverts if a['status'] in (4,9,11)]
+    for i in range(0,len(live),50):
+        try:raw['budgets'].extend(wb.request('POST','/api/advert/v2/budget',{}, {'advertIds':live[i:i+50]})['adverts'])
+        except Exception:pass
+    pairs=[{'advertId':a['advertId'],'nmId':p['nmId']} for a in adverts if a['status'] in (4,9,11) and any(z in a['settings'].get('placements',[]) for z in ('search','combined')) for p in a['nms']]
+    for i in range(0,len(pairs),100):
+        batch=pairs[i:i+100];expected={(p['advertId'],p['nmId']) for p in batch}
+        try:
+            r=wb.request('POST','/adv/v0/normquery/list',{}, {'items':batch})
+            for p in r['items']:
+                pair=(p['advertId'],p['nmId'])
+                if pair not in expected:raise ValueError('Unknown phrase scope')
+                raw['phrase_lists'].setdefault(f'{pair[0]}:{pair[1]}',{})['active']=p.get('normQueries',{}).get('active')
+        except Exception:pass
+        try:
+            r=wb.request('POST','/adv/v0/normquery/get-minus',{}, {'items':[{'advert_id':p['advertId'],'nm_id':p['nmId']} for p in batch]})
+            for p in r['items']:
+                pair=(p['advert_id'],p['nm_id'])
+                if pair not in expected:raise ValueError('Unknown minus scope')
+                raw['phrase_lists'].setdefault(f'{pair[0]}:{pair[1]}',{})['minus']=p.get('norm_queries')
+        except Exception:pass
+    save(raw_file,raw)
+    runtime=json.loads((state/'strategies.json').read_text()) if (state/'strategies.json').exists() else {}
+    bidders={**existing_bidder(),**runtime}
+    buyout_file=state/'buyouts.json';cache=json.loads(buyout_file.read_text()) if buyout_file.exists() else {}
+    if cache.get('checked_day')!=today.isoformat():
+        try:
+            report_end=(today-timedelta(days=14)).isoformat();report_start=(today-timedelta(days=43)).isoformat()
+            ids=sorted({n['nmId'] for a in adverts for n in a['nms']}|{r['nmId'] for r in raw['statistics']});values={}
+            for i in range(0,len(ids),1000):
+                batch=ids[i:i+1000];offset=0
+                while True:
+                    response=wb.analytics({'selectedPeriod':{'start':report_start,'end':report_end},'nmIds':batch,'skipDeletedNm':False,'limit':1000,'offset':offset})
+                    part=buyout_report(response,report_start,report_end,set(batch))
+                    if set(values)&set(part):raise ValueError('Repeated analytics page')
+                    values.update(part)
+                    if len(response['data']['products'])<1000:break
+                    offset+=1000
+                    if offset>len(batch):raise ValueError('Analytics pagination did not end')
+            cache={'checked_day':today.isoformat(),'items':values};save(buyout_file,cache)
+        except Exception:raw.setdefault('warnings',[]).append('Выкуп WB не обновлён: доступ/ответ аналитики не подтверждён.')
+    buyouts=cache.get('items',{}) if cache.get('checked_day') and (today-datetime.fromisoformat(cache['checked_day']).date()).days<=7 else {}
+    return transform(raw,bidders,buyouts)
+
+def process(queue,wb,state,command):
+    claim_id=str(uuid.uuid4());receipt=state/'claims'/(command['id']+'.json');receipt.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+    if receipt.exists():return
+    record={'id':command['id'],'campaign_id':str(command['campaign_id']),'claim_id':claim_id,'phase':'claim_intent'};save(receipt,record)
+    claimed=queue.request({'operation':'claim','id':command['id'],'claim_id':claim_id})['command']
+    if claimed['id']!=command['id'] or claimed['status']!='executing' or claimed['content_hash']!=command['content_hash']:raise ValueError('Claim not confirmed')
+    record['phase']='claimed';save(receipt,record)
+    a=claimed['action'];registry=state/'strategies.json';runtime=json.loads(registry.read_text()) if registry.exists() else {};key=str(command['campaign_id'])
+    try:
+        if runtime.get(key,{}).get('pending_auto') and a['kind']!='disable':raise ValueError('Unresolved automatic outcome')
+        current=wb.single(command['campaign_id']);current['bidder']=runtime.get(key,existing_bidder().get(key,{'revision':0}))
+        if node_contract('control',current,None)!=claimed['expected_control_hash'] or datetime.fromisoformat(claimed['expires_at'].replace('Z','+00:00'))<=datetime.now(timezone.utc):raise ValueError('Control changed or expired')
+        if a['kind']=='bid':status,result=execute_bid(claimed,lambda:wb.single(command['campaign_id']),lambda method,path,body:wb.request(method,path,{},body),state/'writes')
+        else:
+            if key in existing_bidder() or current['status'] not in (4,9,11) or current['currency']!='RUB':raise ValueError('External or unavailable campaign')
+            old=runtime.get(key,{'revision':0})
+            if old['revision']!=a['old_revision']:raise ValueError('Strategy version changed')
+            if a['kind']=='strategy':
+                s=node_contract('validate',current,a['strategy']);runtime[key]={**old,'managed_by':'pult','strategy':s,'revision':old['revision']+1,'state':'running' if s['enabled'] else 'paused','last_success':None,'next_check':datetime.now(timezone.utc).isoformat() if s['enabled'] else None}
+            elif a['kind']=='disable':runtime[key]={**old,'revision':old['revision']+1,'state':'paused','strategy':{**old['strategy'],'enabled':False},'next_check':None}
+            else:raise ValueError('Unknown action')
+            save(registry,runtime);status,result='completed','Точная версия стратегии сохранена и проверена в реестре Бидера ВБ.'
+    except Exception:status,result='failed','Текущие значения или версия стратегии не совпали. Действие не разрешено.'
+    if status=='needs_review' and key in runtime:
+        runtime[key]['state']='error';runtime[key]['strategy']['enabled']=False;save(registry,runtime)
+    queue.request({'operation':'finish','id':command['id'],'claim_id':claim_id,'status':status,'result':result});record['phase']='finished';save(receipt,record)
+
+def automate(wb,state,snapshot):
+    file=state/'strategies.json';runtime=json.loads(file.read_text()) if file.exists() else {};now=datetime.now(timezone.utc)
+    for key,b in runtime.items():
+        s=b['strategy']
+        if b.get('pending_auto'):
+            b['state']='error';s['enabled']=False;b['next_check']=None
+            b.setdefault('history',[]).append({'at':now.isoformat(),'reason':'Прерванное автоматическое изменение','result':'Исход нужно сверить только чтением; повтор заблокирован.'})
+            b['history']=b['history'][-100:];save(file,runtime);continue
+        if not s.get('enabled') or b['state']!='running' or b.get('next_check') and datetime.fromisoformat(b['next_check'])>now:continue
+        try:
+            c=next(c for c in snapshot['items'] if str(c['id'])==key);fresh=wb.single(c['id']);c.update(bids=fresh['bids'],status=fresh['status'],capabilities=fresh['capabilities'])
+            if c['status'] not in (9,11,4):raise ValueError()
+            action=node_contract('evaluate',c,s)
+            if action:
+                cmd={'id':str(uuid.uuid4()),'campaign_id':c['id'],'action':action}
+                b['pending_auto']={'command':cmd,'revision':b['revision'],'at':now.isoformat()}
+                save(file,runtime) # durable campaign intent before any external mutation
+                status,result=execute_bid(cmd,lambda:wb.single(c['id']),lambda method,path,body:wb.request(method,path,{},body),state/'writes')
+                b.setdefault('history',[]).append({'at':now.isoformat(),'reason':'Подтверждённая стратегия, версия '+str(b['revision']),'result':result});b['history']=b['history'][-100:]
+                if status=='needs_review':raise ValueError()
+                if status=='completed':b['last_action']=now.isoformat()
+                b.pop('pending_auto',None)
+            b['last_success']=now.isoformat();b['next_check']=(now+timedelta(minutes=s['intervalMinutes'])).isoformat()
+        except Exception:b['state']='error';s['enabled']=False;b['next_check']=None
+        save(file,runtime)
+
+def main():
+    parser=argparse.ArgumentParser();parser.add_argument('command',choices=['collect','tick']);args=parser.parse_args()
+    STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
+    with (STATE/'cycle.lock').open('a') as lock:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:return
+        queue=Queue();wb=WB()
+        if args.command=='tick':
+            # Interrupted claims never resume execution. Close conservatively, no repeat writes.
+            for receipt in (STATE/'claims').glob('*.json'):
+                r=json.loads(receipt.read_text())
+                if r['phase']!='finished':
+                    registry=STATE/'strategies.json';runtime=json.loads(registry.read_text()) if registry.exists() else {}
+                    key=r.get('campaign_id')
+                    if key and key in runtime:
+                        runtime[key]['state']='error';runtime[key]['strategy']['enabled']=False;save(registry,runtime)
+                    try:queue.request({'operation':'finish','id':r['id'],'claim_id':r['claim_id'],'status':'needs_review','result':'Предыдущий цикл прервался. Повтор запрещён, нужна сверка.'});r['phase']='finished';save(receipt,r)
+                    except Exception:pass
+            commands=queue.request()['commands']
+            for c in commands:process(queue,wb,STATE,c)
+        snapshot=collect(wb,STATE)
+        if args.command=='tick':
+            automate(wb,STATE,snapshot)
+            runtime=json.loads((STATE/'strategies.json').read_text()) if (STATE/'strategies.json').exists() else {}
+            for c in snapshot['items']:
+                if str(c['id']) in runtime:c['bidder']=runtime[str(c['id'])]
+            # Automatic writes are followed by per-campaign readback, never stale prewrite bids.
+            for c in snapshot['items']:
+                if str(c['id']) in runtime and runtime[str(c['id'])].get('last_action'):
+                    try:c['bids']=wb.single(c['id'])['bids']
+                    except Exception:c['capabilities']['bid']=False
+        queue.request({'operation':'publish','snapshot':snapshot})
+        print(json.dumps({'ok':True,'campaign_count':len(snapshot['items']),'observed_at':snapshot['observed_at']}))
+if __name__=='__main__':
+    try:main()
+    except Exception as e:print(json.dumps({'ok':False,'error':type(e).__name__}));raise SystemExit(1)
