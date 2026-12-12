@@ -330,7 +330,9 @@ function showSales(show) {
 }
 
 function showView(view) {
-  for (const name of ["overview", "sales", "approvals"]) {
+  if (view === "campaigns") { window.PultCampaigns.open(); history.replaceState(null, "", "#campaigns"); }
+  else { window.PultCampaigns.close(); if(location.hash.startsWith("#campaigns")) history.replaceState(null, "", location.pathname + location.search); }
+  for (const name of ["overview", "sales", "approvals", "campaigns"]) {
     byId(name + "-panel").hidden = name !== view;
     byId("show-" + name).setAttribute("aria-pressed", String(name === view));
   }
@@ -904,7 +906,7 @@ async function fetchOwnerDashboard(session) {
   return response.json();
 }
 
-async function requestOwnerQueue(body, isCurrent = () => true) {
+async function requestOwnerQueue(body, isCurrent = () => true, endpoint = "pult-approvals") {
   if (!navigator.onLine) throw Object.assign(new Error("offline"), { status: 0 });
   let session = readOwnerSession();
   if (!session) throw Object.assign(new Error("sign_in_required"), { status: 401 });
@@ -915,7 +917,7 @@ async function requestOwnerQueue(body, isCurrent = () => true) {
     if (attempt !== requestNumber || !readOwnerSession() || !isCurrent()) {
       throw Object.assign(new Error("session_changed"), { status: 401 });
     }
-    const response = await fetch(PULT_SUPABASE_URL + "/functions/v1/pult-approvals", {
+    const response = await fetch(PULT_SUPABASE_URL + "/functions/v1/" + endpoint, {
       method: body ? "POST" : "GET", cache: "no-store", signal: AbortSignal.timeout(25000),
       headers: { apikey: PULT_SUPABASE_PUBLIC_KEY, Authorization: "Bearer " + session.access_token,
         "Content-Type": "application/json" },
@@ -1249,6 +1251,7 @@ byId("retry-sales").addEventListener("click", () => {
 });
 byId("show-overview").addEventListener("click", () => showSales(false));
 byId("show-sales").addEventListener("click", () => showSales(true));
+byId("show-campaigns").addEventListener("click", () => showView("campaigns"));
 byId("show-approvals").addEventListener("click", () => showView("approvals"));
 document.querySelector(".brand").addEventListener("click", () => showSales(false));
 for (const toggle of document.querySelectorAll("[data-sales-days]")) {
@@ -1319,6 +1322,9 @@ try {
 } catch {
   showNotice("Не удалось прочитать сохранённые записи или настройки.", true);
 }
+window.PultCampaigns.mount({ request: (body,current) => requestOwnerQueue(body,current,"pult-campaigns"), hasSession: () => Boolean(readOwnerSession()) });
+if(location.hash.startsWith("#campaigns")) showView("campaigns");
+window.addEventListener("hashchange", () => {if(location.hash.startsWith("#campaigns")) showView("campaigns");});
 window.PultApprovals.mount({ request: requestOwnerQueue, hasSession: () => Boolean(readOwnerSession()), signIn: openOwnerDialog });
 if (location.hash.startsWith("#approvals")) showView("approvals");
 window.addEventListener("hashchange", () => {

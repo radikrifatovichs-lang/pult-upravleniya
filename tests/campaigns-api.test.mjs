@@ -1,0 +1,14 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {createHandler,controlHash} from '../supabase/functions/pult-campaigns/core.mjs';
+const campaign={id:1,name:'Test',status:9,currency:'RUB',payment:'cpc',bids:[{nm_id:10,placement:'search',value:1000,min:500,step:1}],capabilities:{bid:true},bidder:{revision:0}};
+async function setup(){
+ let snapshot={observed_at:new Date().toISOString(),items:[{...campaign,control_hash:await controlHash(campaign)}]},commands=[];
+ const store={getSnapshot:async()=>snapshot,listCommands:async()=>commands,preview:async c=>(commands.push(c),c),confirm:async(id,hash)=>{const c=commands.find(c=>c.id===id&&c.content_hash===hash);if(!c||c.status!=='preview')throw Object.assign(new Error(),{status:409});c.status='queued';return c;}};
+ const env=k=>({SUPABASE_URL:'https://test',PULT_OWNER_ID:'owner',PULT_SUPABASE_PUBLIC_KEY:'public',PULT_CAMPAIGNS_WORKER_TOKEN:'w'.repeat(40)})[k];
+ const handler=createHandler(env,async()=>Response.json({id:'owner'}),store);
+ const req=(body,headers={Authorization:'Bearer ok',Origin:'https://radikrifatovichs-lang.github.io'})=>handler(new Request('https://test/functions/v1/pult-campaigns',{method:body?'POST':'GET',headers:{...headers,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}));
+ return {req,commands,setSnapshot:s=>snapshot=s};
+}
+test('owner-only, foreign origins and worker-browser separation',async()=>{const {req}=await setup();assert.equal((await req(null,{})).status,401);assert.equal((await req(null,{Origin:'https://evil',Authorization:'Bearer ok'})).status,403);assert.equal((await req(null,{'x-worker-token':'w'.repeat(40),Origin:'https://radikrifatovichs-lang.github.io'})).status,403);assert.equal((await req()).status,200);});
+test('preview does not queue; confirmation uses exact hash; no-store',async()=>{const {req,commands}=await setup();const response=await req({operation:'preview',campaign_id:1,action:{kind:'bid',nm_id:10,placement:'search',value:1200}});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');const {command}=await response.json();assert.equal(commands[0].status,'preview');assert.equal((await req({operation:'confirm',id:command.id,content_hash:'0'.repeat(64)})).status,409);assert.equal((await req({operation:'confirm',id:command.id,content_hash:command.content_hash})).status,200);});
+test('stale and unknown snapshots block mutations, never turn unknown into no campaigns',async()=>{const {req,setSnapshot}=await setup();setSnapshot(null);assert.equal((await req()).status,503);setSnapshot({observed_at:'2020-01-01T00:00:00Z',items:[campaign]});assert.equal((await req({operation:'preview',campaign_id:1,action:{kind:'bid',nm_id:10,placement:'search',value:1200}})).status,409);});
