@@ -12,7 +12,7 @@ window.PultMarkets=(()=>{
  const yesterday=()=>{const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return new Date(Date.parse(today+'T12:00:00Z')-86400000).toISOString().slice(0,10);};
  function range(){const end=view==='campaigns'&&snapshot?.period?.end?snapshot.period.end:yesterday();if(period==='month')return {start:end.slice(0,7)+'-01',end};return {start:new Date(Date.parse(end)-((Number(period)||1)-1)*86400000).toISOString().slice(0,10),end};}
  function available(){return api?.hasSession()&&snapshot;}
- function category(c){return c.state==='CAMPAIGN_STATE_RUNNING'?'active':c.state==='CAMPAIGN_STATE_INACTIVE'||c.state==='CAMPAIGN_STATE_STOPPED'?'paused':'other';}
+ function category(c){if(c.advObjectType==='SEARCH_PROMO'&&!c.activity)return 'other';if(c.activity?.state==='inactive'&&c.activity.reason==='no_promoted_products')return 'other';return c.state==='CAMPAIGN_STATE_RUNNING'?'active':c.state==='CAMPAIGN_STATE_INACTIVE'||c.state==='CAMPAIGN_STATE_STOPPED'?'paused':'other';}
  function payment(c){return String(c.PaymentType??'').replace('PAYMENT_TYPE_','').toUpperCase();}
  function placementsText(c){let ps=c.ProductAdvPlacements??c.placement;try{if(typeof ps==='string')ps=JSON.parse(ps);}catch{}return Array.isArray(ps)&&ps.length?ps.map(x=>({PLACEMENT_SEARCH_AND_CATEGORY:'Поиск и категории',PLACEMENT_PRODUCT_PAGE:'Карточки товаров',PLACEMENT_RECOMMENDATION:'Рекомендации'}[x]??x)).join(', '):'не получено';}
  function controlMatches(c,section){return view==='campaigns'?['Реклама','Остатки'].includes(section):view==='sales'?['Акции','Штрафы','Заявки на скидку'].includes(section):true;}
@@ -66,7 +66,7 @@ window.PultMarkets=(()=>{
   for(const c of selected){const row=n('tr'),ident=n('td'),daily=(c.daily??[]).filter(s=>r.start<=s.date&&s.date<=r.end),t={};
    for(const key of ['expense','views','clicks','toCart','orders','sales'])t[key]=c.statistics_available&&daily.length&&daily.every(s=>Number.isFinite(s[key]))?daily.reduce((a,s)=>a+s[key],0):null;
    ident.append(n('strong',c.title),n('small','ID '+c.id));
-   const tags=n('div',undefined,'campaign-tags');tags.append(n('span',payment(c)||c.advObjectType,'campaign-tag'),n('span',placementsText(c),'campaign-tag'));ident.append(tags);
+   const tags=n('div',undefined,'campaign-tags');if(c.activity?.reason==='no_promoted_products')tags.append(n('span','Неактивна — нет товаров в продвижении','campaign-tag'));tags.append(n('span',payment(c)||c.advObjectType,'campaign-tag'),n('span',placementsText(c),'campaign-tag'));ident.append(tags);
    const products=n('details');products.append(n('summary','Товары и показатели'),n('p','Показы: '+num(t.views)+' · CTR: '+(ratio(t.clicks,t.views)===null?'—':num(ratio(t.clicks,t.views)*100)+' %')));
    for(const p of c.products??[])products.append(n('p',p.title+' · SKU '+p.sku));if(!c.products?.length)products.append(n('p','Состав не получен.'));
    if(!c.statistics_available)products.append(n('p',c.advObjectType==='SKU'?'Статистика временно недоступна.':'Для этого формата нужен отдельный отчёт Ozon.'));ident.append(products);row.append(ident);

@@ -81,7 +81,7 @@ def collect():
  end=datetime.now(ZoneInfo('Europe/Moscow')).date()-timedelta(days=1);start=end-timedelta(days=29)
  skus=[str(c['id']) for c in campaigns if c.get('advObjectType')=='SKU']
  stats=[];stats_error=None;history_error=None;report=None;covered=set()
- from ozon_statistics import normalize_daily,normalize_fast,merge_reports,history_carts
+ from ozon_statistics import normalize_daily,normalize_fast,merge_reports,history_carts,selected_cpo_products
  try:
   from urllib.parse import urlencode
   history=perf('/api/client/statistics/daily/json?'+urlencode({'dateFrom':str(start),'dateTo':str(end)}))
@@ -116,6 +116,7 @@ def collect():
 
 
  selected=[]
+ cpo_ids=[str(c['id']) for c in campaigns if c.get('advObjectType')=='SEARCH_PROMO']
  for c in campaigns:
   # Ozon bid/budget values use different units; keep only confirmed ruble statistics.
   row={k:c.get(k) for k in ['id','title','state','advObjectType','placement','PaymentType','productCampaignMode','productAutopilotStrategy','autopilot','expenseStrategy','ProductAdvPlacements']}
@@ -124,6 +125,11 @@ def collect():
    try:
     ps=pages(perf,'/api/client/campaign/'+row['id']+'/v2/products','products')
     row['products']=[{'sku':str(p['sku']),'title':p.get('title','')} for p in ps]
+   except Exception:row['products_error']=True
+  if c.get('advObjectType')=='SEARCH_PROMO' and len(cpo_ids)==1:
+   try:
+    row['products']=selected_cpo_products(perf)
+    row['activity']={'state':'active' if row['products'] else 'inactive','reason':None if row['products'] else 'no_promoted_products','checked_at':datetime.now(ZoneInfo('UTC')).isoformat()}
    except Exception:row['products_error']=True
   seen=set()
   for s in stats:
@@ -161,9 +167,11 @@ def main():
   snapshot.update(observed_at=datetime.now(ZoneInfo('UTC')).isoformat(),controls=c['ozon'])
   wb['observed_at']=datetime.now(ZoneInfo('UTC')).isoformat()
   checks={'history_cart_report':snapshot['history_error'] is None,'statistics':snapshot['statistics_error'] is None,'campaign_scope':all(x['id'] for x in snapshot['campaigns'])}
+  checks['cpo_activity']=all(c.get('activity') is not None for c in snapshot['campaigns'] if c.get('advObjectType')=='SEARCH_PROMO')
   checks['stock_campaign_scope']=all(p in {str(p['nm_id']) for c in scope.get('campaigns',[]) for p in c['products']} for p in (wb.get('stocks') or {}).get('by_product',{})) and all(str(size.get('sku')) in {str(p['sku']) for p in campaign.get('products',[])} for campaign in snapshot['campaigns'] for group in (snapshot.get('stocks') or {}).get('by_campaign',{}).get(campaign['id'],[]) for size in group.get('sizes',[]))
   checks['stock_sources']=bool(wb.get('stocks') and snapshot.get('stocks') and not wb.get('stocks_error') and not snapshot.get('stocks_error'))
   issues=[]
+  if not checks['cpo_activity']:issues.append('Состав продвижения с оплатой за заказ не подтверждён')
   if not checks['stock_sources']:issues.extend([x for x in [wb.get('stocks_error'),snapshot.get('stocks_error')] if x])
   jobs=json.loads((Path.home()/'.hermes/cron/jobs.json').read_text())['jobs'];wb_job=next((j for j in jobs if j['id']=='a175a40989cc'),{})
   stamp=wb_job.get('last_run_at')

@@ -25,5 +25,9 @@ with sync_playwright() as p:
      assert actual==formatted,(field,period);checked+=1
   if period==1:
    heights=page.locator('.ozon-campaign-table tbody tr').evaluate_all('(rows)=>rows.map(r=>r.getBoundingClientRect().height)');assert max(heights)<200,heights
+ for c in snapshot['campaigns']:
+  if c.get('activity',{}).get('reason')!='no_promoted_products':continue
+  assert page.locator('.ozon-campaign-table').get_by_text(c['title'],exact=True).count()==0
+  page.locator('[data-ozon-list=other]').click();page.locator('.ozon-campaign-table').get_by_text(c['title'],exact=True).wait_for();page.get_by_text('Неактивна — нет товаров в продвижении',exact=True).wait_for();page.locator('[data-ozon-list=active]').click()
  page.get_by_text('Самопроверка: пройдена',exact=False).wait_for();page.set_viewport_size({'width':390,'height':844});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');assert not errors,errors
  print(json.dumps({'private_real_api_snapshot':True,'metric_cells_checked':checked,'periods':[1,7,30],'compact_rows':True,'selfcheck_visible':True,'mobile_no_overflow':True,'errors':errors}));b.close()

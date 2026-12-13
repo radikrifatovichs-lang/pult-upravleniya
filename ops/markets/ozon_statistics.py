@@ -66,3 +66,22 @@ def history_carts(report,start,end,ids):
   for d,cart in pending:result[(cid,d)]=result.get((cid,d),0)+(cart if cart is not None else 0)
   validated.add(cid)
  return result,validated
+
+
+def selected_cpo_products(perf):
+ products=[];seen=set();expected=None
+ for page in range(1,101):
+  data=perf('/api/client/campaign/search_promo/v2/products',{'page':page,'pageSize':100})
+  batch=data.get('products');total=data.get('total')
+  if not isinstance(batch,list) or not str(total).isdigit():raise ValueError('cpo_products_unconfirmed')
+  total=int(total)
+  if expected is not None and total!=expected:raise ValueError('cpo_products_moved')
+  expected=total
+  for row in batch:
+   sku=str(row.get('sku',''))
+   if not sku.isdigit() or sku in seen or type(row.get('searchPromoStatus')) is not bool:raise ValueError('cpo_product_identity')
+   seen.add(sku)
+   if row['searchPromoStatus']:products.append({'sku':sku,'title':row.get('title','')})
+  if len(seen)==total:return products
+  if not batch or len(seen)>total:raise ValueError('cpo_products_incomplete')
+ raise ValueError('cpo_products_limit')

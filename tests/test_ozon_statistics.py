@@ -5,8 +5,15 @@ from zoneinfo import ZoneInfo
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]/'ops/markets'
 sys.path.insert(0,str(ROOT))
-from ozon_statistics import normalize_daily,normalize_fast,merge_reports,history_carts
+from ozon_statistics import normalize_daily,normalize_fast,merge_reports,history_carts,selected_cpo_products
 class StatisticsTest(unittest.TestCase):
+ def test_cpo_empty_requires_successful_complete_list(self):
+  self.assertEqual(selected_cpo_products(lambda path,body:{'products':[],'total':'0'}),[])
+  with self.assertRaises(ValueError):selected_cpo_products(lambda path,body:{'products':[],'total':'1'})
+ def test_cpo_only_enabled_products_are_active(self):
+  rows=[{'sku':'1','title':'One','searchPromoStatus':False},{'sku':'2','title':'Two','searchPromoStatus':True}]
+  self.assertEqual(selected_cpo_products(lambda path,body:{'products':rows,'total':'2'}),[{'sku':'2','title':'Two'}])
+  with self.assertRaises(ValueError):selected_cpo_products(lambda path,body:{'products':[{'sku':'1'}],'total':'1'})
  def test_old_dates_rejected_by_fast_normalizer(self):
   with self.assertRaises(ValueError):normalize_fast([{'campaignId':'1','date':'2026-12-01','sku':'2'}],'2026-12-12',['1'])
  def test_no_double_count_campaign_totals_and_sku_details(self):
