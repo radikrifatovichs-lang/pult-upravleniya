@@ -50,6 +50,16 @@ class BridgeTests(unittest.TestCase):
    with patch.object(b,'node_contract',action):b.automate(WB(),root,{'items':[state]})
    self.assertEqual(len(writes),1,'An uncertain automatic action must block another bid change after restart')
    self.assertEqual(json.loads((root/'strategies.json').read_text())['1']['state'],'error')
+ def test_cluster_auto_uncertain_write_stays_blocked_after_restart(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d);b.save(root/'cluster-strategies.json',{'1':{'revision':1,'state':'running','strategy':{'enabled':True,'intervalMinutes':60}}})
+   state={'id':1,'products':[]};writes=[]
+   class WB:
+    def single(self,cid):return state
+   def uncertain(*args):writes.append(1);return 'needs_review','Unknown external outcome'
+   with patch.object(b,'node_contract',return_value=[{'kind':'cluster_bid'}]),patch.object(b.cluster_support,'execute_cluster_bid',uncertain):
+    b.automate_clusters(WB(),root,{'items':[state]});b.automate_clusters(WB(),root,{'items':[state]})
+   self.assertEqual(writes,[1]);self.assertIn('pending_auto',json.loads((root/'cluster-strategies.json').read_text())['1'])
  def test_delayed_wb_readback_rechecks_only_reads_never_the_write(self):
   with tempfile.TemporaryDirectory() as d:
    command={'id':'delayed','campaign_id':1,'action':{'kind':'bid','nm_id':10,'placement':'search','value':1200,'old':1000,'payment':'cpc'}};reads=[];writes=[];waits=[]

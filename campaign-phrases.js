@@ -1,0 +1,51 @@
+"use strict";
+window.PultClusterUI=(()=>{
+ const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+ const button=(text,fn,cls='button button-outline')=>{const b=el('button',text,cls);b.type='button';b.addEventListener('click',fn);return b;};
+ const number=x=>typeof x==='number'&&Number.isFinite(x)?new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(x):'—';
+ const money=x=>number(x)+(typeof x==='number'?' ₽':'');
+ const stamp=x=>x?new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Yekaterinburg'}).format(new Date(x)):'не получено';
+ const labels={active:'Активная',minus:'В минусах',inactive:'Неактивная',observed:'Только статистика WB'};
+ let dialog,ctx,product,tab='active',term='',sort='spend',limit=100,body,summary,status,empty,more,search,sortSelect,productSelect,tabs,strategy,stop;
+ function close(){if(dialog?.open)dialog.close();if(dialog)dialog.replaceChildren();ctx=null;}
+ function selected(){return ctx?.c.products.find(p=>p.nm_id===product&&p.advertised!==false);}
+ function render(){
+  if(!ctx||!dialog.open)return;
+  const p=selected(),data=p?.clusters,period=ctx.options.period();body.replaceChildren();
+  const all=data?.rows??[],counts={active:0,minus:0,all:all.length};for(const q of all)if(q.state in counts)counts[q.state]++;
+  for(const b of tabs){b.textContent=({active:'Активные',minus:'В минусах',all:'Все'}[b.dataset.tab])+' · '+counts[b.dataset.tab];b.setAttribute('aria-pressed',String(tab===b.dataset.tab));}
+  const s=ctx.c.cluster_bidder,state=({running:'Работает',paused:'На паузе',error:'Ошибка'}[s?.state]??'Не подключена');
+  status.textContent='Стратегия ставок: '+state+(s?.strategy?' · '+(s.strategy.query==='*'?'все активные кластеры':s.strategy.query)+' · '+s.strategy.metric.toUpperCase()+' '+s.strategy.threshold+' ₽ · проверка каждые '+s.strategy.intervalMinutes+' мин':'');
+  if(s?.last_reason)status.textContent+=' · '+s.last_reason;
+  if(s?.strategy?.description)status.textContent+=' · '+s.strategy.description;
+  const active=all.filter(q=>q.state==='active');strategy.disabled=!ctx.options.canAct()||!active.length||!ctx.c.capabilities.clusterBid;
+  stop.hidden=!s?.strategy?.enabled;stop.disabled=!ctx.options.canAct();
+  const rows=all.filter(q=>(tab==='all'||q.state===tab)&&(!term||q.query.toLocaleLowerCase('ru').includes(term))).map(q=>({q,m:ctx.options.model.clusterMetrics(q.daily??[],period.a,period.b)}));
+  rows.sort((a,b)=>{if(sort==='query')return a.q.query.localeCompare(b.q.query,'ru');const aValue=sort==='bid'?a.q.bid?.value:a.m[sort],bValue=sort==='bid'?b.q.bid?.value:b.m[sort];return (bValue??-1)-(aValue??-1)||a.q.query.localeCompare(b.q.query,'ru');});
+  summary.textContent='Показано '+Math.min(limit,rows.length)+' из '+rows.length+' · '+period.a+' — '+period.b+' · данные: '+stamp(data?.statistics_observed_at)+(data?.statistics_observed_at&&Date.now()-Date.parse(data.statistics_observed_at)>1800000?' · статистика устарела':'');
+  empty.hidden=rows.length>0;empty.textContent=!data?'Данные кластеров пока не получены.':tab==='active'&&!data.active_known?'Список активных кластеров не подтверждён WB.':tab==='minus'&&!data.minus_known?'Список минус-фраз не подтверждён WB.':'По выбранным условиям фраз нет.';
+  const cell=(main,sub)=>{const td=el('td');td.append(el('strong',main));if(sub)td.append(el('small',sub));return td;};
+  for(const {q,m} of rows.slice(0,limit)){
+   const tr=el('tr'),identity=el('td');identity.append(el('strong',q.query),el('small',labels[q.state]??'Статус не получен'));tr.append(identity,cell(number(m.views)),cell(money(m.spend)),cell(number(m.clicks),money(m.cpc)+' за клик'),cell(number(m.carts),money(m.cpl)+' за корзину'),cell(number(m.orders),money(m.cpo)+' за заказ'),cell(m.drr===null?'—':number(m.drr)+' %'),cell(q.bid?money(q.bid.value/100):'—',q.bid?(q.bid.explicit?'Своя ставка':'По ставке товара'):'Ставка не подтверждена'));
+   const actions=el('td'),edit=button('Изменить ставку',()=>ctx.options.editBid(ctx.c,p.nm_id,q)),configure=button('Стратегия',()=>ctx.options.editStrategy(ctx.c,p.nm_id,q.query));let allowed=ctx.options.canAct();
+   try{ctx.options.model.clusterScope(ctx.c,p.nm_id,q.query);}catch{allowed=false;}
+   edit.disabled=configure.disabled=!allowed;if(!allowed)edit.title=configure.title=q.state!=='active'?'Изменения доступны для подтверждённых активных кластеров.':'Ожидаем свежие данные и допустимые границы ставки WB.';
+   actions.append(edit,configure);tr.append(actions);body.append(tr);
+  }
+  more.hidden=rows.length<=limit;
+ }
+ function open(c,options){
+  close();ctx={c,options};product=c.products.find(p=>p.advertised!==false&&p.clusters)?.nm_id;tab='active';term='';sort='spend';limit=100;
+  if(!dialog){dialog=el('dialog',undefined,'cluster-dialog');dialog.setAttribute('aria-labelledby','cluster-dialog-title');document.body.append(dialog);dialog.addEventListener('close',()=>{if(!dialog.open){ctx=null;dialog.replaceChildren();}});}
+  const heading=el('div',undefined,'cluster-dialog-heading'),title=el('h2','Фразы · '+c.name);title.id='cluster-dialog-title';heading.append(title,button('Закрыть',close,'button button-quiet'));dialog.append(heading);
+  const controls=el('div',undefined,'cluster-filters'),productLabel=el('label','Товар'),searchLabel=el('label','Поиск по фразам'),sortLabel=el('label','Сортировать');
+  productSelect=el('select');productSelect.setAttribute('aria-label','Товар фраз');for(const p of c.products.filter(p=>p.advertised!==false&&p.clusters)){const o=el('option',(p.vendor_code||'WB '+p.nm_id)+' · WB '+p.nm_id);o.value=p.nm_id;productSelect.append(o);}productSelect.value=String(product);productLabel.append(productSelect);productSelect.addEventListener('change',()=>{product=Number(productSelect.value);limit=100;render();});
+  search=el('input');search.type='search';search.placeholder='Фраза или часть фразы';search.setAttribute('aria-label','Поиск по фразам');searchLabel.append(search);search.addEventListener('input',()=>{term=search.value.trim().toLocaleLowerCase('ru');limit=100;render();});
+  sortSelect=el('select');sortSelect.setAttribute('aria-label','Сортировка фраз');for(const [value,text] of [['spend','Расход — сначала больше'],['views','Показы — сначала больше'],['orders','Заказы — сначала больше'],['cpo','Стоимость заказа — сначала больше'],['bid','Ставка — сначала больше'],['query','Фраза — по алфавиту']]){const o=el('option',text);o.value=value;sortSelect.append(o);}sortLabel.append(sortSelect);sortSelect.addEventListener('change',()=>{sort=sortSelect.value;render();});controls.append(productLabel,searchLabel,sortLabel);dialog.append(controls);
+  const tabbar=el('div',undefined,'cluster-tabs');tabs=['active','minus','all'].map(key=>{const b=button('',()=>{tab=key;limit=100;render();});b.dataset.tab=key;tabbar.append(b);return b;});dialog.append(tabbar);
+  status=el('p',undefined,'cluster-strategy-state');strategy=button('Стратегия для всех активных',()=>ctx.options.editStrategy(ctx.c,product,'*'));stop=button('Остановить стратегию ставок',()=>ctx.options.disableStrategy(ctx.c));const toolbar=el('div',undefined,'cluster-strategy-toolbar');toolbar.append(strategy,stop);dialog.append(status,toolbar);
+  dialog.append(el('p','WB показывает в списке активных кластеры от 100 показов. ДРР недоступен, если WB не передаёт выручку по кластеру. Действующая минусовка работает отдельно от управления ставками.','campaign-note'));
+  summary=el('p',undefined,'campaign-note');empty=el('p',undefined,'campaign-note');const scroll=el('div',undefined,'cluster-table-scroll');scroll.tabIndex=0;const table=el('table',undefined,'cluster-table'),head=el('thead'),tr=el('tr');for(const text of ['Фраза / кластер','Показы','Расход','Клики / CPC','Корзины / цена','Заказы / CPO','ДРР','Ставка CPM','Действия']){const th=el('th',text);th.scope='col';tr.append(th);}head.append(tr);body=el('tbody');table.append(head,body);scroll.append(table);more=button('Показать ещё 100',()=>{limit+=100;render();});dialog.append(summary,empty,scroll,more);dialog.showModal();render();
+ }
+ return {open,close,campaignId:()=>ctx?.c.id??null,update(c){if(!ctx)return;if(!c){close();return;}ctx.c=c;render();}};
+})();

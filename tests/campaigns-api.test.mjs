@@ -33,3 +33,9 @@ test('owner session probe stays private and does not depend on metrics or campai
  const foreign=createHandler(env,async()=>Response.json({id:'someone-else'}),store);assert.equal((await foreign(req())).status,403);
  assert.equal((await owner(new Request('https://test/?session=1'))).status,401);
 });
+test('cluster preview binds the exact override and coexists with the existing minus controller',async()=>{
+ const {req,setSnapshot,commands}=await setup();const c={...campaign,payment:'cpm',capabilities:{clusterBid:true},bidder:{managed_by:'wb-phrase-watch',revision:2},cluster_config:{currency:'RUB',step:100,max:4000000},products:[{nm_id:10,clusters:{active_known:true,minus_known:true,bids_known:true,rows:[{query:'exact phrase',state:'active',bid:{value:48000,explicit:false,min:40000,max:4000000,step:100}}]}}]};
+ setSnapshot({observed_at:new Date().toISOString(),items:[c]});
+ const response=await req({operation:'preview',campaign_id:1,action:{kind:'cluster_bid',nm_id:10,query:'exact phrase',value:50000}});assert.equal(response.status,200);const {command}=await response.json();assert.equal(command.action.old_override,null);assert.equal(command.action.value,50000);assert.equal(commands[0].status,'preview');
+ c.products[0].clusters.rows[0].state='minus';assert.equal((await req({operation:'preview',campaign_id:1,action:{kind:'cluster_bid',nm_id:10,query:'exact phrase',value:50000}})).status,400);
+});

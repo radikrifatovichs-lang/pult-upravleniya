@@ -1,4 +1,6 @@
 // Shared contracts. Monetary bid values are integer minor units, metric amounts RUB.
+import {validateClusterAction} from './campaigns-clusters.mjs';
+export {clusterRows,clusterMetrics,clusterScope,validateClusterStrategy,evaluateClusterStrategy,clusterControl} from './campaigns-clusters.mjs';
 export const validNumber=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0;
 const sum=(rows,key)=>rows.length&&rows.every(r=>validNumber(r[key]))?rows.reduce((a,r)=>a+r[key],0):null;
 const ratio=(a,b,k=1)=>validNumber(a)&&validNumber(b)&&b>0?a/b*k:null;
@@ -38,6 +40,7 @@ export function validateStrategy(c,s){
  return structuredClone(s);
 }
 export function validateAction(c,a){
+ if(['cluster_bid','cluster_strategy','cluster_disable'].includes(a?.kind))return validateClusterAction(c,a);
  if(c.currency!=='RUB'||![4,9,11].includes(c.status))fail('campaign_not_editable');
  if(a?.kind==='bid'){
   keys(a,['kind','nm_id','placement','value']);

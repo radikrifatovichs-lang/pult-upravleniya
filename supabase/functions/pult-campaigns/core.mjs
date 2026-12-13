@@ -1,10 +1,10 @@
-import {validateAction} from '../../../campaigns-model.mjs';
+import {validateAction,clusterControl} from '../../../campaigns-model.mjs';
 const ORIGIN='https://radikrifatovichs-lang.github.io';
 const UUID=/^[a-f0-9-]{36}$/i,HASH=/^[a-f0-9]{64}$/;
 const fail=(status,code)=>{throw Object.assign(new Error(code),{status,code});};
 function canonical(value){if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));return value;}
 export async function hash(value){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(canonical(value))));return [...new Uint8Array(h)].map(n=>n.toString(16).padStart(2,'0')).join('');}
-export const controlHash=c=>hash({id:c.id,status:c.status,payment:c.payment,currency:c.currency,placements:[...(c.placements??[])].sort(),bids:[...(c.bids??[])].sort((a,b)=>a.nm_id-b.nm_id||(a.placement<b.placement?-1:a.placement>b.placement?1:0)),capabilities:c.capabilities,bidder:{revision:c.bidder?.revision??0,managed_by:c.bidder?.managed_by??null}});
+export const controlHash=c=>{const clusters=clusterControl(c);return hash({id:c.id,status:c.status,payment:c.payment,currency:c.currency,placements:[...(c.placements??[])].sort(),bids:[...(c.bids??[])].sort((a,b)=>a.nm_id-b.nm_id||(a.placement<b.placement?-1:a.placement>b.placement?1:0)),capabilities:c.capabilities,bidder:{revision:c.bidder?.revision??0,managed_by:c.bidder?.managed_by??null},...(clusters?{clusters}:{})});};
 function fresh(s){const age=Date.now()-Date.parse(s?.observed_at);return Number.isFinite(age)&&age>=-60000&&age<900000;}
 export function createRestStore(env,request=fetch){
  const key=env('SUPABASE_SERVICE_ROLE_KEY');
@@ -57,7 +57,7 @@ export function createHandler(env,request=fetch,suppliedStore){return async req=
   if(b.operation!=='preview')fail(400,'invalid_operation');
   const snapshot=await store.getSnapshot();if(!fresh(snapshot))fail(409,'stale_snapshot');
   const campaign=snapshot.items.find(c=>c.id===b.campaign_id);if(!campaign)fail(409,'campaign_changed');
-  if(campaign.bidder?.managed_by&&campaign.bidder.managed_by!=='pult'&&b.action?.kind!=='bid')fail(409,'external_bidder');
+  if(campaign.bidder?.managed_by&&campaign.bidder.managed_by!=='pult'&&!['bid','cluster_bid'].includes(b.action?.kind)&&!(campaign.bidder.managed_by==='wb-phrase-watch'&&['cluster_strategy','cluster_disable'].includes(b.action?.kind)))fail(409,'external_bidder');
   const action=validateAction(campaign,b.action),created_at=new Date().toISOString();
   const command={id:crypto.randomUUID(),campaign_id:campaign.id,campaign_name:campaign.name,expected_control_hash:await controlHash(campaign),action,status:'preview',created_at,expires_at:new Date(Date.now()+600000).toISOString()};
   command.content_hash=await hash({campaign_id:command.campaign_id,expected_control_hash:command.expected_control_hash,action,expires_at:command.expires_at});

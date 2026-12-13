@@ -157,6 +157,8 @@ def main():
   wb['bidders']=[{'campaign_id':k,**v} for k,v in existing_bidder().items()]
   registry=Path.home()/'.hermes/state/pult-campaigns/strategies.json'
   if registry.exists():wb['bidders'] += [{'campaign_id':k,**v} for k,v in json.loads(registry.read_text()).items()]
+  cluster_registry=Path.home()/'.hermes/state/pult-campaigns/cluster-strategies.json'
+  if cluster_registry.exists():wb['bidders'] += [{'campaign_id':k,'kind':'clusters',**v} for k,v in json.loads(cluster_registry.read_text()).items()]
   snapshot=collect()
   for task in c['ozon']:
    if task['id']=='7ae1fd02bce8':task['campaign_ids']=[x['id'] for x in snapshot['campaigns'] if x['state']=='CAMPAIGN_STATE_RUNNING' and x['advObjectType']=='SKU']
