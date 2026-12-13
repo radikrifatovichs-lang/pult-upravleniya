@@ -55,7 +55,7 @@ export function articleReport(snapshot,range,now=Date.now()){
   const article=byId.get(r.product_id)||'Не сопоставлен '+(s.market==='wb'?'WB ':'SKU ')+r.product_id;const g=rowFor(article);g.product_ids.add(r.product_id);
   for(const [key,source] of [['spend_minor','spend_minor'],['ad_revenue_minor','revenue_minor'],['unallocated_minor','unallocated_minor']]){if(r[source]===null)g[key]=null;else if(g[key]!==null)g[key]+=r[source];}
  }
- const ratio=(a,b)=>Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&b>0?a/b*100:null;
+ const ratio=(a,b)=>a===0?0:Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&b>0?a/b*100:null;
  const rows=[...groups.values()].map(g=>({...g,product_ids:[...g.product_ids],spend_minor:adReady?g.spend_minor:null,ad_revenue_minor:adReady&&g.unallocated_minor===0?g.ad_revenue_minor:null,drr_ad:adReady&&g.unallocated_minor===0?ratio(g.spend_minor,g.ad_revenue_minor):null,drr_total:adReady?ratio(g.spend_minor,g.seller_amount_minor):null})).sort((a,b)=>b.quantity-a.quantity||a.article.localeCompare(b.article,'ru'));
  const sum=k=>rows.every(r=>r[k]!==null)?rows.reduce((a,r)=>a+r[k],0):null;
  const totals={quantity:sum('quantity'),cancelled_quantity:sum('cancelled_quantity'),buyer_amount_minor:sum('buyer_amount_minor'),seller_amount_minor:sum('seller_amount_minor'),spend_minor:adReady?sum('spend_minor'):null,ad_revenue_minor:adReady?sum('ad_revenue_minor'):null};totals.drr_ad=ratio(totals.spend_minor,totals.ad_revenue_minor);totals.drr_total=ratio(totals.spend_minor,totals.seller_amount_minor);

@@ -33,12 +33,14 @@ window.PultOrders=(()=>{
   const pct=v=>Number.isFinite(v)?new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(v)+' %':'—';
   function cells(row,r,total=false){const item=n('td');item.append(n('strong',total?'Итого':r.article));if(!total)item.append(n('small',r.cancelled_quantity?'Отменено: '+r.cancelled_quantity:'Размеры объединены'));
    row.append(item);const values=[String(r.quantity),money(r.seller_amount_minor),money(r.spend_minor),pct(r.drr_ad),pct(r.drr_total)];values.forEach((value,i)=>{const cell=n('td',value);cell.dataset.label=labels[i+1];row.append(cell);});
-   if(!total&&r.unallocated_minor>0){item.append(n('small','Есть выручка моделей без точной привязки; ДРР рекламы не подтверждён.','order-data-warning'));}
+   if(!total&&r.spend_minor>0&&r.unallocated_minor>0){item.append(n('small','Есть выручка моделей без точной привязки; ДРР рекламы не подтверждён.','order-data-warning'));}
+   if(!total&&r.spend_minor===0)item.append(n('small','Расходов на рекламу нет.'));
+   else if(!total&&r.spend_minor>0&&r.drr_ad===null&&r.unallocated_minor===0)item.append(n('small',r.ad_revenue_minor===0?'Рекламные заказы в отчёте — 0; ДРР рекламы не рассчитывается.':'Ozon не передал сумму рекламных заказов.','order-data-warning'));
   }
   for(const r of report.rows){const row=n('tr');cells(row,r);body.append(row);}
   if(!report.rows.length){const row=n('tr'),cell=n('td','За выбранный период заказов и расходов нет.');cell.colSpan=6;row.append(cell);body.append(row);}
   table.append(body);const foot=n('tfoot'),total=n('tr');cells(total,report.totals,true);foot.append(total);table.append(foot);scroll.append(table);dialog.append(scroll);
-  const details=n('details'),description=n('summary','Источники и расчёт');details.append(description,n('p','ДРР рекламы = расход / рекламная выручка артикула × 100%. ДРР общий = расход / все заказы артикула в ценах продавца до СПП × 100%. Рекламная и органическая выручка не складываются повторно. Итоговые проценты считаются из общих сумм. При нулевом знаменателе или неполных данных — «—».'));
+  const details=n('details'),description=n('summary','Источники и расчёт');details.append(description,n('p','ДРР рекламы = расход / рекламная выручка артикула × 100%. ДРР общий = расход / все заказы артикула в ценах продавца до СПП × 100%. Рекламная и органическая выручка не складываются повторно. Итоговые проценты считаются из общих сумм. При подтверждённых нулевых расходах ДРР — 0%. При расходах без рекламной выручки ДРР рекламы не рассчитывается; причина указана у артикула.'));
   if(!report.ad_ready)details.append(n('p','Рекламный источник не покрывает весь период или временно недоступен. Расходы и ДРР не подменяются нулями.'));
   if(report.ad_source)details.append(n('p',report.ad_source));for(const note of report.notes)details.append(n('p',note));details.append(n('p','Все суммы заказов в карточке и таблице — в ценах продавца до СПП/скидки площадки.'));dialog.append(details);
   const bottom=n('button','Закрыть','button button-outline');bottom.type='button';bottom.addEventListener('click',close);dialog.append(bottom);dialog.showModal();
