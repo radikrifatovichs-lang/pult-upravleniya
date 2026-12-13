@@ -22,16 +22,15 @@ window.PultMarkets=(()=>{
   if(snapshot?.selfcheck){$('controls-status').append(n('span',' Самопроверка: '+(snapshot.selfcheck.passed?'пройдена':'обнаружена ошибка')+' · '+when(snapshot.selfcheck.checked_at)+'.'));if(!snapshot.selfcheck.passed)$('controls-status').append(n('strong',' '+(snapshot.selfcheck.issues??[]).join('; ')));}
   $('controls-refresh').disabled=loading||!api?.hasSession()||!navigator.onLine;
   const root=$('controls-cards');root.replaceChildren();if(!available())return;
-  const groups=new Map();
-  function addCard(section,card){if(!groups.has(section)){const group=n('details',undefined,'control-group'),summary=n('summary',section),cards=n('div',undefined,'control-cards');group.append(summary,cards);root.append(group);groups.set(section,{summary,cards});}const g=groups.get(section);g.cards.append(card);g.summary.textContent=section+' · задач: '+g.cards.children.length;} 
-  for(const c of snapshot.controls??[]){if(!controlMatches(c,c.section))continue;
-   const d=n('article',undefined,'control-card'),state=!c.enabled?'На паузе':c.last_status==='error'?'Ошибка последней проверки':'Включено';
-   d.append(n('small',c.section),n('h3',c.title),n('p',state,'control-state'+(c.last_status==='error'?' error':'')),n('p',c.summary));
-   if(c.campaign_ids?.length)d.append(n('p','Кампании: '+(c.campaign_names?.length?c.campaign_names:c.campaign_ids).join('; ')));
-   d.append(n('small','Проверка: '+scheduleText(c.schedule)+' · Екатеринбург'),n('p','Последняя проверка: '+when(c.last_run)),n('p',c.enabled?'Следующая: '+when(c.next_run):'Автоматическая проверка выключена'));addCard(c.section,d);
-  }
-  for(const b of snapshot.bidders??[]){const d=n('article',undefined,'control-card');d.append(n('small','Бидер · WB'),n('h3','Кампания '+b.campaign_id),n('p',b.strategy?.summary||'Автоматическая стратегия: '+(b.strategy?.metric??'по согласованным правилам')),n('p','Состояние: '+({running:'Работает',paused:'На паузе',error:'Ошибка'}[b.state]??'Требует проверки')),n('p','Последняя успешная проверка: '+when(b.last_success)));addCard('Реклама',d);}
-  if(!root.children.length)root.append(n('p','В этом разделе нет подтверждённых задач на контроле.','campaign-note'));
+  const rows=(snapshot.controls??[]).map(c=>({section:c.section,title:c.title,summary:c.summary,scope:c.campaign_ids?.length?'Кампании: '+(c.campaign_names?.length?c.campaign_names:c.campaign_ids).join('; '):c.scope_label||'Охват в задании не указан',schedule:scheduleText(c.schedule)||'Не указано',state:!c.enabled?'На паузе':c.last_status==='error'?'Ошибка проверки':c.last_status==='ok'?'Включено · успешно':'Ожидает проверки',error:c.last_status==='error',last:c.last_run,next:c.enabled?c.next_run:null,paused:!c.enabled}));
+  for(const b of snapshot.bidders??[])rows.push({section:'Реклама',title:'Бидер WB',summary:b.strategy?.summary||'Стратегия: '+(b.strategy?.metric??'по согласованным правилам'),scope:'Кампания '+b.campaign_id,schedule:b.strategy?.intervalMinutes?'Каждые '+b.strategy.intervalMinutes+' мин':'По расписанию действующего бидера',state:({running:'Работает',paused:'На паузе',error:'Ошибка'}[b.state]??'Требует проверки'),error:b.state==='error',last:b.last_success,next:b.next_check,paused:b.state==='paused'});
+  if(!rows.length){root.append(n('p','В этом разделе нет подтверждённых задач на контроле.','campaign-note'));return;}
+  const scroll=n('div',undefined,'control-table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Контрольные задачи '+(chosen==='wb'?'Wildberries':'Ozon'));
+  const table=n('table',undefined,'control-table'),head=n('thead'),heading=n('tr'),body=n('tbody');
+  for(const label of ['Раздел','Задача / что проверяет','Кампании / товары','Периодичность','Состояние','Последняя проверка','Следующая проверка']){const th=n('th',label);th.scope='col';heading.append(th);}head.append(heading);table.append(head);
+  for(const r of rows){const tr=n('tr'),task=n('td'),scope=n('td'),state=n('td');task.append(n('strong',r.title),n('small',r.summary));scope.append(n('span',r.scope));state.append(n('strong',r.state,r.error?'form-error':r.paused?'control-paused':'control-state'));tr.append(n('td',r.section),task,scope,n('td',r.schedule),state,n('td',when(r.last)),n('td',r.paused?'Выключена':r.next?when(r.next):'Не указана'));body.append(tr);}
+  table.append(body);scroll.append(table);root.append(n('p','Задач: '+rows.length+' · время проверок: Екатеринбург','control-table-note'),scroll);
+
  }
  function metric(root,label,value,hint){const d=n('article',undefined,'ozon-metric');d.append(n('h2',label),n('strong',value));if(hint)d.append(n('small',hint));root.append(d);}
  function renderFinance(){
@@ -72,7 +71,7 @@ window.PultMarkets=(()=>{
    for(const p of c.products??[])products.append(n('p',p.title+' · SKU '+p.sku));if(!c.products?.length)products.append(n('p','Состав не получен.'));
    if(!c.statistics_available)products.append(n('p',c.advObjectType==='SKU'?'Статистика временно недоступна.':'Для этого формата нужен отдельный отчёт Ozon.'));ident.append(products);row.append(ident);
    row.append(metric(rub(t.expense)),metric(num(t.clicks),rub(ratio(t.expense,t.clicks))+' за клик'),metric(num(t.toCart),rub(ratio(t.expense,t.toCart))+' за корзину'),metric(num(t.orders),rub(ratio(t.expense,t.orders))+' за заказ'),metric(ratio(t.expense,t.sales)===null?'—':num(ratio(t.expense,t.sales)*100)+' %'));
-   row.append(window.PultStocks.cell(snapshot.stocks?.by_campaign?.[c.id],snapshot.stocks,snapshot.stocks_error));
+   const skus=new Set((c.products??[]).map(p=>String(p.sku)));const stockGroups=(snapshot.stocks?.by_campaign?.[c.id]??[]).map(g=>({...g,sizes:(g.sizes??[]).filter(s=>skus.has(String(s.sku)))})).filter(g=>g.sizes.length||g.error&&skus.has(String(g.sku)));row.append(window.PultStocks.cell(stockGroups,snapshot.stocks,snapshot.stocks_error));
    const last=n('td'),tasks=(snapshot.controls??[]).filter(x=>(x.campaign_ids??[]).includes(c.id)),details=n('details');details.append(n('summary','Контроль и стратегия'));last.append(n('strong',tasks.length?'На контроле':'Бидер не подключён'));
    if(tasks.some(t=>t.last_status==='error'))last.append(n('small','Ошибка проверки','form-error'));
    for(const task of tasks)details.append(n('small',task.summary+' · '+(task.enabled?'включён':'на паузе')+' · '+scheduleText(task.schedule)),n('small','Проверка: '+when(task.last_run)));
@@ -83,6 +82,7 @@ window.PultMarkets=(()=>{
  }
 
  function render(){
+  document.documentElement.dataset.marketTheme=chosen;
   const ozon=chosen==='ozon';for(const b of document.querySelectorAll('[data-market]'))b.setAttribute('aria-pressed',String(chosen===b.dataset.market));
   renderControls();if(!ozon)return;
   $('ozon-title').textContent=({overview:'Прогноз по заказам',sales:'Продажи',campaigns:'Кампании',approvals:'Согласования'}[view]??'Сводка')+' Ozon';

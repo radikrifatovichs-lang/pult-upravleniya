@@ -24,10 +24,11 @@ JOBS={
 }
 def controls():
  rows=json.loads((Path.home()/'.hermes/cron/jobs.json').read_text())['jobs'];out={'wb':[],'ozon':[]}
+ scopes={'a175a40989cc':'Кампании Пульта WB','64554f1e7c02':'Товары активных кампаний WB','bc3a84c70c37':'Акции А1–А5','5ba06fa046da':'Новые штрафы WB','6ccc0c75c9ff':'Рекламные кампании WB','5e8a744264d2':'Акции А1–А5','1ef3f69fadd6':'Заявки покупателей Ozon','ec4a518f177b':'Товары после пополнения','21de3c66d176':'26 артикулов: зимние слайды','bc370be63dd4':'Пять контролируемых размеров'}
  for j in rows:
   if j['id'] not in JOBS:continue
   m,section,summary,ids=JOBS[j['id']]
-  out[m].append({'id':j['id'],'section':section,'title':j['name'],'summary':summary,'campaign_ids':ids,'enabled':bool(j.get('enabled')),'schedule':j.get('schedule',{}).get('display',''),'last_run':j.get('last_run_at'),'last_status':j.get('last_status'),'next_run':j.get('next_run_at')})
+  out[m].append({'id':j['id'],'section':section,'title':j['name'],'summary':summary,'scope_label':scopes.get(j['id']),'campaign_ids':ids,'enabled':bool(j.get('enabled')),'schedule':j.get('schedule',{}).get('display',''),'last_run':j.get('last_run_at'),'last_status':j.get('last_status'),'next_run':j.get('next_run_at')})
  return out
 
 def worker_request(data):
@@ -40,10 +41,12 @@ def publish(market,snapshot):return worker_request({'market':market,'snapshot':s
 def load_stocks(market,campaigns):
  from stocks import read_wb,read_ozon
  cache=ROOT/('stocks-'+market+'.json')
+ scope_key=sorted((str(c['id']),str(p.get('nm_id') if market=='wb' else p.get('sku'))) for c in campaigns for p in c.get('products',[]))
  try:
   previous=json.loads(cache.read_text()) if cache.exists() else None
-  if previous and (datetime.now(ZoneInfo('UTC'))-datetime.fromisoformat(previous['observed_at'])).total_seconds()<900:return previous,None
+  if previous and previous.get('scope')=='campaign_products_v2' and previous.get('campaign_scope')==[list(x) for x in scope_key] and (datetime.now(ZoneInfo('UTC'))-datetime.fromisoformat(previous['observed_at'])).total_seconds()<900:return previous,None
   data=read_wb(campaigns) if market=='wb' else read_ozon(campaigns)
+  data['campaign_scope']=scope_key
   cache.write_text(json.dumps(data,ensure_ascii=False,allow_nan=False));return data,None
  except Exception as e:
   previous=json.loads(cache.read_text()) if cache.exists() else None
@@ -158,6 +161,7 @@ def main():
   snapshot.update(observed_at=datetime.now(ZoneInfo('UTC')).isoformat(),controls=c['ozon'])
   wb['observed_at']=datetime.now(ZoneInfo('UTC')).isoformat()
   checks={'history_cart_report':snapshot['history_error'] is None,'statistics':snapshot['statistics_error'] is None,'campaign_scope':all(x['id'] for x in snapshot['campaigns'])}
+  checks['stock_campaign_scope']=all(p in {str(p['nm_id']) for c in scope.get('campaigns',[]) for p in c['products']} for p in (wb.get('stocks') or {}).get('by_product',{})) and all(str(size.get('sku')) in {str(p['sku']) for p in campaign.get('products',[])} for campaign in snapshot['campaigns'] for group in (snapshot.get('stocks') or {}).get('by_campaign',{}).get(campaign['id'],[]) for size in group.get('sizes',[]))
   checks['stock_sources']=bool(wb.get('stocks') and snapshot.get('stocks') and not wb.get('stocks_error') and not snapshot.get('stocks_error'))
   issues=[]
   if not checks['stock_sources']:issues.extend([x for x in [wb.get('stocks_error'),snapshot.get('stocks_error')] if x])

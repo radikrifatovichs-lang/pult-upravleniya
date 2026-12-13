@@ -8,6 +8,7 @@ now=datetime.now(timezone.utc);end=(now-timedelta(days=1)).date().isoformat();st
 def item(cid,name,status,payment,zone):
  return {'id':cid,'name':name,'status':status,'payment':payment,'currency':'RUB','placements':[zone],'products':[{'nm_id':100+cid,'vendor_code':'sample-'+str(cid),'name':'Пробный товар','rows':[{'date':end,'conversion':'direct','spend':2500,'views':10000,'clicks':500,'carts':50,'orders':20,'revenue':25000}],'buyouts':{'source':'Выдуманный отчёт','start':start,'end':end,'mature':True,'settled':100,'redeemed':60},'phrases':{'active':['брюки'], 'minus':['образец минус-фразы']}}],'bids':[{'nm_id':100+cid,'placement':zone,'value':1000 if payment=='cpc' else 40000,'min':500 if payment=='cpc' else 10000,'step':1}],'capabilities':{'bid':True,'clusterBid':False,'minus':False},'bidder':{'state':'disconnected','revision':0}}
 items=[item(1,'Поиск · пробные брюки',9,'cpc','search'),item(2,'Рекомендации · пробная рубашка',9,'cpm','recommendations'),item(3,'Пауза · пробная юбка',11,'cpm','search')]
+items[0]['products'].append({'nm_id':999,'advertised':False,'name':'Чужой товар из атрибуции','rows':[]})
 commands=[];calls=[]
 with sync_playwright() as p:
  browser=p.chromium.launch(executable_path='/usr/bin/google-chrome',headless=True,args=['--no-sandbox','--disable-dev-shm-usage']);context=browser.new_context(viewport={'width':1440,'height':1050},service_workers='block')
@@ -22,7 +23,7 @@ with sync_playwright() as p:
    command={'id':'00000000-0000-4000-8000-'+str(len(commands)+1).zfill(12),'content_hash':'a'*64,'campaign_id':c['id'],'action':a,'status':'preview','created_at':now.isoformat(),'expires_at':(now+timedelta(minutes=10)).isoformat()};commands.append(command);route.fulfill(json={'command':command},headers=headers)
   else:
    c=next(x for x in commands if x['id']==b['id']);c['status']='queued';route.fulfill(json={'command':c},headers=headers)
- context.route('**/functions/v1/pult-markets*',lambda r:r.fulfill(json={'market':'wb','snapshot':{'observed_at':now.isoformat(),'controls':[],'stocks':{'observed_at':now.isoformat(),'source':'fictional','by_product':{'101':{'article':'sample-1','sizes':[{'size':'S','quantity':0},{'size':'M','quantity':5},{'size':'L','quantity':8},{'size':'XL','quantity':None}]}}}}},headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}))
+ context.route('**/functions/v1/pult-markets*',lambda r:r.fulfill(json={'market':'wb','snapshot':{'observed_at':now.isoformat(),'controls':[],'stocks':{'observed_at':now.isoformat(),'source':'fictional','by_product':{'999':{'article':'FOREIGN_ARTICLE','sizes':[{'size':'XXL','quantity':999}]},'101':{'article':'sample-1','sizes':[{'size':'S','quantity':0},{'size':'M','quantity':5},{'size':'L','quantity':8},{'size':'XL','quantity':None}]}}}}},headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}))
  context.route('**/functions/v1/pult-campaigns*',api)
  context.route('**/functions/v1/pult-metrics*',lambda r:r.fulfill(status=503,json={}))
  context.route('**/data.json',lambda r:r.fulfill(json={}))
@@ -30,7 +31,7 @@ with sync_playwright() as p:
  context.add_init_script("localStorage.setItem('pult-upravleniya:owner-session:v1',JSON.stringify({access_token:'fictional',refresh_token:'fictional',expires_at:4102444800}));")
  page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.goto(os.environ['PULT_TEST_URL']+'#campaigns')
  page.locator('.campaign-stock').get_by_text('S — 0 шт.',exact=True).wait_for();assert page.locator('.campaign-stock [data-stock-state=low]').first.inner_text()=='S — 0 шт.';assert page.locator('.campaign-stock [data-stock-state=edge]').first.inner_text()=='M — 5 шт.';assert page.locator('.campaign-stock').get_by_text('XL — нет данных',exact=True).count()==1
- page.get_by_role('button',name='Поиск · пробные брюки',exact=True).wait_for();assert page.get_by_role('button',name='Пауза · пробная юбка',exact=True).count()==0
+ assert 'FOREIGN_ARTICLE' not in ' '.join(page.locator('.campaign-stock').all_inner_texts());assert page.locator('.campaign-identity').first.get_by_text('ID 1 · WB 101',exact=True).is_visible();page.get_by_role('button',name='Поиск · пробные брюки',exact=True).wait_for();assert page.get_by_role('button',name='Пауза · пробная юбка',exact=True).count()==0
  page.screenshot(path=str(OUT/'campaigns-desktop.png'),full_page=True)
  page.get_by_role('button',name='Приостановленные',exact=False).click();page.get_by_role('button',name='Пауза · пробная юбка',exact=True).wait_for();assert page.get_by_role('button',name='Поиск · пробные брюки',exact=True).count()==0
  page.get_by_role('button',name='Активные',exact=False).click();page.get_by_label('Зона',exact=True).select_option('recommendations');assert page.get_by_role('button',name='Поиск · пробные брюки',exact=True).count()==0

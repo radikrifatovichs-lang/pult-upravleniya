@@ -17,7 +17,7 @@ export function createHandler(env,request=fetch){return async req=>{
    if(!expected||await digest(worker)!==expected)return out({error:'denied'},403);
    const raw=await req.text();if(raw.length>4000000)return out({error:'too_large'},413);
    const data=JSON.parse(raw);
-   if(data.operation==='stock_scope'){const payload=(await rest('pult_campaign_snapshot?id=eq.1&select=payload'))[0]?.payload;return out({observed_at:payload?.observed_at,campaigns:(payload?.items??[]).filter(c=>[9,11].includes(c.status)).map(c=>({id:c.id,name:c.name,products:c.products.map(p=>({nm_id:p.nm_id}))}))});}
+   if(data.operation==='stock_scope'){const payload=(await rest('pult_campaign_snapshot?id=eq.1&select=payload'))[0]?.payload;return out({observed_at:payload?.observed_at,campaigns:(payload?.items??[]).filter(c=>[9,11].includes(c.status)).map(c=>({id:c.id,name:c.name,products:c.products.filter(p=>p.advertised!==false).map(p=>({nm_id:p.nm_id}))}))});}
    if(!['wb','ozon'].includes(data.market)||!Array.isArray(data.snapshot?.controls)||data.snapshot.controls.length>100)return out({error:'invalid_snapshot'},400);
    const s=data.snapshot;
    if(Math.abs(Date.now()-Date.parse(s.observed_at))>300000||!Number.isFinite(Date.parse(s.observed_at)))return out({error:'stale_snapshot'},400);

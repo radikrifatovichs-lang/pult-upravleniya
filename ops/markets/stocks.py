@@ -53,24 +53,19 @@ def read_wb(campaigns):
  data=wb_sizes(cards,items)
  for nm in wanted:
   if str(nm) not in data:data[str(nm)]={'article':str(nm),'sizes':[],'error':'Карточка или размеры не получены'}
- return {'observed_at':datetime.now(timezone.utc).isoformat(),'source':'Остатки складов WB, без товара в пути','by_product':data}
+ return {'scope':'campaign_products_v2','observed_at':datetime.now(timezone.utc).isoformat(),'source':'Остатки складов WB, без товара в пути','by_product':data}
 
 def ozon_sizes(products,counts,campaigns,split_offer):
- by_sku={str(p['sku']):p for p in products if p.get('sku')};families=defaultdict(set)
- for sku,p in by_sku.items():
-  base,size=split_offer(p.get('offer_id',''))
-  if base:families[base].add(sku)
- result={}
+ by_sku={str(p['sku']):p for p in products if p.get('sku')};result={}
  for c in campaigns:
-  groups={};unmapped=[]
+  groups={};seen=set();unmapped=[]
   for advertised in c.get('products',[]):
-   sku=str(advertised['sku']);p=by_sku.get(sku);base,size=split_offer(p['offer_id']) if p else (None,None)
-   if not base:unmapped.append({'article':advertised.get('title') or sku,'sizes':[],'error':'Размеры товара не сопоставлены'});continue
-   if base in groups:continue
-   grouped=defaultdict(list)
-   for family_sku in families[base]:
-    _,size=split_offer(by_sku[family_sku]['offer_id']);grouped[size].append(counts.get(family_sku))
-   groups[base]={'article':base,'sizes':[{'size':size,'quantity':sum(q) if all(v is not None for v in q) else None} for size,q in sorted(grouped.items())]}
+   sku=str(advertised['sku'])
+   if sku in seen:continue
+   seen.add(sku);p=by_sku.get(sku);base,size=split_offer(p['offer_id']) if p else (None,None)
+   if not base:unmapped.append({'sku':sku,'article':advertised.get('title') or sku,'sizes':[],'error':'SKU '+sku+': размер не сопоставлен'});continue
+   if base not in groups:groups[base]={'article':base,'sizes':[]}
+   groups[base]['sizes'].append({'size':size,'quantity':counts.get(sku),'sku':sku})
   result[c['id']]=list(groups.values())+unmapped
  return result
 
@@ -91,14 +86,7 @@ def read_ozon(campaigns):
  products=[];ids=list(dict.fromkeys(ids))
  for i in range(0,len(ids),100):products.extend(seller('/v3/product/info/list',{'product_id':ids[i:i+100]})['items'])
  if {str(p['id']) for p in products}!={str(x) for x in ids}:raise ValueError('catalog_incomplete')
- by_sku={str(p['sku']):p for p in products if p.get('sku')};wanted_bases=set()
- for c in campaigns:
-  for a in c.get('products',[]):
-   p=by_sku.get(str(a['sku']))
-   if p:
-    base,size=split_offer(p['offer_id'])
-    if base:wanted_bases.add(base)
- wanted=[s for s,p in by_sku.items() if split_offer(p['offer_id'])[0] in wanted_bases];rows=[]
+ by_sku={str(p['sku']):p for p in products if p.get('sku')};wanted=sorted({str(a['sku']) for c in campaigns for a in c.get('products',[]) if str(a['sku']) in by_sku});rows=[]
  for i in range(0,len(wanted),100):
   data=seller('/v1/analytics/stocks',{'skus':[int(x) for x in wanted[i:i+100]]})
   if data.get('has_next') or data.get('has_more'):raise ValueError('stocks_pagination')
@@ -113,4 +101,4 @@ def read_ozon(campaigns):
    if confirmed_zero(by_sku[s],index.get(str(by_sku[s]['id']),{})):counts[s]=0
  for sku,p in by_sku.items():
   if any(r.get('source')!='fbo' for r in (p.get('stocks') or {}).get('stocks',[])):counts.pop(sku,None)
- return {'observed_at':datetime.now(timezone.utc).isoformat(),'source':'Доступно на складах FBO Ozon; размеры по базовому артикулу продавца','by_campaign':ozon_sizes(products,counts,campaigns,split_offer)}
+ return {'scope':'campaign_products_v2','observed_at':datetime.now(timezone.utc).isoformat(),'source':'Доступно FBO Ozon; только SKU, включённые в эту кампанию','by_campaign':ozon_sizes(products,counts,campaigns,split_offer)}
