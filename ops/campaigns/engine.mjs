@@ -1,10 +1,11 @@
 import {controlHash} from '../../supabase/functions/pult-campaigns/core.mjs';
 import {readFileSync} from 'node:fs';
-import {validateStrategy,evaluateStrategy,metrics,validateClusterStrategy,evaluateClusterStrategy} from '../../campaigns-model.mjs';
-const {operation,campaign:c,strategy:s}=JSON.parse(readFileSync(0,'utf8'));
+import {validateStrategy,evaluateStrategy,metrics,validateClusterStrategy,evaluateClusterStrategy,evaluatePositionStrategy} from '../../campaigns-model.mjs';
+const {operation,campaign:c,strategy:s,observation}=JSON.parse(readFileSync(0,'utf8'));
 if(operation==='control')process.stdout.write(JSON.stringify(await controlHash(c)));
 else if(operation==='validate')process.stdout.write(JSON.stringify(validateStrategy(c,s)));
 else if(operation==='validate_cluster')process.stdout.write(JSON.stringify(validateClusterStrategy(c,s)));
+else if(operation==='evaluate_position')process.stdout.write(JSON.stringify(evaluatePositionStrategy(c,s,observation)));
 else if(operation==='evaluate_clusters'){
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const day=new Date(Date.parse(today+'T12:00:00Z')-86400000).toISOString().slice(0,10);

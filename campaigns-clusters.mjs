@@ -22,7 +22,9 @@ export function clusterScope(c,nm,query){
  return q;
 }
 export function validateClusterStrategy(c,s){
+ if(s?.mode==='cluster_position')return validatePositionStrategy(c,s);
  fields(s,['mode','enabled','nm_id','query','metric','threshold','minViews','minClicks','minOrders','windowDays','intervalMinutes','minBid','maxBid','step','above','below','timezone','description']);
+ if(s.enabled&&c.write_access?.ready===false)fail('write_access_not_ready');
  if(s.mode!=='cluster_bid'||typeof s.enabled!=='boolean'||s.timezone!=='Asia/Yekaterinburg'||!['cpc','cpl','cpo'].includes(s.metric)||!finite(s.threshold)||s.threshold<=0)fail('invalid_cluster_strategy');
  if(!int(s.minViews,100)||!int(s.minClicks,1)||!int(s.minOrders,s.metric==='cpo'?1:0)||![1,3,7,14,30].includes(s.windowDays)||![15,30,60,120,360,1440].includes(s.intervalMinutes))fail('invalid_cluster_evidence');
  if(s.description!==undefined&&(typeof s.description!=='string'||s.description.length>500))fail('invalid_description');
@@ -34,6 +36,7 @@ export function validateClusterStrategy(c,s){
 }
 export function validateClusterAction(c,a){
  if(a.kind==='cluster_bid'){
+  if(c.write_access?.ready===false)fail('write_access_not_ready');
   fields(a,['kind','nm_id','query','value']);const b=clusterScope(c,a.nm_id,a.query).bid;
   if(!int(a.value,b.min,b.max)||a.value%b.step||a.value===b.value)fail('invalid_cluster_bid');
   return {...a,old:b.value,old_override:b.explicit?b.value:null,payment:'cpm'};
@@ -64,4 +67,26 @@ export function evaluateClusterStrategy(c,s,start,end){
 export function clusterControl(c){
  if(!c.cluster_config)return null;
  return {config:c.cluster_config,bidder:{revision:c.cluster_bidder?.revision??0},products:(c.products??[]).filter(p=>p.advertised!==false).map(p=>({nm_id:p.nm_id,rows:(p.clusters?.rows??[]).filter(q=>['active','minus'].includes(q.state)).map(q=>({query:q.query,state:q.state,bid:q.bid})).sort((a,b)=>a.query<b.query?-1:a.query>b.query?1:0)})).sort((a,b)=>a.nm_id-b.nm_id)};
+}
+
+export function validatePositionStrategy(c,s){
+ fields(s,['mode','enabled','nm_id','query','targetPosition','maxBid','step','intervalMinutes','region','timezone']);
+ if(s.enabled&&c.write_access?.ready===false)fail('write_access_not_ready');
+ if(s.mode!=='cluster_position'||typeof s.enabled!=='boolean'||s.region!=='Москва'||s.timezone!=='Asia/Yekaterinburg'||!int(s.targetPosition,1,100)||![5,10,15,30,60].includes(s.intervalMinutes))fail('invalid_position_strategy');
+ const b=clusterScope(c,s.nm_id,s.query).bid;
+ if(s.query.length>200||!int(s.maxBid,b.min,b.max)||s.maxBid<b.value||!int(s.step,b.step,b.max)||s.maxBid%b.step||s.step%b.step)fail('invalid_position_bounds');
+ return structuredClone(s);
+}
+export function evaluatePositionStrategy(c,s,observation,now=Date.now()){
+ const b=clusterScope(c,s.nm_id,s.query).bid;if(b.value>s.maxBid||b.value<b.min)return null;validatePositionStrategy(c,s);
+ if(!s.enabled||c.status!==9)return null;
+ const o=observation,age=now-Date.parse(o?.observed_at);
+ if(!o||o.source!=='visible_search'||o.query!==s.query||o.item!==s.nm_id||o.region!==s.region||o.profile!=='server Chrome :47 · RANAN'||!Number.isFinite(age)||age< -10000||age>120000||!int(o.sampleSize,1,500)||b.value>s.maxBid)return null;
+ let direction=0;
+ if(o.status==='found'&&int(o.rank,1,o.sampleSize))direction=o.rank>s.targetPosition?1:o.rank<s.targetPosition?-1:0;
+ else if(o.status==='not_found'&&o.rank===null&&o.sampleSize>=s.targetPosition)direction=1;
+ else return null;
+ if(!direction)return null;
+ const value=Math.max(b.min,Math.min(s.maxBid,b.value+direction*s.step));
+ return value===b.value?null:validateClusterAction(c,{kind:'cluster_bid',nm_id:s.nm_id,query:s.query,value});
 }

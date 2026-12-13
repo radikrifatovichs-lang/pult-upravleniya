@@ -1,5 +1,6 @@
 """Verified CPM search-cluster reads and an exact, non-retrying bid writer."""
 import json,time
+from urllib.error import HTTPError
 from datetime import datetime,timezone
 from pathlib import Path
 
@@ -123,7 +124,12 @@ def execute_cluster_bid(command,read,write,journal,save,wait=time.sleep):
         matching=lambda r:str(r.get('advertId'))==str(c['id']) and str(r.get('nmId'))==str(a['nm_id']) and r.get('normQuery')==a['query']
         if any(matching(r) for r in response.get('failed',[])) and not any(matching(r) for r in response.get('success',[])):
             save(path,{'phase':'rejected','command':command});return 'failed','WB отклонил ставку кластера. Другие ставки не отправлялись.'
-    except Exception:return 'needs_review','Ответ WB не подтверждён. Повтор записи запрещён; нужна сверка.'
+    except PermissionError:
+        save(path,{'phase':'blocked','command':command,'reason':'write_access_not_approved'});return 'failed','Запись ставок WB не подключена. Запрос в WB не отправлялся.'
+    except HTTPError as error:
+        save(path,{'phase':'response_error','command':command,'http':error.code})
+        if error.code in (400,401,403,404,409,422,429):return 'failed',f'WB отклонил ставку кластера (HTTP {error.code}). Повтор не отправлялся.'
+    except Exception:save(path,{'phase':'response_unconfirmed','command':command})
     for delay in (0,2,5,10,15):
         if delay:wait(delay)
         try:

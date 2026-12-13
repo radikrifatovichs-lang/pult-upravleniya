@@ -4,7 +4,7 @@ from pathlib import Path
 SOURCE=Path(__file__).resolve().parents[2]
 TARGET=Path('/var/lib/hermes/.hermes/scripts/pult-campaigns')
 CLI='/var/lib/hermes/.local/bin/hermes'
-FILES=('campaigns-model.mjs','campaigns-clusters.mjs','supabase/functions/pult-campaigns/core.mjs','ops/campaigns/bridge.py','ops/campaigns/clusters.py','ops/campaigns/engine.mjs','ozon-actions-model.mjs','supabase/functions/pult-markets/actions.mjs','ops/markets/ozon_actions.py','ops/markets/ozon_contract.mjs')
+FILES=('campaigns-model.mjs','campaigns-clusters.mjs','supabase/functions/pult-campaigns/core.mjs','ops/campaigns/bridge.py','ops/campaigns/clusters.py','ops/campaigns/engine.mjs','ozon-actions-model.mjs','supabase/functions/pult-markets/actions.mjs','ops/markets/ozon_actions.py','ops/markets/ozon_contract.mjs','ops/campaigns/positions.py','ops/campaigns/write_access.py')
 TAG='[PULT-CAMPAIGNS-V1]'
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--apply',action='store_true');args=parser.parse_args()

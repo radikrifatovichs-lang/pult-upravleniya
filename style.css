@@ -269,3 +269,5 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
 .campaign-dialog-header{position:sticky;top:-1.5rem;z-index:2;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.75rem 0;border-bottom:1px solid #e2e6ec}.campaign-dialog-header h2{margin:0}.campaign-dialog-header button{flex:none}.campaign-action-form>button:last-child{margin-top:.6rem}
 
 .ozon-action-dialog{width:min(720px,calc(100vw - 32px));max-height:90vh;padding:1.5rem;border:1px solid #d7dfe9;border-radius:18px;color:#212b39}.ozon-product-form{margin:1.5rem 0;display:grid;gap:.8rem}.ozon-product-list{max-height:35vh;overflow:auto;display:grid;gap:.5rem}.ozon-product-list label{display:flex;gap:.7rem;padding:.6rem;background:#f5f7fa;align-items:start}.ozon-product-list label[hidden]{display:none}.ozon-product-list input{width:auto;flex:none}.ozon-command-history{margin-top:1rem;font-size:.85rem}.ozon-action-dialog::backdrop{background:#1d293c80}
+
+.form-grid .position-query{grid-column:1/-1}.position-enable{display:flex;align-items:center;gap:.6rem;margin:.9rem 0}.position-enable input{width:auto;min-height:0;margin:0}

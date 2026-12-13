@@ -3,6 +3,7 @@ import argparse,fcntl,importlib.util,json,math,os,stat,subprocess,time,uuid
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from urllib.parse import urlencode
+from urllib.error import HTTPError
 from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -12,6 +13,7 @@ API_URL='https://zzcxyfgjkmpehuodreeu.supabase.co/functions/v1/pult-campaigns'
 OBSERVER=Path('/srv/workspace/Автоматизации/Агент рекламы WB/observer.py')
 _cluster_spec=importlib.util.spec_from_file_location('pult_cluster_support',Path(__file__).with_name('clusters.py'))
 cluster_support=importlib.util.module_from_spec(_cluster_spec);_cluster_spec.loader.exec_module(cluster_support)
+_write_spec=importlib.util.spec_from_file_location('pult_bid_write_access',Path(__file__).with_name('write_access.py'));write_access=importlib.util.module_from_spec(_write_spec);_write_spec.loader.exec_module(write_access)
 def placement(value):return 'recommendations' if value=='recommendation' else value
 def numeric(value):
     if isinstance(value,bool) or value is None:return None
@@ -58,7 +60,7 @@ def transform(s,bidder_states=None,buyouts=None):
                 products.append({'nm_id':nm,'name':'Товар из атрибуции / прежнего состава','rows':stats[(cid,nm)],'buyouts':buyouts.get(str(nm)),'phrases':None,'advertised':False})
         items.append({'id':cid,'name':settings['name'],'status':a['status'],'currency':a.get('currency'),'payment':settings['paymentType'],'placements':[placement(p) for p in settings.get('placements',[])],
             'products':products,'bids':bids,'budget':budgets.get(cid),'capabilities':{'bid':a.get('currency')=='RUB' and settings['paymentType'] in ('cpc','cpm'),'clusterBid':False,'minus':False},
-            'bidder':bidder_states.get(str(cid),{'state':'unknown','revision':0})})
+            'bidder':bidder_states.get(str(cid),{'state':'unknown','revision':0}),'write_access':s.get('write_access',{'ready':False,'reason':'write_access_not_approved'})})
         if any(p.get('clusters') for p in products):
             items[-1]['cluster_config']=s.get('cluster_config')
             items[-1]['capabilities']['clusterBid']=bool(s.get('cluster_config') and any(p.get('clusters',{}).get('active_known') and p.get('clusters',{}).get('minus_known') and p.get('clusters',{}).get('bids_known') and any(b['nm_id']==p['nm_id'] and b['placement']=='search' and b.get('min') for b in bids) for p in products if p.get('clusters')))
@@ -86,7 +88,12 @@ def execute_bid(command,read,write,journal,wait=time.sleep):
     except FileExistsError:return 'needs_review','Повтор исполнения заблокирован журналом.'
     payload={'bids':[{'advert_id':c['id'],'nm_bids':[{'nm_id':a['nm_id'],'bid_kopecks':value,'placement':a['placement']}]}]}
     try:write('PATCH','/api/advert/v1/bids',payload)
-    except Exception:return 'needs_review','Ответ WB не подтверждён. Повтор не выполняется; нужна сверка ставки.'
+    except PermissionError:
+        save(path,{'command':command,'phase':'blocked','reason':'write_access_not_approved'});return 'failed','Запись ставок WB не подключена. Запрос в WB не отправлялся.'
+    except HTTPError as error:
+        save(path,{'command':command,'phase':'response_error','http':error.code})
+        if error.code in (400,401,403,404,409,422,429):return 'failed',f'WB отклонил ставку (HTTP {error.code}). Повтор не отправлялся.'
+    except Exception:save(path,{'command':command,'phase':'response_unconfirmed'})
     # WB can reflect a successful bid update with a delay. Retry only reads.
     for delay in (0,2,5,10,15):
         if delay:wait(delay)
@@ -113,8 +120,10 @@ class WB:
         if delay>0:time.sleep(delay)
         self.last[path]=time.monotonic()
         # No retry on a write, including HTTP errors or delayed WB reflection.
-        r=Request('https://advert-api.wildberries.ru'+path,data=json.dumps(body).encode() if body is not None else None,method=method,headers={'Authorization':self.reader.token,'Content-Type':'application/json'})
-        with self.reader.opener.open(r,timeout=40) as response:return json.load(response)
+        token=write_access.token_for(method,path) if (method,path) in {('PATCH','/api/advert/v1/bids'),('POST','/api/advert/v1/normquery/bids')} else self.reader.token
+        r=Request('https://advert-api.wildberries.ru'+path,data=json.dumps(body).encode() if body is not None else None,method=method,headers={'Authorization':token,'Content-Type':'application/json'})
+        with self.reader.opener.open(r,timeout=40) as response:
+            raw=response.read();return json.loads(raw) if raw else {}
     def analytics(self,body):
         delay=21-(time.monotonic()-self.last.get('analytics',-1e9))
         if delay>0:time.sleep(delay)
@@ -126,7 +135,7 @@ class WB:
         rows=r.get('adverts',[])
         if len(rows)!=1 or rows[0]['advertId']!=cid:raise ValueError('Campaign unavailable')
         a=rows[0];limits=self.minimums(a);cluster_data,cfg=cluster_support.load_controls(self,[a],limits=limits)
-        return transform({'observed_at':datetime.now(timezone.utc).isoformat(),'period':{},'campaigns':[a],'bid_limits':limits,'cluster_data':cluster_data,'cluster_config':cfg})['items'][0]
+        return transform({'observed_at':datetime.now(timezone.utc).isoformat(),'period':{},'campaigns':[a],'bid_limits':limits,'cluster_data':cluster_data,'cluster_config':cfg,'write_access':write_access.info()})['items'][0]
     def minimums(self,a):
         if a.get('currency')!='RUB' or a['status'] not in (4,9,11):return []
         zones=sorted({b['type'] for n in a['nms'] for b in n.get('bids',[])})
@@ -170,8 +179,8 @@ def existing_bidder():
     state='paused' if not job.get('enabled') or not authorization.get('writer_enabled') else 'running' if job.get('last_status')=='ok' else 'error'
     return {str(r['campaign']['advertId']):{'state':state,'managed_by':'wb-phrase-watch','revision':1,'strategy':{'mode':'minus','intervalMinutes':60,'summary':summary},'last_success':r.get('checked_at') if job.get('last_status')=='ok' else None,'next_check':job.get('next_run_at'),'last_action':last_action}}
 
-def node_contract(operation,campaign,strategy):
-    r=subprocess.run(['node',str(ROOT/'ops/campaigns/engine.mjs')],input=json.dumps({'operation':operation,'campaign':campaign,'strategy':strategy}),text=True,capture_output=True,timeout=15)
+def node_contract(operation,campaign,strategy,observation=None):
+    r=subprocess.run(['node',str(ROOT/'ops/campaigns/engine.mjs')],input=json.dumps({'operation':operation,'campaign':campaign,'strategy':strategy,'observation':observation}),text=True,capture_output=True,timeout=15)
     if r.returncode:raise ValueError('Strategy or current capabilities not confirmed')
     return json.loads(r.stdout)
 
@@ -185,7 +194,7 @@ def collect(wb,state):
         for i in range(0,len(ids),50):
             batch=ids[i:i+50];r=wb.request('GET','/api/advert/v4/fullstats',{'advertIds':','.join(map(str,batch)),'beginDate':start,'endDate':end});wb.observer.aggregate(r['rows'],batch,start,end);rows.extend(r['rows'])
         raw={'statistics':rows,'statistics_observed_at':now.isoformat(),'period':{'start':start,'end':end,'timezone':'Europe/Moscow'}}
-    raw.update(observed_at=datetime.now(timezone.utc).isoformat(),campaigns=adverts,bid_limits=[],budgets=[],phrase_lists={})
+    raw.update(write_access=write_access.info(),observed_at=datetime.now(timezone.utc).isoformat(),campaigns=adverts,bid_limits=[],budgets=[],phrase_lists={})
     for a in adverts:
         if a['status'] not in (4,9,11):continue
         try:raw['bid_limits'].extend(wb.minimums(a))
@@ -303,39 +312,57 @@ def automate(wb,state,snapshot):
                 status,result=execute_bid(cmd,lambda:wb.single(c['id']),lambda method,path,body:wb.request(method,path,{},body),state/'writes')
                 b.setdefault('history',[]).append({'at':now.isoformat(),'reason':'Подтверждённая стратегия, версия '+str(b['revision']),'result':result});b['history']=b['history'][-100:]
                 if status=='needs_review':raise ValueError()
-                if status=='completed':b['last_action']=now.isoformat()
+                if status=='completed':
+                    b['last_action']=datetime.now(timezone.utc).isoformat()
                 b.pop('pending_auto',None)
-            b['last_success']=now.isoformat();b['next_check']=(now+timedelta(minutes=s['intervalMinutes'])).isoformat()
+            b['last_success']=datetime.now(timezone.utc).isoformat();b['next_check']=(datetime.now(timezone.utc)+timedelta(minutes=s['intervalMinutes'])).isoformat()
         except Exception:b['state']='error';s['enabled']=False;b['next_check']=None
         save(file,runtime)
 
-def automate_clusters(wb,state,snapshot):
+def automate_clusters(wb,state,snapshot,position_reader=None):
     file=state/'cluster-strategies.json';runtime=json.loads(file.read_text()) if file.exists() else {};now=datetime.now(timezone.utc)
     item_file=state/'strategies.json';item_runtime=json.loads(item_file.read_text()) if item_file.exists() else {}
-    for key,b in runtime.items():
-        s=b['strategy']
-        if b.get('pending_auto') or item_runtime.get(key,{}).get('pending_auto'):
-            b.update(state='error',next_check=None,last_reason='Исход предыдущего изменения не подтверждён. Повтор заблокирован.');s['enabled']=False;save(file,runtime);continue
-        if not s.get('enabled') or b['state']!='running' or b.get('next_check') and datetime.fromisoformat(b['next_check'])>now:continue
-        try:
-            c=next(c for c in snapshot['items'] if str(c['id'])==key);current=wb.single(c['id'])
-            for p in current['products']:
-                original=next((old for old in c['products'] if old['nm_id']==p['nm_id']),None)
-                if p.get('clusters') and original and original.get('clusters'):
-                    old=original['clusters'];p['clusters'].update(statistics_observed_at=old.get('statistics_observed_at'),period=old.get('period'))
-                    for q in p['clusters']['rows']:q['daily']=next((r['daily'] for r in old['rows'] if r['query']==q['query']),[])
-            actions=node_contract('evaluate_clusters',current,s)
-            b['last_reason']='Изменение не требуется или статистики недостаточно.'
-            for action in actions[:5]:
-                command={'id':str(uuid.uuid4()),'campaign_id':c['id'],'action':action};b['pending_auto']={'command':command,'revision':b['revision'],'at':now.isoformat()};save(file,runtime)
-                status,result=cluster_support.execute_cluster_bid(command,lambda:wb.single(c['id']),lambda method,path,body:wb.request(method,path,{},body),state/'cluster-writes',save)
-                b.setdefault('history',[]).append({'at':now.isoformat(),'query':action['query'],'result':result});b['history']=b['history'][-100:];b['last_reason']=result
-                if status=='needs_review':raise ValueError('Unconfirmed cluster write')
-                if status=='completed':b['last_action']=now.isoformat()
-                b.pop('pending_auto',None);save(file,runtime)
-            b['last_success']=now.isoformat();b['next_check']=(now+timedelta(minutes=s['intervalMinutes'])).isoformat()
-        except Exception:b['state']='error';s['enabled']=False;b['next_check']=None;b['last_reason']='Проверка не подтверждена. Автоуправление ставками кластеров приостановлено.'
-        save(file,runtime)
+    spec=importlib.util.spec_from_file_location('pult_positions',ROOT/'ops/campaigns/positions.py');positions=importlib.util.module_from_spec(spec);spec.loader.exec_module(positions)
+    browser_blocked=False
+    with positions.Session() as position_session:
+        for key,b in runtime.items():
+            s=b['strategy']
+            if b.get('pending_auto') or item_runtime.get(key,{}).get('pending_auto'):
+                b.update(state='error',next_check=None,last_reason='Исход предыдущего изменения не подтверждён. Повтор заблокирован.');s['enabled']=False;save(file,runtime);continue
+            if not s.get('enabled') or b['state']!='running' or b.get('next_check') and datetime.fromisoformat(b['next_check'])>now:continue
+            if s.get('mode')=='cluster_position' and browser_blocked:
+                b['last_reason']='Выдача Chrome недоступна в этом цикле. Ставка не меняется.';b['next_check']=(datetime.now(timezone.utc)+timedelta(minutes=s['intervalMinutes'])).isoformat();save(file,runtime);continue
+            try:
+                c=next(c for c in snapshot['items'] if str(c['id'])==key);current=wb.single(c['id'])
+                for p in current['products']:
+                    original=next((old for old in c['products'] if old['nm_id']==p['nm_id']),None)
+                    if s.get('mode')!='cluster_position' and p.get('clusters') and original and original.get('clusters'):
+                        old=original['clusters'];p['clusters'].update(statistics_observed_at=old.get('statistics_observed_at'),period=old.get('period'))
+                        for q in p['clusters']['rows']:q['daily']=next((r['daily'] for r in old['rows'] if r['query']==q['query']),[])
+                observation=None
+                if s.get('mode')=='cluster_position':
+                    if current['status']!=9:
+                        b['last_reason']='Кампания не активна. Ставка не меняется.';b['next_check']=(now+timedelta(minutes=s['intervalMinutes'])).isoformat();save(file,runtime);continue
+                    node_contract('validate_cluster',current,s)
+                    observation=position_reader(s) if position_reader else position_session.measure(s['nm_id'],s['query'],s['region'],minimum=s['targetPosition'])
+                    if observation.get('code') in ('chrome_unavailable','reader_busy','wrong_region','chrome_error'):browser_blocked=True
+                    b['last_observation']=observation;b.setdefault('position_history',[]).append({'checked_at':datetime.now(timezone.utc).isoformat(),'observation':observation,'bid_before':cluster_support.find(current,s['nm_id'],s['query'])['bid']['value']});b['position_history']=b['position_history'][-100:]
+                    action=node_contract('evaluate_position',current,s,observation);actions=[action] if action else []
+                else:actions=node_contract('evaluate_clusters',current,s)
+                b['last_reason']='Изменение не требуется или статистики недостаточно.'
+                if observation is not None:b['last_reason']=observation.get('reason') or ('Место '+str(observation.get('rank'))+' из '+str(observation.get('sampleSize')) if observation.get('status')=='found' else 'Не найден в первых '+str(observation.get('sampleSize'))+' карточках')
+                for action in actions[:5]:
+                    command={'id':str(uuid.uuid4()),'campaign_id':c['id'],'action':action};b['pending_auto']={'command':command,'revision':b['revision'],'at':now.isoformat()};save(file,runtime)
+                    status,result=cluster_support.execute_cluster_bid(command,lambda:wb.single(c['id']),lambda method,path,body:wb.request(method,path,{},body),state/'cluster-writes',save)
+                    b.setdefault('history',[]).append({'at':now.isoformat(),'query':action['query'],'result':result});b['history']=b['history'][-100:];b['last_reason']=result
+                    if status=='needs_review':raise ValueError('Unconfirmed cluster write')
+                    if status=='completed':
+                        b['last_action']=datetime.now(timezone.utc).isoformat()
+                        if observation is not None:b['position_history'][-1].update(bid_after=action['value'],result=result)
+                    b.pop('pending_auto',None);save(file,runtime)
+                b['last_success']=datetime.now(timezone.utc).isoformat();b['next_check']=(datetime.now(timezone.utc)+timedelta(minutes=s['intervalMinutes'])).isoformat()
+            except Exception:b['state']='error';s['enabled']=False;b['next_check']=None;b['last_reason']='Проверка не подтверждена. Автоуправление ставками кластеров приостановлено.'
+            save(file,runtime)
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('command',choices=['collect','tick']);args=parser.parse_args()

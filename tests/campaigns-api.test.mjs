@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createHandler,controlHash} from '../supabase/functions/pult-campaigns/core.mjs';
-const campaign={id:1,name:'Test',status:9,currency:'RUB',payment:'cpc',bids:[{nm_id:10,placement:'search',value:1000,min:500,step:1}],capabilities:{bid:true},bidder:{revision:0}};
+const campaign={write_access:{ready:true},id:1,name:'Test',status:9,currency:'RUB',payment:'cpc',bids:[{nm_id:10,placement:'search',value:1000,min:500,step:1}],capabilities:{bid:true},bidder:{revision:0}};
 async function setup(){
  let snapshot={observed_at:new Date().toISOString(),items:[{...campaign,control_hash:await controlHash(campaign)}]},commands=[];
  const store={getSnapshot:async()=>snapshot,listCommands:async()=>commands,preview:async c=>(commands.push(c),c),confirm:async(id,hash)=>{const c=commands.find(c=>c.id===id&&c.content_hash===hash);if(!c||c.status!=='preview')throw Object.assign(new Error(),{status:409});c.status='queued';return c;}};
@@ -38,4 +38,8 @@ test('cluster preview binds the exact override and coexists with the existing mi
  setSnapshot({observed_at:new Date().toISOString(),items:[c]});
  const response=await req({operation:'preview',campaign_id:1,action:{kind:'cluster_bid',nm_id:10,query:'exact phrase',value:50000}});assert.equal(response.status,200);const {command}=await response.json();assert.equal(command.action.old_override,null);assert.equal(command.action.value,50000);assert.equal(commands[0].status,'preview');
  c.products[0].clusters.rows[0].state='minus';assert.equal((await req({operation:'preview',campaign_id:1,action:{kind:'cluster_bid',nm_id:10,query:'exact phrase',value:50000}})).status,400);
+});
+
+test('owner preview cannot spend through a read-only or unconfigured WB connection',async()=>{
+ const {req,setSnapshot}=await setup();for(const write_access of [undefined,{ready:false}]){setSnapshot({observed_at:new Date().toISOString(),items:[{...campaign,write_access}]});assert.equal((await req({operation:'preview',campaign_id:1,action:{kind:'bid',nm_id:10,placement:'search',value:1200}})).status,409);}
 });

@@ -58,6 +58,8 @@ export function createHandler(env,request=fetch,suppliedStore){return async req=
   const snapshot=await store.getSnapshot();if(!fresh(snapshot))fail(409,'stale_snapshot');
   const campaign=snapshot.items.find(c=>c.id===b.campaign_id);if(!campaign)fail(409,'campaign_changed');
   if(campaign.bidder?.managed_by&&campaign.bidder.managed_by!=='pult'&&!['bid','cluster_bid'].includes(b.action?.kind)&&!(campaign.bidder.managed_by==='wb-phrase-watch'&&['cluster_strategy','cluster_disable'].includes(b.action?.kind)))fail(409,'external_bidder');
+  const needsWrite=['bid','cluster_bid'].includes(b.action?.kind)||(b.action?.kind==='cluster_strategy'&&b.action.strategy?.enabled)||(b.action?.kind==='strategy'&&b.action.strategy?.mode==='bid'&&b.action.strategy.enabled);
+  if(needsWrite&&campaign.write_access?.ready!==true)fail(409,'write_access_not_ready');
   const action=validateAction(campaign,b.action),created_at=new Date().toISOString();
   const command={id:crypto.randomUUID(),campaign_id:campaign.id,campaign_name:campaign.name,expected_control_hash:await controlHash(campaign),action,status:'preview',created_at,expires_at:new Date(Date.now()+600000).toISOString()};
   command.content_hash=await hash({campaign_id:command.campaign_id,expected_control_hash:command.expected_control_hash,action,expires_at:command.expires_at});

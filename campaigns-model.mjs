@@ -1,6 +1,6 @@
 // Shared contracts. Monetary bid values are integer minor units, metric amounts RUB.
 import {validateClusterAction} from './campaigns-clusters.mjs';
-export {clusterRows,clusterMetrics,clusterScope,validateClusterStrategy,evaluateClusterStrategy,clusterControl} from './campaigns-clusters.mjs';
+export {clusterRows,clusterMetrics,clusterScope,validatePositionStrategy,evaluatePositionStrategy,validateClusterStrategy,evaluateClusterStrategy,clusterControl} from './campaigns-clusters.mjs';
 export const validNumber=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0;
 const sum=(rows,key)=>rows.length&&rows.every(r=>validNumber(r[key]))?rows.reduce((a,r)=>a+r[key],0):null;
 const ratio=(a,b,k=1)=>validNumber(a)&&validNumber(b)&&b>0?a/b*k:null;
@@ -31,6 +31,7 @@ export function validateStrategy(c,s){
  if(!c.bids?.some(b=>b.nm_id===s.nm_id&&b.placement===s.placement))fail('unknown_scope');
  if(s.mode==='minus'&&!c.capabilities?.minus)fail('minus_not_supported');
  if(s.mode==='bid'){
+  if(s.enabled&&c.write_access?.ready===false)fail('write_access_not_ready');
   const b=c.bids.find(b=>b.nm_id===s.nm_id&&b.placement===s.placement);
   if(!c.capabilities?.bid||!integer(b.min,1)||!integer(b.step,1)||!integer(s.minBid,b.min)||!integer(s.maxBid,s.minBid)||!integer(s.step,1)||s.minBid%b.step||s.maxBid%b.step||s.step%b.step)fail('invalid_bid_bounds');
   if(!['decrease','hold'].includes(s.above)||!['increase','hold'].includes(s.below))fail('invalid_bid_action');
@@ -43,6 +44,7 @@ export function validateAction(c,a){
  if(['cluster_bid','cluster_strategy','cluster_disable'].includes(a?.kind))return validateClusterAction(c,a);
  if(c.currency!=='RUB'||![4,9,11].includes(c.status))fail('campaign_not_editable');
  if(a?.kind==='bid'){
+  if(c.write_access?.ready===false)fail('write_access_not_ready');
   keys(a,['kind','nm_id','placement','value']);
   const b=c.bids?.find(b=>b.nm_id===a.nm_id&&b.placement===a.placement);
   if(!c.capabilities?.bid||!b||!integer(b.value,1)||!integer(b.min,1)||!integer(b.step,1)||!integer(a.value,b.min)||a.value%b.step||a.value===b.value)fail('invalid_bid');

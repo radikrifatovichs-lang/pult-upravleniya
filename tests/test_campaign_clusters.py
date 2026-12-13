@@ -26,8 +26,8 @@ class ClusterTests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    writes=[]
    def write(*args):writes.append(args);raise TimeoutError()
-   self.assertEqual(m.execute_cluster_bid(self.command(),self.campaign,write,Path(d),self.save)[0],'needs_review')
-   self.assertEqual(m.execute_cluster_bid(self.command(),self.campaign,write,Path(d),self.save)[0],'needs_review');self.assertEqual(len(writes),1)
+   self.assertEqual(m.execute_cluster_bid(self.command(),self.campaign,write,Path(d),self.save,wait=lambda _:None)[0],'needs_review')
+   self.assertEqual(m.execute_cluster_bid(self.command(),self.campaign,write,Path(d),self.save,wait=lambda _:None)[0],'needs_review');self.assertEqual(len(writes),1)
  def test_changed_override_minus_membership_or_currency_blocks_write(self):
   for mutate in [lambda c:c.update(payment='cpc'),lambda c:c.update(currency='USD'),lambda c:c['products'][0]['clusters']['rows'][0].update(state='minus'),lambda c:c['products'][0]['clusters']['rows'][0]['bid'].update(explicit=True),lambda c:c['products'][0]['clusters'].update(minus_known=False)]:
    with tempfile.TemporaryDirectory() as d:
