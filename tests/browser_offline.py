@@ -36,7 +36,7 @@ with sync_playwright() as pw:
         if((response.headers.get('content-type')||'').includes('text') && /PRIVATE_(QUEUE|CAMPAIGN)_SENTINEL/.test(await response.text()))throw Error('Private queue cached');
       }}return {names,urls};
     }''')
-    assert any('v23' in name for name in caches['names'])
+    assert any('v24' in name for name in caches['names'])
     assert any('approvals.js' in url for url in caches['urls'])
     assert any('campaigns-model.mjs' in url for url in caches['urls'])
     assert not any('pult-approvals' in url or 'pult-campaigns' in url for url in caches['urls'])
@@ -44,7 +44,7 @@ with sync_playwright() as pw:
     page.reload()
     page.get_by_text('Нет интернета. Изменения недоступны.',exact=True).wait_for()
     assert page.locator('.campaign-table').count()==0
-    page.get_by_role('button',name='Согласования',exact=False).click()
+    page.evaluate("location.hash='#approvals'")
     page.get_by_text('Нет интернета. Решения недоступны',exact=False).wait_for()
     assert page.locator('.approval-card').count()==0
     assert not page.evaluate("JSON.stringify(localStorage).includes('PRIVATE_QUEUE_SENTINEL')")
@@ -53,5 +53,5 @@ with sync_playwright() as pw:
     page.get_by_role('button',name='Прогноз по заказам',exact=True).click()
     assert page.locator('#overview-panel').is_visible()
     assert not errors,errors
-    print(json.dumps({'offline_shell':True,'private_queue_cached':False,'service_worker':23,'private_campaign_cached':False,'errors':errors}))
+    print(json.dumps({'offline_shell':True,'private_queue_cached':False,'service_worker':24,'private_campaign_cached':False,'errors':errors}))
     context.close();browser.close()

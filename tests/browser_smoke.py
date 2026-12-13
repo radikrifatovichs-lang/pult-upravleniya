@@ -54,8 +54,7 @@ with sync_playwright() as pw:
     context.route('https://raw.githubusercontent.com/**',lambda r:r.fulfill(status=200,json={}))
     context.add_init_script("""localStorage.setItem('pult-upravleniya:owner-session:v1',JSON.stringify({access_token:'fictional',refresh_token:'fictional',expires_at:4102444800}));""")
     page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
-    page.goto(URL)
-    page.get_by_role('button',name='Согласования',exact=False).click()
+    page.goto(URL+'#approvals')
     page.get_by_role('heading',name='Участие в акции · пробный товар').wait_for()
     page.screenshot(path=str(OUT/'desktop.png'),full_page=True)
     page.set_viewport_size({'width':390,'height':844})
@@ -64,7 +63,7 @@ with sync_playwright() as pw:
     page.get_by_role('button',name='Делай',exact=True).click()
     page.get_by_text('Согласовано',exact=True).wait_for()
     assert len(decisions)==1
-    page.reload();page.get_by_role('button',name='Согласования',exact=False).click()
+    page.reload()
     page.get_by_text('Согласовано',exact=True).wait_for()
     page.get_by_role('button',name='Штрафы',exact=False).click()
     page.get_by_role('button',name='Свой вариант',exact=True).click()
@@ -80,7 +79,7 @@ with sync_playwright() as pw:
     # New request, network disappears: never send a queued decision on reconnection.
     rows.append(item(4,'other','Проверка без сети','Ничего не отправлять автоматически.'))
     page.get_by_role('button',name='Текущие',exact=True).click()
-    page.get_by_role('button',name='Обновить',exact=True).click()
+    page.locator('#approvals-refresh').click()
     page.get_by_role('heading',name='Проверка без сети').wait_for()
     context.set_offline(True)
     page.wait_for_function("!navigator.onLine")
@@ -94,7 +93,7 @@ with sync_playwright() as pw:
     assert len(decisions)==3
     # Hostile strings render as text, never HTML.
     rows.append(item(5,'other','<img src=x onerror=alert(1)>','<script>window.pwned=1</script>'))
-    page.get_by_role('button',name='Обновить',exact=True).click()
+    page.locator('#approvals-refresh').click()
     page.get_by_role('heading',name='<img src=x onerror=alert(1)>').wait_for()
     assert page.evaluate('window.pwned') is None
     assert page.locator('#approvals-panel img').count()==0

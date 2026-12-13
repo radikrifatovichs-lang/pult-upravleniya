@@ -8,10 +8,11 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <title>Пульт управления · Wildberries</title>
+  <title>Пульт управления · WB и Ozon</title>
   <link rel="stylesheet" href="style.css">
   <script src="approvals.js" defer></script>
   <script src="campaigns.js" defer></script>
+  <script src="markets.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -22,16 +23,47 @@
     </div>
   </header>
   <main class="shell">
+    <nav class="market-switch" aria-label="Торговая площадка">
+      <button type="button" data-market="wb" aria-pressed="true"><span class="market-icon wb-icon">W</span>Wildberries</button>
+      <button type="button" data-market="ozon" aria-pressed="false"><span class="market-icon ozon-icon">O</span>Ozon</button>
+    </nav>
     <div class="view-toolbar">
       <nav class="view-nav" aria-label="Разделы Пульта">
         <button class="button" id="show-overview" aria-controls="overview-panel" aria-pressed="true" type="button">Прогноз по заказам</button>
         <button class="button" id="show-sales" aria-controls="sales-panel" aria-pressed="false" type="button">Продажи</button>
         <button class="button" id="show-campaigns" aria-controls="campaigns-panel" aria-pressed="false" type="button">Кампании</button>
-        <button class="button" id="show-approvals" aria-controls="approvals-panel" aria-pressed="false" type="button">Согласования <span id="approvals-count" class="approval-count" hidden></span></button>
+        <button class="button" id="show-approvals" hidden aria-controls="approvals-panel" aria-pressed="false" type="button">Согласования <span id="approvals-count" class="approval-count" hidden></span></button>
       </nav>
       <button class="button button-quiet" id="update-app" type="button" hidden>Обновить приложение</button>
     </div>
     <p id="app-update-status" class="app-update-status" role="status"></p>
+    <section id="market-controls" class="control-panel" aria-labelledby="control-title">
+      <div class="control-heading"><h2 id="control-title">На контроле · Wildberries</h2><button id="controls-refresh" type="button" class="button button-quiet">Обновить</button></div>
+      <p id="controls-status" class="campaign-note" role="status"></p>
+      <div id="controls-cards" class="control-cards"></div>
+    </section>
+    <section id="ozon-panel" aria-labelledby="ozon-title" hidden>
+      <div class="approvals-head"><div><div class="market"><span aria-hidden="true">O</span>Ozon</div><h1 id="ozon-title">Прогноз по заказам Ozon</h1><p id="ozon-subtitle"></p></div></div>
+      <p id="ozon-status" class="campaign-note" role="status"></p>
+      <nav id="ozon-periods" class="campaign-lists" aria-label="Период Ozon">
+        <button type="button" data-ozon-period="1" aria-pressed="true">Вчера</button>
+        <button type="button" data-ozon-period="7" aria-pressed="false">7 дней</button>
+        <button type="button" data-ozon-period="30" aria-pressed="false">30 дней</button>
+        <button type="button" data-ozon-period="month" aria-pressed="false" hidden>Месяц</button>
+      </nav>
+      <p id="ozon-period-label" class="campaign-note"></p>
+      <div id="ozon-metrics" class="ozon-metrics"></div>
+      <div id="ozon-campaigns" hidden>
+        <nav class="campaign-lists" aria-label="Списки кампаний Ozon">
+          <button type="button" data-ozon-list="active" aria-pressed="true">Активные <span>—</span></button>
+          <button type="button" data-ozon-list="paused" aria-pressed="false">Приостановленные <span>—</span></button>
+          <button type="button" data-ozon-list="other" aria-pressed="false">Остальные <span>—</span></button>
+        </nav>
+        <div class="ozon-filters"><label>Поиск кампании или товара<input id="ozon-search" type="search" placeholder="Название, ID или SKU"></label><label>Модель оплаты<select id="ozon-payment"><option value="">Все</option><option value="CPC">За клики (CPC)</option><option value="CPM">За показы (CPM)</option><option value="CPO">За заказы (CPO)</option></select></label></div>
+        <div id="ozon-campaign-table" class="table-wrap"></div>
+      </div>
+      <p id="ozon-note" class="campaign-note"></p>
+    </section>
     <section id="campaigns-panel" aria-labelledby="campaigns-title" hidden>
       <div class="approvals-head"><div><div class="market"><span aria-hidden="true">W</span>Wildberries · Реклама</div><h1 id="campaigns-title">Кампании</h1><p>Результаты рекламы и управление Бидером ВБ.</p></div><button id="campaigns-refresh" type="button" class="button button-outline">Обновить</button></div>
       <nav id="campaigns-lists" class="campaign-lists" aria-label="Списки кампаний">

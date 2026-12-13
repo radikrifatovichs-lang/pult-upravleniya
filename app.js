@@ -341,19 +341,22 @@ function showSales(show) {
 }
 
 function showView(view) {
-  if (view === "campaigns") { window.PultCampaigns.open(); history.replaceState(null, "", "#campaigns"); }
-  else { window.PultCampaigns.close(); if(location.hash.startsWith("#campaigns")) history.replaceState(null, "", location.pathname + location.search); }
+  const ozon = window.PultMarkets?.market() === "ozon";
+  window.PultCampaigns.close(); window.PultApprovals.close();
   for (const name of ["overview", "sales", "approvals", "campaigns"]) {
-    byId(name + "-panel").hidden = name !== view;
+    byId(name + "-panel").hidden = ozon || name !== view;
     byId("show-" + name).setAttribute("aria-pressed", String(name === view));
   }
+  byId("ozon-panel").hidden = !ozon || view === "approvals";
+  byId("show-approvals").hidden = !ozon;
+  window.PultMarkets?.show(view);
   if (view === "approvals") {
-    if (!location.hash.startsWith("#approvals")) history.replaceState(null, "", "#approvals");
+    byId("approvals-panel").hidden = false;
+    window.PultApprovals.setMarketplace(ozon ? "ozon" : null);
     window.PultApprovals.open();
-  } else {
-    window.PultApprovals.close();
-    if (location.hash.startsWith("#approvals")) history.replaceState(null, "", location.pathname + location.search);
-  }
+  } else if (view === "campaigns" && !ozon) window.PultCampaigns.open();
+  const hash = !ozon && view === "approvals" && location.hash.startsWith("#approvals/") ? location.hash : ozon ? "#ozon/" + view : view === "overview" ? "" : "#" + view;
+  history.replaceState(null, "", location.pathname + location.search + hash);
 }
 
 function renderSales(end) {
@@ -1203,6 +1206,7 @@ function finishOwnerLogin(session) {
   saveSourcePreference();
   ownerDialog.close();
   render();
+  window.PultMarkets?.start();
   // Authentication is independent of forecast/Google availability.
   void refreshOwnerDashboard();
   window.dispatchEvent(new Event("pult-session"));
@@ -1457,6 +1461,7 @@ try {
 } catch {
   showNotice("Не удалось прочитать сохранённые записи или настройки.", true);
 }
+window.PultMarkets.mount({request:(market,current)=>requestOwnerQueue(undefined,current,"pult-markets?market="+market),hasSession:()=>Boolean(readOwnerSession()),show:showView});
 window.PultCampaigns.mount({ request: (body,current) => requestOwnerQueue(body,current,"pult-campaigns"), hasSession: () => Boolean(readOwnerSession()) });
 if(location.hash.startsWith("#campaigns")) showView("campaigns");
 window.addEventListener("hashchange", () => {if(location.hash.startsWith("#campaigns")) showView("campaigns");});
@@ -1472,6 +1477,8 @@ const sheetSetup = sheetSetupFromLink();
 if (initialRecovery) { void openRecovery(initialRecovery); initialRecovery = null; }
 else if (sheetSetup) openSheetSetup(sheetSetup);
 else if (readOwnerSession() || (mode === "google" && source?.managed)) void refreshOwnerDashboard();
+
+if (!byId("owner-recovery-dialog").open) window.PultMarkets.start();
 
 function waitForAppActivation(worker) {
   return new Promise((resolve, reject) => {

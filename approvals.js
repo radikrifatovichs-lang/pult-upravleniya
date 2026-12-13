@@ -10,7 +10,9 @@ window.PultApprovals = (() => {
   const dates = new Intl.DateTimeFormat("ru-RU", {dateStyle:"short", timeStyle:"short", timeZone:"Asia/Yekaterinburg"});
   let api, active=false, items=[], category="promotions", filter="current", ready=false, busy=false, loading=false;
   let generation=0, message="", loadedAt=null, needsSignIn=false;
+  let marketplace=null;
   const drafts=new Map();
+  function belongs(item){return marketplace!=="ozon" || /ozon|озон/i.test([item.source_key,item.content?.title,item.content?.summary,...(item.content?.details??[]).flatMap(x=>[x.label,x.value])].join(" "));}
   const el=(tag,cls,value) => {
     const node=document.createElement(tag);if(cls)node.className=cls;
     if(value!==undefined)node.textContent=value;return node;
@@ -117,7 +119,7 @@ window.PultApprovals = (() => {
       const data=await api.request(undefined,()=>attempt===generation);
       if(attempt!==generation||!api.hasSession())return;
       if(!Array.isArray(data.items))throw new Error("invalid_queue");
-      items=data.items;needsSignIn=false;ready=true;loadedAt=new Date();
+      items=data.items.filter(belongs);needsSignIn=false;ready=true;loadedAt=new Date();
       message=keepMessage??"Обновлено "+time(loadedAt)+" · Екатеринбург";
     }catch(error){
       if(attempt!==generation)return;
@@ -163,6 +165,7 @@ window.PultApprovals = (() => {
       setInterval(()=>{if(active&&!document.hidden&&!document.querySelector(".approval-draft:focus-within"))void load();},60000);
       render();
     },
+    setMarketplace(value){if(marketplace!==value){marketplace=value;clear();}},
     open(){active=true;void load();},
     close(){active=false;},
   };
