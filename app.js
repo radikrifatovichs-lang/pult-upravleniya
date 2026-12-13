@@ -341,14 +341,18 @@ function showSales(show) {
 }
 
 function showView(view) {
-  const ozon = window.PultMarkets?.market() === "ozon";
+  let ozon = window.PultMarkets?.market() === "ozon";
+  if (ozon && view === "approvals") {
+    if (location.hash.startsWith("#approvals")) { window.PultMarkets.globalApprovals(); ozon = false; }
+    else view = "overview";
+  }
   window.PultCampaigns.close(); window.PultApprovals.close();
   for (const name of ["overview", "sales", "approvals", "campaigns"]) {
     byId(name + "-panel").hidden = ozon || name !== view;
     byId("show-" + name).setAttribute("aria-pressed", String(name === view));
   }
   byId("ozon-panel").hidden = !ozon || view === "approvals";
-  byId("show-approvals").hidden = !ozon;
+  byId("show-approvals").hidden = true;
   window.PultMarkets?.show(view);
   if (view === "approvals") {
     byId("approvals-panel").hidden = false;
@@ -1462,7 +1466,7 @@ try {
   showNotice("Не удалось прочитать сохранённые записи или настройки.", true);
 }
 window.PultMarkets.mount({request:(market,current)=>requestOwnerQueue(undefined,current,"pult-markets?market="+market),hasSession:()=>Boolean(readOwnerSession()),show:showView});
-window.PultCampaigns.mount({ request: (body,current) => requestOwnerQueue(body,current,"pult-campaigns"), hasSession: () => Boolean(readOwnerSession()) });
+window.PultCampaigns.mount({ stocks:()=>window.PultMarkets.stockState(), request: (body,current) => requestOwnerQueue(body,current,"pult-campaigns"), hasSession: () => Boolean(readOwnerSession()) });
 if(location.hash.startsWith("#campaigns")) showView("campaigns");
 window.addEventListener("hashchange", () => {if(location.hash.startsWith("#campaigns")) showView("campaigns");});
 window.PultApprovals.mount({ request: requestOwnerQueue, hasSession: () => Boolean(readOwnerSession()), signIn: openOwnerDialog });

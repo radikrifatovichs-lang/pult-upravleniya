@@ -30,10 +30,24 @@ def controls():
   out[m].append({'id':j['id'],'section':section,'title':j['name'],'summary':summary,'campaign_ids':ids,'enabled':bool(j.get('enabled')),'schedule':j.get('schedule',{}).get('display',''),'last_run':j.get('last_run_at'),'last_status':j.get('last_status'),'next_run':j.get('next_run_at')})
  return out
 
-def publish(market,snapshot):
+def worker_request(data):
  cfg=json.loads((Path.home()/'.hermes/secrets/pult-campaigns.json').read_text())
- req=Request(URL,data=json.dumps({'market':market,'snapshot':snapshot},allow_nan=False).encode(),headers={'x-worker-token':cfg['token'],'Content-Type':'application/json'},method='POST')
+ req=Request(URL,data=json.dumps(data,allow_nan=False).encode(),headers={'x-worker-token':cfg['token'],'Content-Type':'application/json'},method='POST')
  with urlopen(req,timeout=90) as r:return json.load(r)
+
+def publish(market,snapshot):return worker_request({'market':market,'snapshot':snapshot})
+
+def load_stocks(market,campaigns):
+ from stocks import read_wb,read_ozon
+ cache=ROOT/('stocks-'+market+'.json')
+ try:
+  previous=json.loads(cache.read_text()) if cache.exists() else None
+  if previous and (datetime.now(ZoneInfo('UTC'))-datetime.fromisoformat(previous['observed_at'])).total_seconds()<900:return previous,None
+  data=read_wb(campaigns) if market=='wb' else read_ozon(campaigns)
+  cache.write_text(json.dumps(data,ensure_ascii=False,allow_nan=False));return data,None
+ except Exception as e:
+  previous=json.loads(cache.read_text()) if cache.exists() else None
+  return previous,'Не удалось обновить остатки '+market.upper()+': '+type(e).__name__
 
 def cart_report(perf,start,end,ids):
  request_file=ROOT/'history-request.json';cache_file=ROOT/'history-report.json'
@@ -103,7 +117,7 @@ def collect():
   # Ozon bid/budget values use different units; keep only confirmed ruble statistics.
   row={k:c.get(k) for k in ['id','title','state','advObjectType','placement','PaymentType','productCampaignMode','productAutopilotStrategy','autopilot','expenseStrategy','ProductAdvPlacements']}
   row['id']=str(c['id']);row['daily']=[];row['products']=[]
-  if c.get('advObjectType')=='SKU' and c.get('state')=='CAMPAIGN_STATE_RUNNING':
+  if c.get('advObjectType')=='SKU' and c.get('state') in ('CAMPAIGN_STATE_RUNNING','CAMPAIGN_STATE_INACTIVE'):
    try:
     ps=pages(perf,'/api/client/campaign/'+row['id']+'/v2/products','products')
     row['products']=[{'sku':str(p['sku']),'title':p.get('title','')} for p in ps]
@@ -138,9 +152,15 @@ def main():
   for task in c['ozon']:
    if task['id']=='7ae1fd02bce8':task['campaign_ids']=[x['id'] for x in snapshot['campaigns'] if x['state']=='CAMPAIGN_STATE_RUNNING' and x['advObjectType']=='SKU']
    task['campaign_names']=[x['title']+' · '+x['id'] for x in snapshot['campaigns'] if x['id'] in task['campaign_ids']]
+  scope=worker_request({'operation':'stock_scope'})
+  wb['stocks'],wb['stocks_error']=load_stocks('wb',scope.get('campaigns',[]))
+  snapshot['stocks'],snapshot['stocks_error']=load_stocks('ozon',snapshot['campaigns'])
   snapshot.update(observed_at=datetime.now(ZoneInfo('UTC')).isoformat(),controls=c['ozon'])
+  wb['observed_at']=datetime.now(ZoneInfo('UTC')).isoformat()
   checks={'history_cart_report':snapshot['history_error'] is None,'statistics':snapshot['statistics_error'] is None,'campaign_scope':all(x['id'] for x in snapshot['campaigns'])}
+  checks['stock_sources']=bool(wb.get('stocks') and snapshot.get('stocks') and not wb.get('stocks_error') and not snapshot.get('stocks_error'))
   issues=[]
+  if not checks['stock_sources']:issues.extend([x for x in [wb.get('stocks_error'),snapshot.get('stocks_error')] if x])
   jobs=json.loads((Path.home()/'.hermes/cron/jobs.json').read_text())['jobs'];wb_job=next((j for j in jobs if j['id']=='a175a40989cc'),{})
   stamp=wb_job.get('last_run_at')
   checks['wb_collector']=bool(wb_job.get('enabled') and wb_job.get('last_status')=='ok' and stamp and (datetime.now(ZoneInfo('UTC'))-datetime.fromisoformat(stamp)).total_seconds()<1200)

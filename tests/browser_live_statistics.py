@@ -14,11 +14,11 @@ with sync_playwright() as p:
   assert page.locator('#ozon-period-label').inner_text()==start+' — '+end+' · Москва'
   for c in snapshot['campaigns']:
    if c['state']!='CAMPAIGN_STATE_RUNNING' or not c['statistics_available']:continue
-   tr=page.locator('.ozon-campaign-table tbody tr').filter(has=page.get_by_text('ID '+c['id']+' · Активна',exact=True));cells=tr.locator('td');assert cells.count()==12
+   tr=page.locator('.ozon-campaign-table tbody tr').filter(has=page.get_by_text('ID '+c['id'],exact=True));cells=tr.locator('td');assert cells.count()==8
    rows=[r for r in c['daily'] if start<=r['date']<=end]
-   for field,col in [('expense',2),('clicks',4),('toCart',6),('orders',8)]:
+   for field,col in [('expense',1),('clicks',2),('toCart',3),('orders',4)]:
     values=[r[field] for r in rows];expected=sum(values) if values and all(isinstance(x,(int,float)) for x in values) else None
-    actual=cells.nth(col).inner_text()
+    actual=cells.nth(col).locator('strong').first.inner_text()
     if expected is None:assert actual=='—'
     else:
      formatted=page.evaluate("x=>new Intl.NumberFormat('ru-RU', x.money?{style:'currency',currency:'RUB',minimumFractionDigits:0,maximumFractionDigits:2}:{maximumFractionDigits:2}).format(x.value)",{'value':expected,'money':field=='expense'})
