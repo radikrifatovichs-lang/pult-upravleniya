@@ -73,7 +73,7 @@ window.PultMarkets=(()=>{
   if(snapshot?.finance_error)$('ozon-note').append(n('span',' Автоматическое чтение финансовой таблицы пока недоступно.'));
  }
  function renderCampaigns(){
-  const root=$('ozon-campaign-table');root.replaceChildren();window.PultOzonActions?.update(chosen==='ozon'?snapshot:null,commands);const campaigns=available()?snapshot.campaigns??[]:[];
+  const root=$('ozon-campaign-table'),expanded=new Set([...root.querySelectorAll('details[data-campaign-products][open]')].map(e=>e.dataset.campaignProducts));root.replaceChildren();window.PultOzonActions?.update(chosen==='ozon'?snapshot:null,commands);const campaigns=available()?snapshot.campaigns??[]:[];
   for(const b of document.querySelectorAll('[data-ozon-list]')){b.setAttribute('aria-pressed',String(bucket===b.dataset.ozonList));b.querySelector('span').textContent=snapshot?String(campaigns.filter(c=>category(c)===b.dataset.ozonList).length):'—';}
   const q=$('ozon-search').value.trim().toLowerCase(),pay=$('ozon-payment').value;
   const selected=campaigns.filter(c=>category(c)===bucket&&(!pay||payment(c)===pay)&&(!q||[c.id,c.title,...(c.products??[]).flatMap(p=>[p.sku,p.title])].join(' ').toLowerCase().includes(q)));
@@ -85,7 +85,7 @@ window.PultMarkets=(()=>{
    for(const key of ['expense','views','clicks','toCart','orders','sales'])t[key]=c.statistics_available&&daily.length&&daily.every(s=>Number.isFinite(s[key]))?daily.reduce((a,s)=>a+s[key],0):null;
    ident.append(n('strong',c.title),n('small','ID '+c.id));
    const tags=n('div',undefined,'campaign-tags');if(c.activity?.reason==='no_promoted_products')tags.append(n('span','Неактивна — нет товаров в продвижении','campaign-tag'));tags.append(n('span',payment(c)||c.advObjectType,'campaign-tag'),n('span',placementsText(c),'campaign-tag'));ident.append(tags);if(c.advObjectType==='SKU'){ident.append(n('small',window.PultOzonActions?.budget(c)||'Бюджет ещё не получен'));if(window.PultOzonActions)ident.append(window.PultOzonActions.button(c));}
-   const products=n('details');products.append(n('summary','Товары и показатели'),n('p','Показы: '+num(t.views)+' · CTR: '+(ratio(t.clicks,t.views)===null?'—':num(ratio(t.clicks,t.views)*100)+' %')));
+   const products=n('details');products.dataset.campaignProducts=c.id;products.open=expanded.has(c.id);products.append(n('summary','Товары и показатели'),n('p','Показы: '+num(t.views)+' · CTR: '+(ratio(t.clicks,t.views)===null?'—':num(ratio(t.clicks,t.views)*100)+' %')));
    const sizeIndex=new Map();for(const g of snapshot.stocks?.by_campaign?.[c.id]??[])for(const size of g.sizes??[])sizeIndex.set(String(size.sku),{size:String(size.size),article:g.article});
    const detailRows=c.product_daily??daily.filter(x=>x.sku!=='__campaign__'),coverage=c.product_period??(r.start===r.end&&daily.some(x=>x.sku!=='__campaign__')?r:null),ready=c.statistics_available&&coverage&&coverage.start<=r.start&&coverage.end>=r.end;
    const sizeTable=n('table',undefined,'ozon-size-table'),sh=n('thead'),shr=n('tr'),sizeBody=n('tbody');const sizeLabels=['Размер / артикул','Показы','Клики','Расход','Корзины','Заказы','ДРР, %'];for(const label of sizeLabels)shr.append(n('th',label));sh.append(shr);sizeTable.append(sh);
@@ -131,6 +131,6 @@ window.PultMarkets=(()=>{
   for(const b of document.querySelectorAll('[data-ozon-period]'))b.addEventListener('click',()=>{period=b.dataset.ozonPeriod;render();});
   for(const b of document.querySelectorAll('[data-ozon-list]'))b.addEventListener('click',()=>{bucket=b.dataset.ozonList;render();});
   for(const id of ['ozon-search','ozon-payment'])$(id).addEventListener('input',render);
-  $('controls-refresh').addEventListener('click',()=>load());window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('pult-ozon-contract',render);window.addEventListener('pult-orders',render);window.addEventListener('pult-profit',render);window.addEventListener('online',()=>load());window.addEventListener('offline',render);setInterval(()=>{if(!document.hidden)void load();},60000);
+  $('controls-refresh').addEventListener('click',()=>load());window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('pult-ozon-contract',render);window.addEventListener('pult-orders',()=>{if(view==='overview')render();});window.addEventListener('pult-profit',()=>{if(view==='overview')render();});window.addEventListener('online',()=>load());window.addEventListener('offline',render);setInterval(()=>{if(!document.hidden)void load();},60000);
  },show(v){view=v;if(period==='month'&&view!=='sales')period='7';if(period==='today'&&view!=='overview')period='1';render();},start(){const route=location.hash.slice(1).replace(/^ozon\//,'').split(/[/?&]/)[0];api.show(['overview','sales','campaigns','approvals','controls'].includes(route)?route:'overview');void load();}};
 })();
