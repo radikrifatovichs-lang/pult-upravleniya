@@ -59,11 +59,11 @@ window.PultCampaigns=(()=>{
   const rows=filtered().sort((a,b)=>(computed(b).spend??-1)-(computed(a).spend??-1));$('campaigns-summary').textContent=`${rows.length} кампаний · ${rub(rows.length?contract.combinedMetrics(rows.map(c=>({metrics:computed(c)}))).spend:null)} расход`;
   if(!rows.length){root.append(node('p','campaign-empty','В этом списке нет кампаний по выбранным условиям.'));return;}
   const scroll=node('div','campaign-table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Рекламные кампании');const table=node('table','campaign-table campaign-view-'+view),head=node('thead'),tr=node('tr');
-  const headings=view==='efficiency'?['Кампания','Расход','Клики / CPC','Корзины / цена','Заказы / CPO','ДРР заказов','Выкуп / ≈ продажа','Остатки по размерам','Бидер ВБ']:['Кампания','Ставки','Бидер ВБ','Частота проверки','Последняя успешная','Следующая проверка','Последнее изменение','Остатки по размерам'];
+  const headings=view==='efficiency'?['Кампания','Расход','Клики / CPC','Корзины / цена','Заказы / CPO','ДРР заказов','Выкуп / ≈ продажа','Остатки по размерам','Бидер ВБ']:['Кампания','Ставки','Бидер ВБ','Остатки по размерам'];
   for(const h of headings){const th=node('th','',h);th.scope='col';tr.append(th);}head.append(tr);table.append(head);const tbody=node('tbody');
   for(const c of rows){const row=node('tr');row.append(identity(c));const m=computed(c),b=c.bidder??{};
    if(view==='efficiency'){row.append(cell(rub(m.spend)),cell(fmt(m.clicks),rub(m.cpc)+' за клик'),cell(fmt(m.carts),rub(m.cpl)+' за корзину'),cell(fmt(m.orders),rub(m.cpo)+' за заказ'),cell(pct(m.drr),'База: рекламные заказы'),cell(pct(m.buyout),'≈ '+rub(m.saleCost)+' за продажу'),stockCell(c),bidderCell(c));}
-   else{row.append(cell(c.bids.map(x=>rub(x.value/100)).join(' / ')||'—',c.payment==='cpc'?'за клик':'за 1 000 показов'),bidderCell(c),cell(b.strategy?.intervalMinutes?b.strategy.intervalMinutes+' мин':'—'),cell(time(b.last_success),'Екатеринбург'),cell(time(b.next_check),'Екатеринбург'),cell(time(b.last_action),'Екатеринбург'),stockCell(c));}
+   else{row.append(cell(c.bids.map(x=>rub(x.value/100)).join(' / ')||'—',c.payment==='cpc'?'за клик':'за 1 000 показов'),bidderCell(c),stockCell(c));}
    tbody.append(row);if(expanded.has(c.id)){const detail=node('tr','campaign-detail-row'),td=node('td');td.colSpan=headings.length;td.append(details(c));detail.append(td);tbody.append(detail);}}
   table.append(tbody);scroll.append(table);root.append(scroll);
  }

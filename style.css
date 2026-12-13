@@ -261,3 +261,5 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
 .control-panel,.ozon-metric,.rates,.journal,.sales-ledger{box-shadow:0 2px 5px #1d293508}.control-panel{border-color:#d9dfe6}.control-table-scroll{border-color:#d9dfe6}.control-table th,.control-table td{border-bottom-color:#dfe4ea}
 
 :root[data-market-theme="wb"]{background:#f0ede8}:root[data-market-theme="ozon"]{background:#e7edf4}
+
+.campaign-table.campaign-view-management{min-width:720px}
