@@ -62,11 +62,20 @@ window.PultMarkets=(()=>{
    metric(root,'Заказано на сумму',o?rub(o.amount_minor===null?null:o.amount_minor/100):'—',orders.note,o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Заказы, шт.',o?num(o.quantity):'—','По артикулам · отменено: '+(o?.cancelled_quantity??'—'),o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Расходы на рекламу CPC',rub(ads.value),ads.note);const profit=window.PultProfit?.calculate(finance?.profit,o,r,ads.value,orders.snapshot);metric(root,'Прогноз чистой прибыли',window.PultProfit?.money(profit?.net)??'—',profit?.net===null?profit.gaps[0]:profit?.rows.some(r=>r.kind==='Плановый выкуп (допущение)')?'Плановый выкуп 25% · нажми для расшифровки':'После расходов и ожидаемого выкупа · нажми для расшифровки',profit?()=>window.PultProfit.open(profit,orders.note):null);
    $('ozon-note').textContent='Заказы не равны продажам и выкупам. Прибыль по заказам не подменяется выручкой или маржой продаж.';
   }else{
-   let net=null;
-   if(period==='month'&&finance){const index=finance.month_dates.findIndex(v=>date(v)===r.start);const value=finance.month_net[index];if(typeof value==='number')net=value;}
-   metric(root,'Чистая прибыль',rub(net),period==='month'?'P&L26 · строка «Чистая прибыль», весь календарный месяц':'За дневной период нет распределения всех операционных расходов.');
-   for(const [label,row] of [['Маржа после рекламы и налогов',54],['Выручка до СПП',38],['Выручка после СПП',39],['Комиссия Ozon',98],['Логистика',96],['Реклама по начислениям',106],['Себестоимость продаж',103],['Налоги',105],['Продажи, шт.',36],['Возвраты, шт.',41]])metric(root,label,label.endsWith('шт.')?num(sum(row)):rub(sum(row)),label.startsWith('Маржа')?'Без общехозяйственных расходов':null);
-   $('ozon-note').textContent='Источник: РР_WBOY_OZON-3.5 · «Дневной (РНП)». Месячная чистая прибыль — «P&L26», строка «Чистая прибыль». «—» означает, что подтверждённых данных за весь выбранный период нет. Маржа не равна чистой прибыли.';
+   const parts=[38,104,105,106].map(sum),margin=parts.every(Number.isFinite)?parts[0]-parts[1]-parts[2]-parts[3]:null;
+   let net=null,overhead=0,netNote='Не получены выручка или расходы за весь выбранный период.';
+   if(period==='month'&&finance){const index=finance.month_dates.findIndex(v=>date(v)===r.start);const value=finance.month_net[index];if(typeof value==='number')net=value;netNote='P&L26 · строка «Чистая прибыль», весь календарный месяц';}
+   else if(Number.isFinite(margin)){
+    const gaps=new Set();for(let at=Date.parse(r.start);at<=Date.parse(r.end);at+=86400000){const day=new Date(at).toISOString().slice(0,10),m=finance?.profit?.monthly?.[day.slice(0,7)];
+     if(!m||![m.operating,m.payment,m.interest].every(Number.isFinite)||!['expense','topup'].includes(m.payment_treatment)){gaps.add(day.slice(0,7));continue;}
+     overhead+=(m.operating-(m.payment_treatment==='topup'?m.payment:0)+m.interest)/new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7)),0)).getUTCDate();
+    }
+    if(!gaps.size){net=margin-overhead;netNote='Оценка: маржа минус '+rub(overhead)+' общих расходов и процентов, распределённых по дням месяца.';}
+    else netNote='Не получены общие расходы P&L за '+[...gaps].join(', ')+'.';
+   }
+   metric(root,'Чистая прибыль',rub(net),netNote);
+   for(const [label,row] of [['Маржа после рекламы и налогов',54],['Выручка до СПП',38],['Выручка после СПП',39],['Комиссия Ozon',98],['Логистика',96],['Реклама по начислениям',106],['Себестоимость продаж',103],['Налоги',105],['Продажи, шт.',36],['Возвраты, шт.',41]])metric(root,label,label.endsWith('шт.')?num(sum(row)):rub(row===54?margin:sum(row)),label.startsWith('Маржа')?'Без общехозяйственных расходов':null);
+   $('ozon-note').textContent='Источник: РР_WBOY_OZON-3.5 · «Дневной (РНП)». Месячная чистая прибыль — «P&L26», строка «Чистая прибыль». «—» означает, что подтверждённых данных за весь выбранный период нет. Маржа = выручка до СПП − все расходы на продажи − налоги − реклама по начислениям. Дни без выручки также учитывают расходы. За короткий период чистая прибыль — оценка с долей месячных общих расходов; за месяц — значение P&L.';
   }
   if(finance&&(finance.scope?.[0]!=='Все группы'||String(finance.scope?.[4]).toLowerCase()!=='итого'))$('ozon-note').append(n('strong',' Внимание: в исходной таблице выбран отдельный фильтр. Показатели относятся только к нему.'));
   if(finance)$('ozon-note').append(n('span',' Последнее чтение таблицы: '+when(finance.observed_at)+'.'));
@@ -131,6 +140,6 @@ window.PultMarkets=(()=>{
   for(const b of document.querySelectorAll('[data-ozon-period]'))b.addEventListener('click',()=>{period=b.dataset.ozonPeriod;render();});
   for(const b of document.querySelectorAll('[data-ozon-list]'))b.addEventListener('click',()=>{bucket=b.dataset.ozonList;render();});
   for(const id of ['ozon-search','ozon-payment'])$(id).addEventListener('input',render);
-  $('controls-refresh').addEventListener('click',()=>load());window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('pult-ozon-contract',render);window.addEventListener('pult-orders',()=>{if(view==='overview')render();});window.addEventListener('pult-profit',()=>{if(view==='overview')render();});window.addEventListener('online',()=>load());window.addEventListener('offline',render);setInterval(()=>{if(!document.hidden)void load();},60000);
+  $('controls-refresh').addEventListener('click',()=>load());window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('pult-ozon-contract',render);window.addEventListener('pult-orders',()=>{if(view==='overview')render();});window.addEventListener('pult-profit',()=>{if(view==='overview'||view==='sales')render();});window.addEventListener('online',()=>load());window.addEventListener('offline',render);setInterval(()=>{if(!document.hidden)void load();},60000);
  },show(v){view=v;if(period==='month'&&view!=='sales')period='7';if(period==='today'&&view!=='overview')period='1';render();},start(){const route=location.hash.slice(1).replace(/^ozon\//,'').split(/[/?&]/)[0];api.show(['overview','sales','campaigns','approvals','controls'].includes(route)?route:'overview');void load();}};
 })();
