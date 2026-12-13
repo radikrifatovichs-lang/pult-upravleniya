@@ -6,6 +6,17 @@ const PULT_SUPABASE_URL = "https://zzcxyfgjkmpehuodreeu.supabase.co";
 const PULT_SUPABASE_PUBLIC_KEY = "sb_publishable_aBH1w5JzeRESNYOVoEiDPw_KoATGQ3S";
 const PULT_SESSION_KEY = "pult-upravleniya:owner-session:v1";
 let ownerRefresh = null;
+// Remove Auth credentials from the address before rendering or loading remote data.
+function takeRecoveryCallback() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (params.get("type") !== "recovery" && !params.has("access_token") && !params.has("error_code")) return null;
+  history.replaceState(null, "", location.pathname + location.search);
+  const access_token = params.get("access_token"), refresh_token = params.get("refresh_token");
+  return access_token && refresh_token && params.get("type") === "recovery"
+    ? {access_token, refresh_token, expires_at: Number(params.get("expires_at")) || Date.now()/1000 + Number(params.get("expires_in") || 3600)}
+    : {invalid:true};
+}
+let initialRecovery = takeRecoveryCallback();
 
 const DATA_KEY = "pult-upravleniya:demo:v1";
 const SOURCE_KEY = "pult-upravleniya:sheet:v1";
@@ -1182,6 +1193,99 @@ async function verifyOwnerAccess(session) {
   if (!response.ok) throw Object.assign(new Error("owner_access_denied"), {status:response.status});
   if ((await response.json()).owner !== true) throw new Error("invalid_owner_access");
 }
+function finishOwnerLogin(session) {
+  requestNumber += 1;
+  localStorage.setItem(PULT_SESSION_KEY, JSON.stringify(session));
+  source = {client:"supabase", sheetId:"owner", format:RNP_FORMAT, range:"", managed:true};
+  mode = "google";
+  googleRows = []; salesRows = []; monthlySales = null;
+  try { restoreSheetSnapshot(); } catch { /* A broken metric copy must not cancel sign-in. */ }
+  saveSourcePreference();
+  ownerDialog.close();
+  render();
+  // Authentication is independent of forecast/Google availability.
+  void refreshOwnerDashboard();
+  window.dispatchEvent(new Event("pult-session"));
+}
+let recoverySession = null;
+let recoveryGeneration = 0;
+const recoveryDialog = byId("owner-recovery-dialog");
+const recoveryForm = byId("owner-recovery-form");
+recoveryDialog.addEventListener("close", () => {
+  recoveryGeneration += 1;
+  recoverySession = null;
+  recoveryForm.reset();
+});
+async function openRecovery(session) {
+  if (ownerDialog.open) ownerDialog.close();
+  const attempt = ++recoveryGeneration;
+  recoverySession = null;
+  recoveryForm.reset();
+  recoveryForm.querySelector('[type="submit"]').disabled = true;
+  byId("recovery-error").textContent = "Проверяем ссылку…";
+  recoveryDialog.showModal();
+  try {
+    if (session.invalid || session.expires_at <= Date.now()/1000) throw Error("expired");
+    await verifyOwnerAccess(session);
+    if (attempt !== recoveryGeneration || !recoveryDialog.open) return;
+    recoverySession = session;
+    byId("recovery-error").textContent = "";
+    recoveryForm.querySelector('[type="submit"]').disabled = false;
+  } catch {
+    if (attempt !== recoveryGeneration) return;
+    byId("recovery-error").textContent = "Ссылка недействительна или истекла. Закрой окно и запроси новую ссылку через «Создать или восстановить пароль».";
+  }
+}
+byId("owner-recover").addEventListener("click", async () => {
+  const email = ownerForm.elements.email;
+  if (!email.reportValidity()) return;
+  const attempt = ownerLoginGeneration;
+  const button = byId("owner-recover");
+  button.disabled = true;
+  byId("owner-error").textContent = "";
+  try {
+    const target = new URL("./", location.href).href;
+    const response = await fetch(PULT_SUPABASE_URL + "/auth/v1/recover?redirect_to=" + encodeURIComponent(target), {
+      method:"POST", cache:"no-store", signal:AbortSignal.timeout(15000),
+      headers:{apikey:PULT_SUPABASE_PUBLIC_KEY,"Content-Type":"application/json"},
+      body:JSON.stringify({email:email.value.trim()}),
+    });
+    if (!response.ok) throw Error("recovery_failed");
+    if (attempt === ownerLoginGeneration) byId("owner-error").textContent = "Если адрес подключён к Пульту, на него придёт письмо. Открой ссылку и задай свой пароль. Проверь также папку «Спам».";
+  } catch {
+    if (attempt === ownerLoginGeneration) byId("owner-error").textContent = "Не удалось запросить письмо. Проверь интернет и попробуй позже.";
+  } finally {button.disabled = false;}
+});
+recoveryForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const session = recoverySession;
+  if (!session) return;
+  const password = recoveryForm.elements.password.value;
+  if (password !== recoveryForm.elements.confirm.value) {
+    byId("recovery-error").textContent = "Пароли не совпадают.";
+    return;
+  }
+  const attempt = recoveryGeneration;
+  const button = recoveryForm.querySelector('[type="submit"]');
+  button.disabled = true;
+  byId("recovery-error").textContent = "";
+  try {
+    const response = await fetch(PULT_SUPABASE_URL + "/auth/v1/user", {
+      method:"PUT", cache:"no-store", signal:AbortSignal.timeout(15000),
+      headers:{apikey:PULT_SUPABASE_PUBLIC_KEY,Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},
+      body:JSON.stringify({password}),
+    });
+    if (!response.ok) throw Error("password_change_failed");
+    if (attempt !== recoveryGeneration || !recoveryDialog.open) return;
+    recoveryDialog.close();
+    finishOwnerLogin(session);
+  } catch {
+    if (attempt === recoveryGeneration) byId("recovery-error").textContent = "Не удалось подтвердить сохранение пароля. Попробуй войти с новым паролем; если не получится — запроси новую ссылку.";
+  } finally {
+    recoveryForm.reset();
+    if (attempt === recoveryGeneration) button.disabled = false;
+  }
+});
 ownerForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = ownerForm.querySelector('[type="submit"]');
@@ -1195,18 +1299,7 @@ ownerForm.addEventListener("submit", async (event) => {
     });
     await verifyOwnerAccess(session);
     if (attempt !== ownerLoginGeneration || !ownerDialog.open) return;
-    requestNumber += 1;
-    localStorage.setItem(PULT_SESSION_KEY, JSON.stringify(session));
-    source = {client:"supabase", sheetId:"owner", format:RNP_FORMAT, range:"", managed:true};
-    mode = "google";
-    googleRows = []; salesRows = []; monthlySales = null;
-    try { restoreSheetSnapshot(); } catch { /* A broken metric copy must not cancel sign-in. */ }
-    saveSourcePreference();
-    ownerDialog.close();
-    render();
-    // Authentication is independent of forecast/Google availability.
-    void refreshOwnerDashboard();
-    window.dispatchEvent(new Event("pult-session"));
+    finishOwnerLogin(session);
   } catch (error) {
     if (attempt !== ownerLoginGeneration) return;
     byId("owner-error").textContent = error.status === 403
@@ -1376,7 +1469,8 @@ render();
 loadRates();
 window.addEventListener("hashchange", () => { if (sheetSetupFromLink()) openOwnerDialog(); });
 const sheetSetup = sheetSetupFromLink();
-if (sheetSetup) openSheetSetup(sheetSetup);
+if (initialRecovery) { void openRecovery(initialRecovery); initialRecovery = null; }
+else if (sheetSetup) openSheetSetup(sheetSetup);
 else if (readOwnerSession() || (mode === "google" && source?.managed)) void refreshOwnerDashboard();
 
 function waitForAppActivation(worker) {
@@ -1434,3 +1528,7 @@ if (location.protocol !== "file:" && "serviceWorker" in navigator) {
     }
   });
 }
+
+window.addEventListener("hashchange", () => { const recovery = takeRecoveryCallback(); if (recovery) void openRecovery(recovery); });
+
+window.addEventListener("storage", event => { if ((event.key === PULT_SESSION_KEY || event.key === null) && recoveryDialog.open) recoveryDialog.close(); });

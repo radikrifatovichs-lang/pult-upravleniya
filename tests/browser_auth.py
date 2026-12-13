@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix='pult-auth-') as profile, sync_playwrigh
  wire(context)
  page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)));page.goto(URL+'#campaigns');page.get_by_role('button',name='Войти в Пульт',exact=True).click()
  assert page.get_by_role('button',name='Ручное подключение Google').count()==0
- page.get_by_label('Электронная почта').fill('fictional@example.com');page.get_by_label('Пароль Пульта').fill('fictional-password');page.get_by_role('button',name='Войти',exact=True).click();page.locator('#owner-dialog').wait_for(state='hidden');assert counts['password']==1 and counts['verify']>=1
+ page.get_by_label('Электронная почта').fill('fictional@example.com');page.get_by_label('Пароль Пульта',exact=True).fill('fictional-password');page.get_by_role('button',name='Войти',exact=True).click();page.locator('#owner-dialog').wait_for(state='hidden');assert counts['password']==1 and counts['verify']>=1
  assert page.evaluate(f"JSON.parse(localStorage.getItem('{KEY}')).refresh_token").startswith('fictional-refresh-token');assert not page.evaluate("JSON.stringify(localStorage).includes('fictional-password')")
  # Reload and a second tab use saved credentials even while forecast metrics are down.
  page.reload();page.get_by_role('button',name='Аккаунт',exact=True).wait_for();assert not page.locator('#owner-dialog').is_visible();assert counts['password']==1
@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix='pult-auth-') as profile, sync_playwrigh
  context.close()
  context=p.chromium.launch_persistent_context(profile,executable_path='/usr/bin/google-chrome',headless=True,args=['--no-sandbox','--disable-dev-shm-usage'],viewport={'width':390,'height':844},service_workers='block');wire(context)
  page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)));page.goto(URL+'#campaigns');page.get_by_role('button',name='Аккаунт',exact=True).wait_for();assert counts['password']==1
- page.get_by_role('button',name='Аккаунт',exact=True).click();page.get_by_role('heading',name='Вход сохранён').wait_for();assert not page.get_by_label('Пароль Пульта').is_visible();page.screenshot(path=str(OUT/'remembered-mobile.png'),full_page=True)
+ page.get_by_role('button',name='Аккаунт',exact=True).click();page.get_by_role('heading',name='Вход сохранён').wait_for();assert not page.get_by_label('Пароль Пульта',exact=True).is_visible();page.screenshot(path=str(OUT/'remembered-mobile.png'),full_page=True)
  page.get_by_role('button',name='Выйти',exact=True).click();page.get_by_role('button',name='Войти в Пульт',exact=True).wait_for();assert page.evaluate(f"localStorage.getItem('{KEY}')") is None
  # A legacy setup link must lead to Pult sign-in, never Google technical fields.
  page.goto(URL+'#connect=rnp&client=fictional.apps.googleusercontent.com&sheet=fictional');page.get_by_role('heading',name='Войти в Пульт').wait_for();assert not page.locator('#source-dialog').is_visible()

@@ -247,6 +247,7 @@
       <p>Войди один раз. Пульт запомнит вход на этом устройстве.</p>
       <label>Электронная почта<input type="email" name="email" autocomplete="username" required></label>
       <label>Пароль Пульта<input type="password" name="password" autocomplete="current-password" required></label>
+      <button class="button button-quiet" id="owner-recover" type="button">Создать или восстановить пароль</button>
       <p id="owner-error" class="form-error" role="alert"></p>
       <div class="button-row dialog-actions">
         <button class="button button-outline" type="button" data-close>Отмена</button>
@@ -262,6 +263,19 @@
         <button class="button button-primary" id="owner-refresh" type="button">Обновить данные</button>
       </div>
     </section>
+  </dialog>
+  <dialog id="owner-recovery-dialog" aria-labelledby="recovery-title">
+    <form id="owner-recovery-form">
+      <h2 id="recovery-title">Задать пароль Пульта</h2>
+      <p>Придумай свой пароль — не короче 8 символов. После сохранения вход запомнится на этом устройстве.</p>
+      <label>Новый пароль<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+      <label>Повтори пароль<input type="password" name="confirm" autocomplete="new-password" minlength="8" required></label>
+      <p id="recovery-error" class="form-error" role="alert"></p>
+      <div class="button-row dialog-actions">
+        <button class="button button-outline" type="button" data-close>Отмена</button>
+        <button class="button button-primary" type="submit">Сохранить и войти</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="source-dialog" aria-labelledby="source-title">
     <form id="source-form">
