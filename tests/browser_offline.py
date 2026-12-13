@@ -36,7 +36,7 @@ with sync_playwright() as pw:
         if((response.headers.get('content-type')||'').includes('text') && /PRIVATE_(QUEUE|CAMPAIGN)_SENTINEL/.test(await response.text()))throw Error('Private queue cached');
       }}return {names,urls};
     }''')
-    assert any('v35' in name for name in caches['names'])
+    assert any('v37' in name for name in caches['names'])
     assert any('approvals.js' in url for url in caches['urls'])
     assert any('campaigns-model.mjs' in url for url in caches['urls'])
     assert not any('pult-approvals' in url or 'pult-campaigns' in url for url in caches['urls'])

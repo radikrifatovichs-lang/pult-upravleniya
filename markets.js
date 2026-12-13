@@ -12,6 +12,18 @@ window.PultMarkets=(()=>{
  const yesterday=()=>{const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return new Date(Date.parse(today+'T12:00:00Z')-86400000).toISOString().slice(0,10);};
  function range(){const end=view==='campaigns'&&snapshot?.period?.end?snapshot.period.end:yesterday();if(period==='month')return {start:end.slice(0,7)+'-01',end};return {start:new Date(Date.parse(end)-((Number(period)||1)-1)*86400000).toISOString().slice(0,10),end};}
  function available(){return api?.hasSession()&&snapshot;}
+ function advertisingExpense(r){
+  const campaigns=(snapshot?.campaigns??[]).filter(c=>c.advObjectType==='SKU'&&payment(c)==='CPC');
+  const unavailable={value:null,note:'Не удалось подтвердить расходы CPC за весь период. Ноль не подставляется.'};
+  if(!campaigns.length||snapshot.statistics_error||!snapshot.period||r.start<snapshot.period.start||r.end>snapshot.period.end)return unavailable;
+  const days=Math.round((Date.parse(r.end)-Date.parse(r.start))/86400000)+1;let cents=0;
+  for(const c of campaigns){
+   const rows=(c.daily??[]).filter(x=>r.start<=x.date&&x.date<=r.end);
+   if(!c.statistics_available||new Set(rows.map(x=>x.date)).size!==days||rows.some(x=>!Number.isFinite(x.expense)||x.expense<0))return unavailable;
+   cents+=rows.reduce((sum,x)=>sum+Math.round(x.expense*100),0);
+  }
+  return {value:cents/100,note:'API Ozon · CPC-кампаний: '+campaigns.length+' · обновлено '+when(snapshot.statistics_observed_at||snapshot.observed_at)};
+ }
  function category(c){if(c.advObjectType==='SEARCH_PROMO'&&!c.activity)return 'other';if(c.activity?.state==='inactive'&&c.activity.reason==='no_promoted_products')return 'other';return c.state==='CAMPAIGN_STATE_RUNNING'?'active':c.state==='CAMPAIGN_STATE_INACTIVE'||c.state==='CAMPAIGN_STATE_STOPPED'?'paused':'other';}
  function payment(c){return String(c.PaymentType??'').replace('PAYMENT_TYPE_','').toUpperCase();}
  function placementsText(c){let ps=c.ProductAdvPlacements??c.placement;try{if(typeof ps==='string')ps=JSON.parse(ps);}catch{}return Array.isArray(ps)&&ps.length?ps.map(x=>({PLACEMENT_SEARCH_AND_CATEGORY:'Поиск и категории',PLACEMENT_PRODUCT_PAGE:'Карточки товаров',PLACEMENT_RECOMMENDATION:'Рекомендации'}[x]??x)).join(', '):'не получено';}
@@ -41,7 +53,8 @@ window.PultMarkets=(()=>{
   const sum=row=>{const vs=columns.map(c=>rows[row-25]?.[c.i]);return vs.length===expected&&vs.every(x=>typeof x==='number'&&Number.isFinite(x))?vs.reduce((a,b)=>a+b,0):null;};
   const coverage=finance?'Дней в источнике: '+columns.length+' из '+expected:'Нет доступа к финансовому источнику';
   if(view==='overview'){
-   metric(root,'Заказано на сумму',rub(sum(37)),coverage);metric(root,'Заказы, шт.',num(sum(35)));metric(root,'Расходы на рекламу',rub(sum(66)));metric(root,'Прогноз чистой прибыли','—','В источнике нет подтверждённого прогноза с учётом всех расходов и выкупа.');
+   const ads=advertisingExpense(r);
+   metric(root,'Заказано на сумму',rub(sum(37)),coverage);metric(root,'Заказы, шт.',num(sum(35)));metric(root,'Расходы на рекламу CPC',rub(ads.value),ads.note);metric(root,'Прогноз чистой прибыли','Нет расчёта','В таблице Ozon нет прогноза по заказам после всех расходов и выкупа. Его нельзя заменить выручкой или маржой продаж.');
    $('ozon-note').textContent='Заказы не равны продажам и выкупам. Прибыль по заказам не подменяется выручкой или маржой продаж.';
   }else{
    let net=null;
