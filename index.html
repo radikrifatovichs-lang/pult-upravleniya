@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="approvals.js" defer></script>
   <script src="stocks.js" defer></script>
+  <script src="orders.js" defer></script>
   <script src="campaign-phrases.js" defer></script>
   <script src="campaigns.js" defer></script>
   <script src="ozon-management.js" defer></script>
@@ -49,6 +50,7 @@
       <div class="approvals-head"><div><div class="market"><span aria-hidden="true">O</span>Ozon</div><h1 id="ozon-title">Прогноз по заказам Ozon</h1><p id="ozon-subtitle"></p></div></div>
       <p id="ozon-status" class="campaign-note" role="status"></p>
       <nav id="ozon-periods" class="campaign-lists" aria-label="Период Ozon">
+        <button type="button" data-ozon-period="today" aria-pressed="false">Сегодня</button>
         <button type="button" data-ozon-period="1" aria-pressed="true">Вчера</button>
         <button type="button" data-ozon-period="7" aria-pressed="false">7 дней</button>
         <button type="button" data-ozon-period="30" aria-pressed="false">30 дней</button>
@@ -115,6 +117,7 @@
           </div>
           <div class="period">
             <div class="segmented" role="group" aria-label="Период сводки">
+              <button type="button" data-days="0" aria-pressed="false">Сегодня</button>
               <button type="button" data-days="1" aria-pressed="true">Вчера</button>
               <button type="button" data-days="7" aria-pressed="false">7 дней</button>
               <button type="button" data-days="30" aria-pressed="false">30 дней</button>
@@ -128,6 +131,7 @@
           <button type="button" id="return-demo" class="button button-quiet" hidden>Удалить копию и перейти к пробным данным</button>
         </div>
 
+        <div id="wb-orders-summary" class="order-summary" aria-label="Заказы Wildberries"></div>
         <article class="profit">
           <div class="profit-text">
             <h2>Прогнозируемая прибыль с учетом рекламы</h2>

@@ -359,6 +359,7 @@ function showSales(show) {
 }
 
 function showView(view) {
+  window.PultOrders?.close();
   let ozon = window.PultMarkets?.market() === "ozon";
   if (ozon && view === "approvals") {
     if (location.hash.startsWith("#approvals")) { window.PultMarkets.globalApprovals(); ozon = false; }
@@ -435,8 +436,9 @@ function renderSales(end) {
 }
 
 function render() {
-  const end = yesterday();
-  const start = shiftDate(end, 1 - days);
+  const end = days === 0 ? dateKey() : yesterday();
+  const start = days === 0 ? end : shiftDate(end, 1 - days);
+  window.PultOrders?.renderWB(days === 0 ? 'today' : String(days));
   const records = mode === "demo" ? rows : googleRows;
   const selected = records.filter(({ date }) => date >= start && date <= end)
     .sort((left, right) => right.date.localeCompare(left.date));
@@ -1483,6 +1485,7 @@ try {
 } catch {
   showNotice("Не удалось прочитать сохранённые записи или настройки.", true);
 }
+window.PultOrders.mount({request:(market,current)=>requestOwnerQueue(undefined,current,"pult-orders?market="+market),hasSession:()=>Boolean(readOwnerSession())});
 window.PultMarkets.mount({action:(body,current)=>requestOwnerQueue(body,current,"pult-markets?market=ozon"),request:(market,current)=>requestOwnerQueue(undefined,current,"pult-markets?market="+market),hasSession:()=>Boolean(readOwnerSession()),show:showView});
 window.PultCampaigns.mount({ stocks:()=>window.PultMarkets.stockState(), request: (body,current) => requestOwnerQueue(body,current,"pult-campaigns"), hasSession: () => Boolean(readOwnerSession()) });
 if(location.hash.startsWith("#campaigns")) showView("campaigns");
@@ -1543,7 +1546,7 @@ async function refreshSiteData() {
   // A completed dashboard request notifies the other sections about the current session.
   // Await their shared requests instead of starting duplicate reads.
   results.push(...await Promise.allSettled([
-    window.PultMarkets.refresh(), window.PultCampaigns.refresh(), window.PultApprovals.refresh(),
+    window.PultMarkets.refresh(), window.PultCampaigns.refresh(), window.PultApprovals.refresh(), window.PultOrders.refresh(),
   ]));
   return results.every(result => result.status === "fulfilled" && result.value !== false);
 }

@@ -10,7 +10,7 @@ export function createHandler(env,request=fetch){return async req=>{
   const origin=req.headers.get('origin');if(origin&&origin!==ORIGIN)return out({error:'origin_denied'},403);
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
   const base=env('SUPABASE_URL'),key=env('SUPABASE_SERVICE_ROLE_KEY');
-  async function rest(path,method='GET',body){const r=await request(base+'/rest/v1/'+path,{method,headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=representation'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(20000)});if(!r.ok)throw Object.assign(new Error('state_unavailable'),{status:r.status===409||r.status===400?409:503,code:'state_conflict'});return r.json();}
+  async function rest(path,method='GET',body){const r=await request(base+'/rest/v1/'+path,{method,headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=representation'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(20000)});if(!r.ok)throw Object.assign(new Error('state_unavailable'),{status:r.status===409||r.status===400?409:503,code:'state_conflict'});const text=await r.text();return text?JSON.parse(text):null;}
   const worker=req.headers.get('x-worker-token');
   if(worker){
    if(origin||req.method!=='POST'||worker.length<32||worker.length>512)return out({error:'denied'},403);

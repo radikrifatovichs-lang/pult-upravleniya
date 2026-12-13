@@ -1,5 +1,5 @@
 """Read-only Ozon campaigns and real Hermes control registry. Secrets stay in Hermes."""
-import json,sys,os,fcntl,subprocess
+import json,sys,os,fcntl,subprocess,hashlib,socket
 from pathlib import Path
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
@@ -19,6 +19,7 @@ JOBS={
  '5e8a744264d2':('ozon','Акции','Проверка и загрузка акций А1–А5',[]),
  '1ef3f69fadd6':('ozon','Заявки на скидку','Ответы на заявки по согласованным правилам',[]),
  'e24a5b54759e':('ozon','Отзывы','Проверка каждый час: ответы на 4–5 звёзд по утверждённым правилам; 1–3 звезды — после согласования точного текста',[]),
+ 'f7439d612e3f':('both','Заказы','Заказы по артикулам и цене продавца до СПП; обновление каждые 30 минут',[]),
  'ec4a518f177b':('ozon','Контент','Проверка рича после пополнения',[]),
  '21de3c66d176':('ozon','Контент','Зимние слайды на 26 артикулах',[]),
  'bc370be63dd4':('ozon','Акции','А4: выкупы и возвраты пяти размеров',[]),
@@ -30,7 +31,15 @@ def controls():
  for j in rows:
   if j['id'] not in JOBS:continue
   m,section,summary,ids=JOBS[j['id']]
-  out[m].append({'id':j['id'],'section':section,'title':j['name'],'summary':summary,'scope_label':scopes.get(j['id']),'campaign_ids':ids,'enabled':bool(j.get('enabled')),'schedule':j.get('schedule',{}).get('display',''),'last_run':j.get('last_run_at'),'last_status':j.get('last_status'),'next_run':j.get('next_run_at')})
+  task={'id':j['id'],'section':section,'title':j['name'],'summary':summary,'scope_label':scopes.get(j['id']),'campaign_ids':ids,'enabled':bool(j.get('enabled')),'schedule':j.get('schedule',{}).get('display',''),'last_run':j.get('last_run_at'),'last_status':j.get('last_status'),'next_run':j.get('next_run_at')}
+  if j['id']=='e24a5b54759e' and j.get('last_status')=='error':
+   try:
+    proof=json.loads((Path.home()/'.hermes/state/ozon-reviews/replies.json').read_text());checked=proof.get('last_check_at')
+    if checked and datetime.fromisoformat(checked)>datetime.fromisoformat(j['last_run_at']):
+     task.update(last_status='recovered',last_run=checked,scheduler_last_status='error',scheduler_last_run=j['last_run_at'])
+     task['summary']+='; после сбоя плановой доставки выполнена фактическая проверка. Предыдущая ошибка сохранена в журнале.'
+   except (OSError,ValueError,KeyError,TypeError):pass
+  for market in (['wb','ozon'] if m=='both' else [m]):out[market].append({**task,'scope_label':'Все заказы '+market.upper()+' за сегодня и последние 30 дней' if m=='both' else task['scope_label']})
  return out
 
 def worker_request(data):
@@ -39,6 +48,27 @@ def worker_request(data):
  with urlopen(req,timeout=90) as r:return json.load(r)
 
 def publish(market,snapshot):return worker_request({'market':market,'snapshot':snapshot})
+
+def notify_selfcheck(check):
+ path=ROOT/'selfcheck-notice.json';old=json.loads(path.read_text()) if path.exists() else {}
+ if check['passed']:
+  if old.get('active'):old['active']=False;path.write_text(json.dumps(old))
+  return
+ issues=sorted(check.get('issues',[]));digest=hashlib.sha256(json.dumps(issues,ensure_ascii=False).encode()).hexdigest()
+ if old.get('active') and old.get('digest')==digest:return
+ at=datetime.now(ZoneInfo('UTC')).strftime('%Y%m%dT%H%M%S');event='pult-site-selfcheck:'+at+':'+digest[:12]
+ state={'active':True,'digest':digest,'event':event,'phase':'intent','issues':issues};path.write_text(json.dumps(state,ensure_ascii=False));path.chmod(0o600)
+ message='[Гермес — самоконтроль Пульта]\nПроверка сайта обнаружила сбой: '+ '; '.join(issues)[:2000]+'.\nЭто результат порученной проверки, не новое согласие владельца. Проверь и исправь в рамках выданных разрешений; не меняй рекламу, цены или защиту и не повторяй операции с неизвестным исходом. Источник: /var/lib/hermes/.hermes/state/pult-markets/last-result.json.'
+ try:
+  with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+   s.settimeout(45);s.connect('/run/telegram-codex-bridge/bridge.sock');s.sendall(json.dumps({'operation':'deliver','thread_id':'01a26435-3390-7ca1-8164-7624dcd752ba','event':event,'message':message},ensure_ascii=False).encode()+b'\n');raw=b''
+   while b'\n' not in raw:
+    part=s.recv(8192)
+    if not part or len(raw)>100000:raise RuntimeError('incomplete_notice_receipt')
+    raw+=part
+  result=json.loads(raw.split(b'\n',1)[0]);state.update(phase='accepted' if result.get('ok') else 'needs_review',receipt=result)
+ except Exception:state['phase']='needs_review'
+ path.write_text(json.dumps(state,ensure_ascii=False));path.chmod(0o600)
 
 def load_stocks(market,campaigns):
  from stocks import read_wb,read_ozon
@@ -117,6 +147,18 @@ def collect():
   if old.get('start')==str(start) and old.get('end')==str(end):stats=old['rows']
 
 
+ today=end+timedelta(days=1);today_ads=None;today_ads_error=None
+ try:
+  cpc_ids=[str(c['id']) for c in campaigns if c.get('advObjectType')=='SKU' and str(c.get('PaymentType','')).replace('PAYMENT_TYPE_','').upper()=='CPC']
+  if not cpc_ids:raise ValueError('no_cpc_campaigns')
+  current_rows=[]
+  for i in range(0,len(cpc_ids),10):
+   response=perf('/api/client/statistics/products/sku',{'campaignIds':cpc_ids[i:i+10],'dateFrom':str(today),'dateTo':str(today)})
+   if not isinstance(response.get('rows'),list):raise ValueError('today_statistics_shape')
+   current_rows.extend(normalize_fast(response['rows'],str(today),cpc_ids[i:i+10]))
+  if any(r['expense'] is None for r in current_rows):raise ValueError('today_expense_missing')
+  today_ads={'date':str(today),'expense':round(sum(r['expense'] for r in current_rows),2),'currency':'RUB','campaign_count':len(cpc_ids),'complete':True,'observed_at':datetime.now(ZoneInfo('UTC')).isoformat()}
+ except Exception:today_ads_error='Расходы CPC за сегодня не подтверждены API Ozon.'
  selected=[]
  cpo_ids=[str(c['id']) for c in campaigns if c.get('advObjectType')=='SEARCH_PROMO']
  for c in campaigns:
@@ -145,7 +187,7 @@ def collect():
    row['daily'].append(v)
   row['statistics_available']=bool(stats) and c.get('advObjectType')=='SKU'
   selected.append(row)
- return {'campaigns':selected,'period':{'start':str(start),'end':str(end)},'statistics_error':stats_error,'history_error':history_error,'statistics_observed_at':datetime.now(ZoneInfo('UTC')).isoformat()}
+ return {'campaigns':selected,'period':{'start':str(start),'end':str(end)},'statistics_error':stats_error,'history_error':history_error,'statistics_observed_at':datetime.now(ZoneInfo('UTC')).isoformat(),'advertising_today':today_ads,'advertising_today_error':today_ads_error}
 
 def main():
  ROOT.mkdir(parents=True,exist_ok=True)
@@ -177,10 +219,18 @@ def main():
   snapshot.update(observed_at=datetime.now(ZoneInfo('UTC')).isoformat(),controls=c['ozon'])
   wb['observed_at']=datetime.now(ZoneInfo('UTC')).isoformat()
   checks={'history_cart_report':snapshot['history_error'] is None,'statistics':snapshot['statistics_error'] is None,'campaign_scope':all(x['id'] for x in snapshot['campaigns'])}
+  order_state=Path.home()/'.hermes/state/pult-orders'
+  for market in ['wb','ozon']:
+   try:
+    report=json.loads((order_state/(market+'-latest.json')).read_text());last=json.loads((order_state/'last-result.json').read_text())
+    checks['orders_'+market]=report.get('complete') is True and (datetime.now(ZoneInfo('UTC'))-datetime.fromisoformat(report['observed_at'])).total_seconds()<2400 and any(x.get('market')==market and x.get('ok') is True for x in last['results'])
+   except (OSError,ValueError,KeyError,TypeError):checks['orders_'+market]=False
   checks['cpo_activity']=all(c.get('activity') is not None for c in snapshot['campaigns'] if c.get('advObjectType')=='SEARCH_PROMO')
   checks['stock_campaign_scope']=all(p in {str(p['nm_id']) for c in scope.get('campaigns',[]) for p in c['products']} for p in (wb.get('stocks') or {}).get('by_product',{})) and all(str(size.get('sku')) in {str(p['sku']) for p in campaign.get('products',[])} for campaign in snapshot['campaigns'] for group in (snapshot.get('stocks') or {}).get('by_campaign',{}).get(campaign['id'],[]) for size in group.get('sizes',[]))
   checks['stock_sources']=bool(wb.get('stocks') and snapshot.get('stocks') and not wb.get('stocks_error') and not snapshot.get('stocks_error'))
   issues=[]
+  for market in ['wb','ozon']:
+   if not checks['orders_'+market]:issues.append('Заказы '+market.upper()+': нет подтверждённого обновления за последние 40 минут')
   if not checks['cpo_activity']:issues.append('Состав продвижения с оплатой за заказ не подтверждён')
   if not checks['stock_sources']:issues.extend([x for x in [wb.get('stocks_error'),snapshot.get('stocks_error')] if x])
   jobs=json.loads((Path.home()/'.hermes/cron/jobs.json').read_text())['jobs'];wb_job=next((j for j in jobs if j['id']=='a175a40989cc'),{})
@@ -207,6 +257,12 @@ def main():
    checks['browser_metrics']=run.returncode==0
   except Exception:checks['browser_metrics']=False
   if not checks['browser_metrics']:issues.append('Проверка отображения показателей сайта не прошла')
+  order_checker=Path.home()/'.hermes/scripts/pult-orders/check_site.py'
+  try:
+   run=subprocess.run(['/opt/market-browser/venv/bin/python',str(order_checker)],env={**os.environ,'PULT_TEST_URL':'https://radikrifatovichs-lang.github.io/pult-upravleniya/'},capture_output=True,text=True,timeout=90)
+   (ROOT/'orders-site-check.log').write_text(run.stdout+run.stderr);checks['browser_orders']=run.returncode==0
+  except Exception:checks['browser_orders']=False
+  if not checks['browser_orders']:issues.append('Проверка раскрытия заказов и совпадения итогов не прошла')
   snapshot['selfcheck']['passed']=all(checks.values())
   wb['selfcheck']=snapshot['selfcheck']
   result_wb=publish('wb',wb)
@@ -216,6 +272,7 @@ def main():
    snapshot['selfcheck']['issues'].append('Автоматическое чтение финансов Ozon недоступно')
   p=ROOT/'last-result.json';p.write_text(json.dumps({'observed_at':snapshot['observed_at'],'wb':result_wb,'ozon':result,'selfcheck':snapshot['selfcheck']},ensure_ascii=False)+'\n')
   print(json.dumps({'ok':True,**result,'selfcheck':snapshot['selfcheck']},ensure_ascii=False))
+  notify_selfcheck(snapshot['selfcheck'])
   if not snapshot['selfcheck']['passed']:raise SystemExit(1)
 if __name__=='__main__':
  try:main()

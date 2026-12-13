@@ -3,6 +3,7 @@ import os,json
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from order_fixture import intercept as intercept_orders
 URL=os.environ['PULT_TEST_URL'];OUT=Path(os.environ.get('PULT_TEST_OUTPUT','/tmp/pult-market-preview'));OUT.mkdir(parents=True,exist_ok=True)
 now=datetime.now(timezone.utc);day=(now.astimezone(timezone(timedelta(hours=5))).date()-timedelta(days=1)).isoformat();serial=(datetime.fromisoformat(day)-datetime(1899,12,30)).days
 daily=[[] for _ in range(90)];daily[0]=[serial]
@@ -20,6 +21,7 @@ with sync_playwright() as p:
   if market=='ozon':s.update(finance={'observed_at':now.isoformat(),'daily':daily,'month_dates':[],'month_net':[],'source':'fictional Ozon','scope':['Все группы',None,None,None,'Итого']},campaigns=[campaign('55135700','CAMPAIGN_STATE_RUNNING','Ozon active'),campaign('42','CAMPAIGN_STATE_INACTIVE','Ozon paused'),{**campaign('53939773','CAMPAIGN_STATE_RUNNING','Empty CPO'),'advObjectType':'SEARCH_PROMO','PaymentType':'CPO','products':[],'statistics_available':False,'activity':{'state':'inactive','reason':'no_promoted_products'}}],period={'start':day,'end':day},stocks={'observed_at':now.isoformat(),'source':'fictional','by_campaign':{'55135700':[{'article':'pants','sizes':[{'sku':'12345','size':'S','quantity':0},{'sku':'12346','size':'M','quantity':5},{'sku':'12347','size':'L','quantity':12},{'sku':'12348','size':'XL','quantity':None},{'sku':'99999','size':'FOREIGN_SIZE','quantity':999}]}]}})
   route.fulfill(json={'market':market,'snapshot':s},headers=headers)
  context.route('**/functions/v1/pult-markets*',markets)
+ intercept_orders(context,headers)
  context.route('**/functions/v1/pult-metrics*',lambda r:r.fulfill(status=503,json={},headers=headers));context.route('**/functions/v1/pult-campaigns*',lambda r:r.fulfill(json={'owner':True,'snapshot':{'observed_at':now.isoformat(),'period':{'start':day,'end':day},'items':[]},'commands':[]},headers=headers))
  def approvals(route):
   route.fulfill(json={'items':[{'id':'11111111-1111-4111-a111-111111111111','status':'pending','source_key':m+'-promo','content_hash':'a'*64,'created_at':now.isoformat(),'expires_at':(now+timedelta(days=1)).isoformat(),'content':{'category':'promotions','title':title,'summary':'fictional','action':'fictional'}} for m,title in [('wb','WB approval'),('ozon','Ozon approval')]]},headers=headers)

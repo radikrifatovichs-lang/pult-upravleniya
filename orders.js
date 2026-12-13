@@ -1,0 +1,42 @@
+'use strict';
+window.PultOrders=(()=>{
+ const model=import('./orders-model.mjs');let contract,api,epoch=0,dialog,wbPeriod='1';
+ const reports={wb:null,ozon:null},pending={wb:null,ozon:null},fault={wb:null,ozon:null};
+ const n=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
+ const money=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2}).format(v/100):'—';
+ const when=v=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Yekaterinburg'}).format(new Date(v));
+ const today=()=>new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Yekaterinburg'}).format(new Date());
+ function summary(market,period){
+  const report=reports[market];if(!contract||!report?.snapshot)return {selection:null,note:api?.hasSession()?(pending[market]?'Загружаем заказы…':fault[market]||'Данные заказов ещё не получены.'):'Войди в Пульт для просмотра заказов.'};
+  const range=contract.orderRange(period,today());let selection;try{selection=contract.selectOrders(report.snapshot,range);}catch{return {selection:null,note:'Проверка данных заказов не пройдена.'};}
+  const age=Date.now()-Date.parse(report.snapshot.observed_at),stale=age>40*60000||age< -60000;
+  const notes=['Обновлено '+when(report.snapshot.observed_at)+' · каждые 30 минут'];
+  if(!navigator.onLine)notes.push('нет сети — показан сохранённый на экране срез');if(stale)notes.push('данные устарели');if(fault[market]||report.last_error)notes.push('последнее обновление не удалось');
+  if(!selection)notes.push('источник не покрывает выбранный период');
+  return {selection,range,snapshot:report.snapshot,stale,note:notes.join(' · ')};
+ }
+ function changed(){renderWB(wbPeriod);window.dispatchEvent(new Event('pult-orders'));}
+ async function load(market){
+  if(!api?.hasSession())return false;if(pending[market])return pending[market];const generation=epoch;
+  const work=(async()=>{try{const r=await api.request(market,()=>generation===epoch);if(generation!==epoch)return false;if(r.market!==market)throw Error('market_mismatch');if(r.snapshot){const s=await model;contract=s;r.snapshot=s.validateOrders(r.snapshot);if(r.snapshot.market!==market)throw Error('market_mismatch');}reports[market]=r;fault[market]=r.last_error?'Источник временно не обновился.':null;return !!r.snapshot&&!r.last_error;}catch{if(generation===epoch)fault[market]='Не удалось загрузить заказы. Последние подтверждённые данные сохранены на экране.';return false;}finally{if(generation===epoch){pending[market]=null;changed();}}})();pending[market]=work;return work;
+ }
+ function close(){if(dialog?.open)dialog.close();if(dialog)dialog.replaceChildren();}
+ function open(market,period){
+  close();if(!api?.hasSession())return;const data=summary(market,period),s=data.selection;if(!s)return;
+  if(!dialog){dialog=n('dialog',undefined,'order-dialog');dialog.id='order-detail-dialog';document.body.append(dialog);dialog.addEventListener('close',()=>{if(!dialog.open)dialog.replaceChildren();});}
+  const header=n('div',undefined,'order-dialog-head'),title=n('h2','Заказы по артикулам · '+(market==='wb'?'Wildberries':'Ozon')),exit=n('button','Закрыть','button button-quiet');exit.type='button';exit.addEventListener('click',close);header.append(title,exit);dialog.append(header,n('p',data.range.start+' — '+data.range.end+' · Екатеринбург','campaign-note'),n('p',data.note,'campaign-note'));
+  dialog.append(n('p','Цена продавца до СПП/скидки площадки. Разные цены одного артикула показаны отдельными строками. Количество включает оформленные заказы; отменённые отмечены отдельно. Данные предварительные.','campaign-note'));
+  const scroll=n('div',undefined,'order-table-scroll'),table=n('table',undefined,'order-table'),head=n('thead'),tr=n('tr');for(const label of ['Артикул','Заказано, шт.','Цена без СПП, ₽','Сумма, ₽','Отменено, шт.'])tr.append(n('th',label));head.append(tr);table.append(head);const body=n('tbody');
+  for(const r of s.rows){const row=n('tr'),item=n('td');item.append(n('strong',r.article),n('small',(market==='wb'?'WB ':'SKU ')+r.product_id));row.append(item,n('td',String(r.quantity)),n('td',r.price_minor===null?'Цена ещё не опубликована':money(r.price_minor)),n('td',r.price_minor===null?'—':money(r.price_minor*r.quantity)),n('td',String(r.cancelled_quantity)));body.append(row);}
+  if(!s.rows.length){const row=n('tr'),cell=n('td','За выбранный период заказов нет.');cell.colSpan=5;row.append(cell);body.append(row);}
+  table.append(body);const foot=n('tfoot'),total=n('tr');for(const value of ['Итого',String(s.quantity),'',money(s.amount_minor),String(s.cancelled_quantity)])total.append(n('td',value));foot.append(total);table.append(foot);scroll.append(table);dialog.append(n('p','На телефоне таблицу можно прокрутить вправо.','campaign-note'),scroll);
+  if(s.unpriced_quantity)dialog.append(n('p','Цены ещё не опубликованы для '+s.unpriced_quantity+' шт. Полная сумма будет доступна после обновления источника.','campaign-note'));
+  const bottom=n('button','Закрыть','button button-outline');bottom.type='button';bottom.addEventListener('click',close);dialog.append(bottom);dialog.showModal();
+ }
+ function card(market,period,label,value,hint){const b=n('button',undefined,'ozon-metric order-metric-button');b.type='button';b.append(n('h2',label),n('strong',value),n('small',hint));b.disabled=!summary(market,period).selection;b.addEventListener('click',()=>open(market,period));return b;}
+ function renderWB(period){wbPeriod=period;const root=document.getElementById('wb-orders-summary');if(!root)return;root.replaceChildren();const data=summary('wb',period),s=data.selection;root.append(card('wb',period,'Заказано на сумму',money(s?.amount_minor),data.note),card('wb',period,'Заказы, шт.',s?String(s.quantity):'—','Нажми, чтобы посмотреть артикулы · отменено: '+(s?.cancelled_quantity??'—')));}
+ function reset(){epoch++;reports.wb=reports.ozon=null;pending.wb=pending.ozon=null;fault.wb=fault.ozon=null;close();changed();if(api?.hasSession())void refresh();}
+ async function refresh(){const result=await Promise.all(['wb','ozon'].map(load));return result.every(Boolean);}
+ model.then(m=>{contract=m;changed();});
+ return {summary,open,renderWB,refresh,close,mount(options){api=options;window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('online',()=>void refresh());window.addEventListener('offline',changed);setInterval(()=>{if(!document.hidden)void refresh();},60000);void refresh();}};
+})();
