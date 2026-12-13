@@ -12,7 +12,7 @@ window.PultOrders=(()=>{
   const age=Date.now()-Date.parse(report.snapshot.observed_at),stale=age>40*60000||age< -60000;
   const notes=['Обновлено '+when(report.snapshot.observed_at)+' · каждые 30 минут'];
   if(!navigator.onLine)notes.push('нет сети — показан сохранённый на экране срез');if(stale)notes.push('данные устарели');if(fault[market]||report.last_error)notes.push('последнее обновление не удалось');
-  if(!selection)notes.push('источник не покрывает выбранный период');
+  if(!selection){const clock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Yekaterinburg',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()).split(':').map(Number),yesterday=new Date(Date.parse(range.start)-86400000).toISOString().slice(0,10);const rollover=period==='today'&&!stale&&report.snapshot.period.end===yesterday&&clock[0]===0&&clock[1]<40;notes.push(rollover?'Данные за сегодня появятся после ближайшего обновления (каждые 30 минут).':'источник не покрывает выбранный период');}
   return {selection,range,snapshot:report.snapshot,stale,note:notes.join(' · ')};
  }
  function changed(){renderWB(wbPeriod);window.dispatchEvent(new Event('pult-orders'));}
