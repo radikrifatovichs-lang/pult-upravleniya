@@ -10,7 +10,7 @@ window.PultMarkets=(()=>{
  const scheduleText=s=>{if(s==='*/5 * * * *')return 'каждые 5 минут';if(s==='0 * * * *')return 'каждый час';if(s==='5,35 * * * *')return 'каждые 30 минут';if(s==='0 8-22 * * *')return 'каждый час с 08:00 до 22:00';const m=/^(\d+) (\d+) \* \* (\*|[12])$/.exec(s??'');return m?(m[3]==='*'?'ежедневно':m[3]==='1'?'по понедельникам':'по вторникам')+' в '+m[2].padStart(2,'0')+':'+m[1].padStart(2,'0'):s;};
  const date=x=>{if(typeof x==='number'&&x>40000&&x<60000)return new Date(Math.round((x-25569)*86400000)).toISOString().slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(x??'')?x:null;};
  const yesterday=()=>{const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return new Date(Date.parse(today+'T12:00:00Z')-86400000).toISOString().slice(0,10);};
- function range(){const end=yesterday();if(period==='month')return {start:end.slice(0,7)+'-01',end};return {start:new Date(Date.parse(end)-((Number(period)||1)-1)*86400000).toISOString().slice(0,10),end};}
+ function range(){const end=view==='campaigns'&&snapshot?.period?.end?snapshot.period.end:yesterday();if(period==='month')return {start:end.slice(0,7)+'-01',end};return {start:new Date(Date.parse(end)-((Number(period)||1)-1)*86400000).toISOString().slice(0,10),end};}
  function available(){return api?.hasSession()&&snapshot;}
  function category(c){return c.state==='CAMPAIGN_STATE_RUNNING'?'active':c.state==='CAMPAIGN_STATE_INACTIVE'||c.state==='CAMPAIGN_STATE_STOPPED'?'paused':'other';}
  function payment(c){return String(c.PaymentType??'').replace('PAYMENT_TYPE_','').toUpperCase();}
@@ -19,6 +19,7 @@ window.PultMarkets=(()=>{
  function renderControls(){
   $('control-title').textContent='На контроле · '+(chosen==='wb'?'Wildberries':'Ozon');
   $('controls-status').textContent=!api?.hasSession()?'Войди в Пульт, чтобы увидеть действующие задачи.':loading?'Обновляем сведения о контроле…':snapshot?'Состояние задач: '+when(snapshot.observed_at)+' · Екатеринбург'+(Date.now()-Date.parse(snapshot.observed_at)>900000?' · Сведения устарели':''):message||'Сведения о задачах ещё не загружены.';
+  if(snapshot?.selfcheck){$('controls-status').append(n('span',' Самопроверка: '+(snapshot.selfcheck.passed?'пройдена':'обнаружена ошибка')+' · '+when(snapshot.selfcheck.checked_at)+'.'));if(!snapshot.selfcheck.passed)$('controls-status').append(n('strong',' '+(snapshot.selfcheck.issues??[]).join('; ')));}
   $('controls-refresh').disabled=loading||!api?.hasSession()||!navigator.onLine;
   const root=$('controls-cards');root.replaceChildren();if(!available())return;
   const groups=new Map();
@@ -61,17 +62,17 @@ window.PultMarkets=(()=>{
   const selected=campaigns.filter(c=>category(c)===bucket&&(!pay||payment(c)===pay)&&(!q||[c.id,c.title,...(c.products??[]).flatMap(p=>[p.sku,p.title])].join(' ').toLowerCase().includes(q)));
   if(!selected.length){root.append(n('p',api.hasSession()?'Кампаний по выбранным условиям нет.':'Войди в Пульт для просмотра кампаний.','campaign-note'));return;}
   const table=n('table',undefined,'ozon-campaign-table'),head=n('thead'),tr=n('tr');
-  for(const label of ['Кампания / товары','Тип / размещение','Расход','Показы','Клики','CPC','Корзины','Цена корзины','Заказы','Цена заказа','ДРР','На контроле / стратегия'])tr.append(n('th',label));head.append(tr);table.append(head);const body=n('tbody'),r=range();
+  for(const label of ['Кампания / товары','Тип / размещение','Расход','Показы','Клики','CPC','Корзины','Цена корзины','Заказы','Цена заказа','ДРР','На контроле / стратегия'])tr.append(n('th',label));head.append(tr);table.append(head);const body=n('tbody'),r=range();$('ozon-period-label').textContent=r.start+' — '+r.end+' · Москва';
   for(const c of selected){const tr=n('tr'),ident=n('td');ident.append(n('strong',c.title),n('small','ID '+c.id+' · '+({active:'Активна',paused:'Приостановлена',other:'Завершена / прочее'}[category(c)])));
    const products=n('details');products.append(n('summary','Товары кампании'));
    for(const p of c.products??[])products.append(n('p',p.title+' · SKU '+p.sku));if(!c.products?.length)products.append(n('p','Состав не получен; отсутствие списка не означает пустую кампанию.'));ident.append(products);tr.append(ident);
    const daily=(c.daily??[]).filter(s=>r.start<=s.date&&s.date<=r.end);const totals={};for(const key of ['expense','views','clicks','toCart','orders','sales'])totals[key]=c.statistics_available&&daily.length&&daily.every(s=>Number.isFinite(s[key]))?daily.reduce((a,s)=>a+s[key],0):null;
    const t=totals;for(const value of [payment(c)||c.advObjectType||'—',rub(t.expense),num(t.views),num(t.clicks),rub(ratio(t.expense,t.clicks)),num(t.toCart),rub(ratio(t.expense,t.toCart)),num(t.orders),rub(ratio(t.expense,t.orders)),Number.isFinite(ratio(t.expense,t.sales))?num(ratio(t.expense,t.sales)*100)+' %':'—'])tr.append(n('td',value));
-   const last=n('td'),tasks=(snapshot.controls??[]).filter(x=>(x.campaign_ids??[]).includes(c.id));last.append(n('strong',tasks.length?'Есть контроль':'Внешний бидер не подтверждён'));
-   for(const task of tasks)last.append(n('small',task.summary+' · '+(task.enabled?'включён':'на паузе')+' · '+scheduleText(task.schedule)),n('small','Проверка: '+when(task.last_run)));
-   last.append(n('small','Стратегия Ozon: '+({TARGET_BIDS:'Целевые ставки',MAX_CLICKS:'Максимум кликов',NO_AUTO_STRATEGY:'Без автостратегии'}[c.productAutopilotStrategy]||c.productAutopilotStrategy||'не получена')),n('small','Размещение: '+placementsText(c)));tr.append(last);body.append(tr);
+   const last=n('td'),controlDetails=n('details');controlDetails.append(n('summary','Контроль и стратегия'));const tasks=(snapshot.controls??[]).filter(x=>(x.campaign_ids??[]).includes(c.id));last.append(n('strong',tasks.length?'На контроле':'Бидер не подключён'));if(tasks.some(t=>t.last_status==='error'))last.append(n('small','Ошибка проверки','form-error'));
+   for(const task of tasks)controlDetails.append(n('small',task.summary+' · '+(task.enabled?'включён':'на паузе')+' · '+scheduleText(task.schedule)),n('small','Проверка: '+when(task.last_run)));
+   controlDetails.append(n('small','Стратегия Ozon: '+({TARGET_BIDS:'Целевые ставки',MAX_CLICKS:'Максимум кликов',NO_AUTO_STRATEGY:'Без автостратегии'}[c.productAutopilotStrategy]||c.productAutopilotStrategy||'не получена')),n('small','Размещение: '+placementsText(c)));last.append(controlDetails);tr.append(last);body.append(tr);
   }table.append(body);root.append(table);
-  $('ozon-note').textContent='Статистика Ozon Performance API: '+r.start+' — '+r.end+' · Москва. ДРР = расход / сумма рекламных заказов. Без подтверждённого процента выкупа стоимость выкупленной продажи не рассчитывается. Настройки и ставки Ozon показаны без управления рекламой.';
+  $('ozon-note').textContent='Статистика Ozon Performance API: '+r.start+' — '+r.end+' · Москва. ДРР = расход / сумма рекламных заказов. Без подтверждённого процента выкупа стоимость выкупленной продажи не рассчитывается. Настройки и ставки Ozon показаны без управления рекламой.';if(snapshot?.statistics_error)$('ozon-note').prepend(n('strong',snapshot.statistics_error+' '));if(snapshot?.history_error)$('ozon-note').prepend(n('strong',snapshot.history_error+' '));
  }
  function render(){
   const ozon=chosen==='ozon';for(const b of document.querySelectorAll('[data-market]'))b.setAttribute('aria-pressed',String(chosen===b.dataset.market));
@@ -79,6 +80,7 @@ window.PultMarkets=(()=>{
   $('ozon-title').textContent=({overview:'Прогноз по заказам',sales:'Продажи',campaigns:'Кампании',approvals:'Согласования'}[view]??'Сводка')+' Ozon';
   $('ozon-subtitle').textContent=view==='campaigns'?'Результаты рекламы и действующий контроль кампаний.':'Показатели Ozon из отдельного источника.';
   $('ozon-status').textContent=!api.hasSession()?'Войди в Пульт через кнопку в шапке сайта.':loading?'Загружаем Ozon…':snapshot?'Обновлено: '+when(snapshot.observed_at):message||'Данные Ozon ещё не загружены.';
+  if(view==='campaigns'&&snapshot?.statistics_error)$('ozon-status').append(n('strong',' '+snapshot.statistics_error));
   $('ozon-campaigns').hidden=view!=='campaigns';$('ozon-metrics').hidden=view==='campaigns';
   for(const b of document.querySelectorAll('[data-ozon-period]')){b.hidden=b.dataset.ozonPeriod==='month'&&view!=='sales';b.setAttribute('aria-pressed',String(period===b.dataset.ozonPeriod));}
   if(view==='campaigns')renderCampaigns();else renderFinance();

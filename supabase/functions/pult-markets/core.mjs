@@ -36,6 +36,7 @@ export function createHandler(env,request=fetch){return async req=>{
     if(data.finance_import && Array.isArray(data.finance_import.daily) && data.finance_import.source==='РР_WBOY_OZON-3.5' && Math.abs(Date.now()-Date.parse(data.finance_import.observed_at))<300000)s.finance=data.finance_import;s.finance_error=previous?.finance_error??null;
     if(data.refresh_finance===true||!s.finance||Date.now()-Date.parse(s.finance.observed_at)>FINANCE_REFRESH_INTERVAL_MS){try{s.finance=await readFinance(env,request);s.finance_error=null;}catch(e){s.finance_error=/^sheet_http_\d+$/.test(e.message)?e.message:'finance_unavailable';}}
    }
+   if(s.selfcheck&&data.market==='ozon'){s.selfcheck.checks.finance=!!s.finance&&!s.finance_error;s.selfcheck.passed=Object.values(s.selfcheck.checks).every(x=>x===true);if(!s.selfcheck.checks.finance)s.selfcheck.issues.push('Автоматическое чтение финансов Ozon недоступно');}
    await rest('pult_market_snapshot','POST',{market:data.market,payload:s,updated_at:new Date().toISOString()});
    return out({ok:true,market:data.market,finance_ready:!!s.finance,finance_error:s.finance_error??null,campaign_count:s.campaigns?.length??0,finance_reader:JSON.parse(env('GOOGLE_SERVICE_ACCOUNT_JSON')??'{}').client_email??null});
   }
