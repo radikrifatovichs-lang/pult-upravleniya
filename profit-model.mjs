@@ -1,0 +1,70 @@
+// Ozon order forecast. No credentials or customer records; expenses are estimates, not settlements.
+const DAY=86400000;
+const day=n=>new Date(n).toISOString().slice(0,10);
+const serial=v=>typeof v==='number'&&v>40000&&v<60000?day((v-25569)*DAY):null;
+const finite=v=>typeof v==='number'&&Number.isFinite(v);
+const group=a=>String(a).replace(/_(?:\d+(?:[-–]\d+)?|[2-5]?X{0,2}[SML])$/i,'');
+const add=(a,b)=>{for(const k of ['sales','returns','refusals'])a[k]+=b[k];return a;};
+const empty=()=>({sales:0,returns:0,refusals:0});
+export function buildProfitInputs(units,ledger,months,overheads,observedAt,paymentTreatment='expense'){
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(observedAt));
+ const end=day(Date.parse(today)-DAY),start=day(Date.parse(end)-29*DAY),items={},articles={},groups={},shop=empty();let fees=0,first=null,last=null;
+ for(const r of ledger){const date=serial(r[15]);if(!date||date<start||date>end)continue;first=!first||date<first?date:first;last=!last||date>last?date:last;
+  // I/K/M: other services / FBO services / miscellaneous. Ads, commission,
+  // acquiring and forward/reverse delivery are explicitly excluded here.
+  for(const i of [6,8,10]){if(r[i]!==''&&r[i]!=null&&!finite(r[i]))throw Error('invalid_other_fee');fees-=r[i]||0;}
+  const a=r[0];if(typeof a!=='string'||!a)continue;
+  const c={sales:r[11]??0,returns:r[12]??0,refusals:r[14]??0};if(Object.values(c).some(v=>!finite(v)||v<0))throw Error('invalid_buyout_counts');
+  add(articles[a]??=empty(),c);add(groups[group(a)]??=empty(),c);add(shop,c);
+ }
+ for(const r of units){const a=r[1];if(typeof a!=='string'||!a.trim())continue;if(items[a])throw Error('duplicate_unit_article');
+  const price=r[21],cost=r[28],commission=r[33],acquiring=finite(r[35])&&finite(price)&&price>0?r[35]/price:null;
+  items[a]={cost,commission,acquiring,forward:r[42],reverse:r[43],tax_system:r[52]?.trim()||units[0]?.[52],usn:r[53],vat:r[55],group:group(a)};
+ }
+ const monthly={};
+ for(let i=0;i<months.length;i++){const date=serial(months[i]);if(!date)continue;const key=date.slice(0,7);const value=label=>overheads.find(r=>r[0]===label)?.[i+1];
+  const operating=value('Операционные расходы'),payment=value('(-) Оплата Ozon'),interest=value('(-) Займ (Выплата процентов)');
+  monthly[key]={operating,payment,interest,payment_treatment:paymentTreatment};
+ }
+ return {version:1,observed_at:observedAt,window:{start,end,days:30,available_start:first,available_end:last},items,articles,groups,shop,other_daily:first?Math.max(0,fees)/(Math.round((Date.parse(end)-Date.parse(first))/DAY)+1):null,monthly,source:'РР_WBOY_OZON-3.5 · Юнит / НачисленияЛК / P&L26'};
+}
+function coefficient(c){const n=(c?.sales??0)+(c?.refusals??0);if(!n||c.returns>c.sales)return null;return {rate:(c.sales-c.returns)/n,return_rate:c.returns/n,sample:n,...c};}
+export function buyoutFor(inputs,article){
+ for(const [kind,c] of [['Артикул',inputs.articles?.[article]],['Группа без размера',inputs.groups?.[group(article)]],['Весь магазин Ozon',inputs.shop]]){const x=coefficient(c);if(x&&(x.sample>=10||kind==='Весь магазин Ozon'))return {...x,kind};}return null;
+}
+export function forecastProfit(inputs,orders,range,ads,now=Date.now(),history=null){
+ const gaps=[],warnings=[],lines={revenue:0,cost:0,commission:0,acquiring:0,forward:0,reverse:0,cancelled_logistics:0,taxes:0,advertising:0,other:0,overhead:0},rows=[];
+ if(!inputs||inputs.version!==1||!orders)return {net:null,gaps:['Ещё не загружены заказы или параметры расчёта'],warnings,lines,rows};
+ const age=now-Date.parse(inputs.observed_at);if(!Number.isFinite(age)||age>26*3600000||age< -60000)gaps.push('Параметры расчёта устарели');
+ if(!finite(ads)||ads<0)gaps.push('Не подтверждены расходы рекламы за выбранный период');else lines.advertising=ads;
+ let quantity=0,expected=0;
+ const monthlyCancelled=history?.rows?.filter(r=>inputs.window.start<=r.date&&r.date<=inputs.window.end).reduce((s,r)=>s+r.cancelled_quantity,0);
+ const cancelShipping=monthlyCancelled>0?Math.min(1,inputs.shop.refusals/monthlyCancelled):null;
+ for(const r of orders.rows){const u=inputs.items[r.article],b=buyoutFor(inputs,r.article),q=r.quantity-r.cancelled_quantity;quantity+=q;
+  const missing=[];if(r.cancelled_quantity&&cancelShipping===null)gaps.push('Нет месячной истории отмен для оценки их логистики');
+  if(!u||!['cost','commission','acquiring','forward','reverse','usn','vat'].every(k=>finite(u[k])&&u[k]>=0)||u.commission>1||u.acquiring>1||u.usn>1||u.vat>1||u.tax_system!=='УСН-доходы')missing.push('себестоимость / тарифы / налоги');
+  if(!b)missing.push('статистика завершённых покупок');if(!Number.isSafeInteger(r.price_minor)||r.price_minor<=0)missing.push('цена заказа');
+  if(missing.length){if(q)gaps.push(r.article+': '+missing.join(', '));rows.push({article:r.article,quantity:q,missing});continue;}
+  const retained=q*b.rate,returned=q*b.return_rate,price=r.price_minor/100,revenue=retained*price;
+  // Returned goods keep their cost as stock; their reverse delivery is charged.
+  const taxBase=revenue/(1+u.vat),taxes=revenue-taxBase+taxBase*u.usn;
+  lines.revenue+=revenue;lines.cost+=retained*u.cost;lines.commission+=revenue*u.commission;
+  lines.acquiring+=(retained+returned)*price*u.acquiring;
+  if(r.cancelled_quantity&&cancelShipping!==null)lines.cancelled_logistics+=r.cancelled_quantity*cancelShipping*(u.forward+u.reverse);
+  lines.forward+=q*u.forward;lines.reverse+=(q-retained)*u.reverse;lines.taxes+=taxes;expected+=retained;
+  rows.push({article:r.article,quantity:q,expected:retained,rate:b.rate,sample:b.sample,kind:b.kind,price});
+ }
+ const days=Math.round((Date.parse(range.end)-Date.parse(range.start))/DAY)+1;
+ if(!finite(inputs.other_daily))gaps.push('Нет истории хранения и прочих услуг Ozon');else {const coveredDays=inputs.window.available_start?Math.max(0,Math.round((Date.parse(range.end)-Date.parse(range.start>inputs.window.available_start?range.start:inputs.window.available_start))/DAY)+1):0;lines.other=inputs.other_daily*coveredDays;}
+ for(let t=Date.parse(range.start);t<=Date.parse(range.end);t+=DAY){const d=day(t),m=inputs.monthly?.[d.slice(0,7)];
+  if(!m||![m.operating,m.payment,m.interest].every(finite)){gaps.push('Нет общехозяйственных расходов за '+d.slice(0,7));continue;}
+  if(m.payment&&m.payment_treatment==='unresolved')gaps.push('Нужно уточнить статью «Оплата Ozon», чтобы не учесть её дважды');
+  const amount=m.operating-(m.payment_treatment==='topup'?m.payment:0)+m.interest;
+  lines.overhead+=amount/new Date(Date.UTC(Number(d.slice(0,4)),Number(d.slice(5,7)),0)).getUTCDate();
+ }
+ if(inputs.window.available_start>inputs.window.start)warnings.push('В месячном окне есть данные только с '+inputs.window.available_start);
+ if(rows.some(r=>r.kind!=='Артикул'))warnings.push('При выборке меньше 10 завершённых покупок: группа, затем магазин; источник указан по каждому артикулу');
+ warnings.push('Отменённые заказы исключены из ожидаемой выручки; их логистика оценена отдельно по доле отказов ПВЗ среди месячных отмен. Резерв прочих услуг основан на фактических начислениях; прогноз предварительный.');
+ const expenses=Object.entries(lines).filter(([k])=>k!=='revenue').reduce((s,[,v])=>s+v,0);
+ return {net:gaps.length?null:lines.revenue-expenses,subtotal:lines.revenue-expenses,gaps:[...new Set(gaps)],warnings,lines,rows,quantity,expected,days,observed_at:inputs.observed_at,window:inputs.window};
+}

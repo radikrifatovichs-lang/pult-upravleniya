@@ -293,3 +293,8 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
 .order-table small { display:block;font-size:.78rem;color:#657184; }
 .order-table thead,.order-table tfoot { background:#f3f5f8;font-weight:700; }
 @media(max-width:600px) { .order-summary { gap:10px; }.order-dialog { padding:14px; }.order-dialog-head { top:-14px; }.order-dialog-head h2 { font-size:1.05rem; } }
+
+.profit-totals { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;margin:18px 0;font-size:.9rem; }
+.profit-totals dt,.profit-totals dd { margin:0;padding:10px 0;border-bottom:1px solid #e1e6ed; }
+.profit-totals dt { overflow-wrap:anywhere; }
+.profit-totals dd { text-align:right;font-weight:700;white-space:nowrap; }
