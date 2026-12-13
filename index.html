@@ -37,12 +37,13 @@
         <button class="button" id="show-overview" aria-controls="overview-panel" aria-pressed="true" type="button">Прогноз по заказам</button>
         <button class="button" id="show-sales" aria-controls="sales-panel" aria-pressed="false" type="button">Продажи</button>
         <button class="button" id="show-campaigns" aria-controls="campaigns-panel" aria-pressed="false" type="button">Кампании</button>
+        <button class="button" id="show-controls" aria-controls="market-controls" aria-pressed="false" type="button">На контроле</button>
         <button class="button" id="show-approvals" hidden aria-controls="approvals-panel" aria-pressed="false" type="button">Согласования <span id="approvals-count" class="approval-count" hidden></span></button>
       </nav>
       <button class="button button-quiet" id="update-app" type="button">Обновить</button>
     </div>
     <p id="app-update-status" class="app-update-status" role="status"></p>
-    <section id="market-controls" class="control-panel" aria-labelledby="control-title">
+    <section id="market-controls" hidden class="control-panel" aria-labelledby="control-title">
       <div class="control-heading"><h2 id="control-title">На контроле · Wildberries</h2><button id="controls-refresh" type="button" class="button button-quiet">Обновить</button></div>
       <p id="controls-status" class="campaign-note" role="status"></p>
       <div id="controls-cards" class="control-cards"></div>

@@ -4,15 +4,16 @@ export function validateOrders(s){
  const seen=new Set();let quantity=0,cancelled_quantity=0,amount=0,unpriced_quantity=0;
  const rows=s.rows.map(r=>{
   if(!DATE.test(r.date)||r.date<s.period.start||r.date>s.period.end||typeof r.article!=='string'||!r.article.trim()||r.article.length>300||typeof r.product_id!=='string'||!/^\d+$/.test(r.product_id)||!Number.isSafeInteger(r.quantity)||r.quantity<=0||!Number.isSafeInteger(r.cancelled_quantity)||r.cancelled_quantity<0||r.cancelled_quantity>r.quantity||r.price_minor!==null&&(!Number.isSafeInteger(r.price_minor)||r.price_minor<=0))throw Error('invalid_order_row');
-  const key=JSON.stringify([r.date,r.article,r.product_id,r.price_minor]);if(seen.has(key))throw Error('duplicate_order_row');seen.add(key);
+  if(r.buyer_price_minor!=null&&(!Number.isSafeInteger(r.buyer_price_minor)||r.buyer_price_minor<=0))throw Error('invalid_buyer_price');if(r.article_group!=null&&(typeof r.article_group!=='string'||!r.article_group.trim()||r.article_group.length>300))throw Error('invalid_article_group');
+  const key=JSON.stringify([r.date,r.article,r.product_id,r.price_minor,r.buyer_price_minor??null]);if(seen.has(key))throw Error('duplicate_order_row');seen.add(key);
   quantity+=r.quantity;cancelled_quantity+=r.cancelled_quantity;
   if(r.price_minor===null)unpriced_quantity+=r.quantity;else amount+=r.price_minor*r.quantity;
-  return {date:r.date,article:r.article,product_id:r.product_id,price_minor:r.price_minor,quantity:r.quantity,cancelled_quantity:r.cancelled_quantity};
+  return {date:r.date,article:r.article,product_id:r.product_id,price_minor:r.price_minor,buyer_price_minor:r.buyer_price_minor??null,article_group:r.article_group??r.article,quantity:r.quantity,cancelled_quantity:r.cancelled_quantity};
  });
  if(!Number.isSafeInteger(amount)||!Number.isSafeInteger(quantity))throw Error('orders_overflow');
  const totals={quantity,cancelled_quantity,amount_minor:unpriced_quantity?null:amount,unpriced_quantity};
  if(Object.entries(totals).some(([k,v])=>s.totals?.[k]!==v))throw Error('orders_totals_mismatch');
- return {market:s.market,complete:true,observed_at:s.observed_at,as_of:s.as_of,period:s.period,source:String(s.source??'').slice(0,150),price_basis:s.price_basis,includes_cancelled:true,rows,totals};
+ return {market:s.market,complete:true,observed_at:s.observed_at,as_of:s.as_of,period:s.period,source:String(s.source??'').slice(0,150),price_basis:s.price_basis,includes_cancelled:true,rows,totals,advertising:validateAdvertising(s.advertising)};
 }
 export function orderRange(period,today){
  const shift=(date,n)=>new Date(Date.parse(date+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
@@ -27,4 +28,36 @@ export function selectOrders(s,range){
   quantity+=r.quantity;cancelled+=r.cancelled_quantity;if(r.price_minor===null)unpriced+=r.quantity;else amount+=r.price_minor*r.quantity;
  }
  return {rows:[...rows.values()].sort((a,b)=>a.article.localeCompare(b.article,'ru')||(a.price_minor??-1)-(b.price_minor??-1)),quantity,cancelled_quantity:cancelled,amount_minor:unpriced?null:amount,unpriced_quantity:unpriced};
+}
+
+function validateAdvertising(a){
+ if(a==null)return null;
+ if(!a.period)return {complete:false,error:String(a.error??'Нет рекламного отчёта').slice(0,100),rows:[],catalog:{}};
+ if(!DATE.test(a.period.start)||!DATE.test(a.period.end)||a.period.start>a.period.end||!Number.isFinite(Date.parse(a.observed_at))||!Array.isArray(a.rows)||a.rows.length>200000)throw Error('invalid_advertising');
+ const rows=a.rows.map(r=>{if(!DATE.test(r.date)||r.date<a.period.start||r.date>a.period.end||!/^\d+$/.test(r.product_id)||!['spend_minor','revenue_minor','unallocated_minor'].every(k=>r[k]===null||Number.isSafeInteger(r[k])&&r[k]>=0))throw Error('invalid_advertising_row');return {date:r.date,product_id:r.product_id,spend_minor:r.spend_minor,revenue_minor:r.revenue_minor,unallocated_minor:r.unallocated_minor};});
+ const catalog=Object.fromEntries(Object.entries(a.catalog??{}).map(([k,v])=>{if(!/^\d+$/.test(k)||typeof v!=='string'||!v||v.length>300)throw Error('invalid_ad_catalog');return [k,v];}));
+ return {complete:a.complete===true,observed_at:a.observed_at,period:{start:a.period.start,end:a.period.end,timezone:String(a.period.timezone??'').slice(0,40)},source:String(a.source??'').slice(0,150),notes:(a.notes??[]).slice(0,5).map(x=>String(x).slice(0,600)),rows,catalog};
+}
+export function articleGroup(article,market){
+ return market==='ozon'?article.replace(/_(?:3[68]|[456][02468]|7[02]|XS|S|M|L|XL|XXL|[2345]XL)$/i,''):article;
+}
+export function articleReport(snapshot,range,now=Date.now()){
+ const s=validateOrders(snapshot);if(range.start<s.period.start||range.end>s.period.end)return null;
+ const groups=new Map(),byId=new Map();const rowFor=article=>{if(!groups.has(article))groups.set(article,{article,quantity:0,cancelled_quantity:0,buyer_amount_minor:0,seller_amount_minor:0,unpriced_quantity:0,spend_minor:0,ad_revenue_minor:0,unallocated_minor:0,product_ids:new Set()});return groups.get(article);};
+ for(const r of s.rows){const article=articleGroup(r.article_group,s.market);if(byId.has(r.product_id)&&byId.get(r.product_id)!==article)throw Error('conflicting_product_article');byId.set(r.product_id,article);
+  if(r.date<range.start||r.date>range.end)continue;const g=rowFor(article);g.product_ids.add(r.product_id);g.quantity+=r.quantity;g.cancelled_quantity+=r.cancelled_quantity;
+  if(r.buyer_price_minor===null){g.buyer_amount_minor=null;g.unpriced_quantity+=r.quantity;}else if(g.buyer_amount_minor!==null)g.buyer_amount_minor+=r.quantity*r.buyer_price_minor;
+  if(r.price_minor===null)g.seller_amount_minor=null;else if(g.seller_amount_minor!==null)g.seller_amount_minor+=r.quantity*r.price_minor;
+ }
+ const ad=s.advertising,age=now-Date.parse(ad?.observed_at);const adReady=!!ad?.complete&&age>=-60000&&age<=40*60000&&ad.period.start<=range.start&&ad.period.end>=range.end;
+ for(const [id,article] of Object.entries(ad?.catalog??{}))if(!byId.has(id))byId.set(id,articleGroup(article,s.market));
+ if(adReady)for(const r of ad.rows){if(r.date<range.start||r.date>range.end)continue;
+  const article=byId.get(r.product_id)||'Не сопоставлен '+(s.market==='wb'?'WB ':'SKU ')+r.product_id;const g=rowFor(article);g.product_ids.add(r.product_id);
+  for(const [key,source] of [['spend_minor','spend_minor'],['ad_revenue_minor','revenue_minor'],['unallocated_minor','unallocated_minor']]){if(r[source]===null)g[key]=null;else if(g[key]!==null)g[key]+=r[source];}
+ }
+ const ratio=(a,b)=>Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&b>0?a/b*100:null;
+ const rows=[...groups.values()].map(g=>({...g,product_ids:[...g.product_ids],spend_minor:adReady?g.spend_minor:null,ad_revenue_minor:adReady&&g.unallocated_minor===0?g.ad_revenue_minor:null,drr_ad:adReady&&g.unallocated_minor===0?ratio(g.spend_minor,g.ad_revenue_minor):null,drr_total:adReady?ratio(g.spend_minor,g.seller_amount_minor):null})).sort((a,b)=>b.quantity-a.quantity||a.article.localeCompare(b.article,'ru'));
+ const sum=k=>rows.every(r=>r[k]!==null)?rows.reduce((a,r)=>a+r[k],0):null;
+ const totals={quantity:sum('quantity'),cancelled_quantity:sum('cancelled_quantity'),buyer_amount_minor:sum('buyer_amount_minor'),seller_amount_minor:sum('seller_amount_minor'),spend_minor:adReady?sum('spend_minor'):null,ad_revenue_minor:adReady?sum('ad_revenue_minor'):null};totals.drr_ad=ratio(totals.spend_minor,totals.ad_revenue_minor);totals.drr_total=ratio(totals.spend_minor,totals.seller_amount_minor);
+ return {rows,totals,ad_ready:adReady,ad_source:ad?.source,notes:ad?.notes??[],unpriced_quantity:rows.reduce((a,r)=>a+r.unpriced_quantity,0)};
 }

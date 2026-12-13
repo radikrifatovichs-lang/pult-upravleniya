@@ -25,12 +25,22 @@ window.PultOrders=(()=>{
   close();if(!api?.hasSession())return;const data=summary(market,period),s=data.selection;if(!s)return;
   if(!dialog){dialog=n('dialog',undefined,'order-dialog');dialog.id='order-detail-dialog';document.body.append(dialog);dialog.addEventListener('close',()=>{if(!dialog.open)dialog.replaceChildren();});}
   const header=n('div',undefined,'order-dialog-head'),title=n('h2','Заказы по артикулам · '+(market==='wb'?'Wildberries':'Ozon')),exit=n('button','Закрыть','button button-quiet');exit.type='button';exit.addEventListener('click',close);header.append(title,exit);dialog.append(header,n('p',data.range.start+' — '+data.range.end+' · Екатеринбург','campaign-note'),n('p',data.note,'campaign-note'));
-  dialog.append(n('p','Цена продавца до СПП/скидки площадки. Разные цены одного артикула показаны отдельными строками. Количество включает оформленные заказы; отменённые отмечены отдельно. Данные предварительные.','campaign-note'));
-  const scroll=n('div',undefined,'order-table-scroll'),table=n('table',undefined,'order-table'),head=n('thead'),tr=n('tr');for(const label of ['Артикул','Заказано, шт.','Цена без СПП, ₽','Сумма, ₽','Отменено, шт.'])tr.append(n('th',label));head.append(tr);table.append(head);const body=n('tbody');
-  for(const r of s.rows){const row=n('tr'),item=n('td');item.append(n('strong',r.article),n('small',(market==='wb'?'WB ':'SKU ')+r.product_id));row.append(item,n('td',String(r.quantity)),n('td',r.price_minor===null?'Цена ещё не опубликована':money(r.price_minor)),n('td',r.price_minor===null?'—':money(r.price_minor*r.quantity)),n('td',String(r.cancelled_quantity)));body.append(row);}
-  if(!s.rows.length){const row=n('tr'),cell=n('td','За выбранный период заказов нет.');cell.colSpan=5;row.append(cell);body.append(row);}
-  table.append(body);const foot=n('tfoot'),total=n('tr');for(const value of ['Итого',String(s.quantity),'',money(s.amount_minor),String(s.cancelled_quantity)])total.append(n('td',value));foot.append(total);table.append(foot);scroll.append(table);dialog.append(n('p','На телефоне таблицу можно прокрутить вправо.','campaign-note'),scroll);
-  if(s.unpriced_quantity)dialog.append(n('p','Цены ещё не опубликованы для '+s.unpriced_quantity+' шт. Полная сумма будет доступна после обновления источника.','campaign-note'));
+  const report=contract.articleReport(data.snapshot,data.range);if(!report)return;
+  dialog.append(n('p','Размеры объединены. Все суммы без СПП; заказы включают отменённые.','campaign-note'));
+
+  const scroll=n('div',undefined,'order-table-scroll article-order-scroll'),table=n('table',undefined,'order-table article-order-table'),head=n('thead'),tr=n('tr');
+  const labels=['Артикул','Заказы, шт.','Сумма без СПП, ₽','Расход на рекламу, ₽','ДРР рекламы, %','ДРР общий, %'];for(const label of labels)tr.append(n('th',label));head.append(tr);table.append(head);const body=n('tbody');
+  const pct=v=>Number.isFinite(v)?new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(v)+' %':'—';
+  function cells(row,r,total=false){const item=n('td');item.append(n('strong',total?'Итого':r.article));if(!total)item.append(n('small',r.cancelled_quantity?'Отменено: '+r.cancelled_quantity:'Размеры объединены'));
+   row.append(item);const values=[String(r.quantity),money(r.seller_amount_minor),money(r.spend_minor),pct(r.drr_ad),pct(r.drr_total)];values.forEach((value,i)=>{const cell=n('td',value);cell.dataset.label=labels[i+1];row.append(cell);});
+   if(!total&&r.unallocated_minor>0){item.append(n('small','Есть выручка моделей без точной привязки; ДРР рекламы не подтверждён.','order-data-warning'));}
+  }
+  for(const r of report.rows){const row=n('tr');cells(row,r);body.append(row);}
+  if(!report.rows.length){const row=n('tr'),cell=n('td','За выбранный период заказов и расходов нет.');cell.colSpan=6;row.append(cell);body.append(row);}
+  table.append(body);const foot=n('tfoot'),total=n('tr');cells(total,report.totals,true);foot.append(total);table.append(foot);scroll.append(table);dialog.append(scroll);
+  const details=n('details'),description=n('summary','Источники и расчёт');details.append(description,n('p','ДРР рекламы = расход / рекламная выручка артикула × 100%. ДРР общий = расход / все заказы артикула в ценах продавца до СПП × 100%. Рекламная и органическая выручка не складываются повторно. Итоговые проценты считаются из общих сумм. При нулевом знаменателе или неполных данных — «—».'));
+  if(!report.ad_ready)details.append(n('p','Рекламный источник не покрывает весь период или временно недоступен. Расходы и ДРР не подменяются нулями.'));
+  if(report.ad_source)details.append(n('p',report.ad_source));for(const note of report.notes)details.append(n('p',note));details.append(n('p','Все суммы заказов в карточке и таблице — в ценах продавца до СПП/скидки площадки.'));dialog.append(details);
   const bottom=n('button','Закрыть','button button-outline');bottom.type='button';bottom.addEventListener('click',close);dialog.append(bottom);dialog.showModal();
  }
  function card(market,period,label,value,hint){const b=n('button',undefined,'ozon-metric order-metric-button');b.type='button';b.append(n('h2',label),n('strong',value),n('small',hint));b.disabled=!summary(market,period).selection;b.addEventListener('click',()=>open(market,period));return b;}

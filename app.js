@@ -359,7 +359,7 @@ function showSales(show) {
 }
 
 function showView(view) {
-  window.PultOrders?.close();
+  window.PultOrders?.close(); window.PultProfit?.close();
   let ozon = window.PultMarkets?.market() === "ozon";
   if (ozon && view === "approvals") {
     if (location.hash.startsWith("#approvals")) { window.PultMarkets.globalApprovals(); ozon = false; }
@@ -370,7 +370,9 @@ function showView(view) {
     byId(name + "-panel").hidden = ozon || name !== view;
     byId("show-" + name).setAttribute("aria-pressed", String(name === view));
   }
-  byId("ozon-panel").hidden = !ozon || view === "approvals";
+  byId("ozon-panel").hidden = !ozon || view === "approvals" || view === "controls";
+  byId("market-controls").hidden = view !== "controls";
+  byId("show-controls").setAttribute("aria-pressed",String(view === "controls"));
   byId("show-approvals").hidden = true;
   window.PultMarkets?.show(view);
   if (view === "approvals") {
@@ -1408,6 +1410,7 @@ byId("retry-sales").addEventListener("click", () => {
 });
 byId("show-overview").addEventListener("click", () => showSales(false));
 byId("show-sales").addEventListener("click", () => showSales(true));
+byId("show-controls").addEventListener("click", () => showView("controls"));
 byId("show-campaigns").addEventListener("click", () => showView("campaigns"));
 byId("show-approvals").addEventListener("click", () => showView("approvals"));
 document.querySelector(".brand").addEventListener("click", () => showSales(false));
@@ -1489,7 +1492,9 @@ window.PultOrders.mount({request:(market,current)=>requestOwnerQueue(undefined,c
 window.PultMarkets.mount({action:(body,current)=>requestOwnerQueue(body,current,"pult-markets?market=ozon"),request:(market,current)=>requestOwnerQueue(undefined,current,"pult-markets?market="+market),hasSession:()=>Boolean(readOwnerSession()),show:showView});
 window.PultCampaigns.mount({ stocks:()=>window.PultMarkets.stockState(), request: (body,current) => requestOwnerQueue(body,current,"pult-campaigns"), hasSession: () => Boolean(readOwnerSession()) });
 if(location.hash.startsWith("#campaigns")) showView("campaigns");
-window.addEventListener("hashchange", () => {if(location.hash.startsWith("#campaigns")) showView("campaigns");});
+if(location.hash.startsWith("#controls")) showView("controls");
+window.addEventListener("hashchange", () => {if(location.hash.startsWith("#controls")) showView("controls");if(location.hash.startsWith("#campaigns")) showView("campaigns");
+if(location.hash.startsWith("#controls")) showView("controls");});
 window.PultApprovals.mount({ request: requestOwnerQueue, hasSession: () => Boolean(readOwnerSession()), signIn: openOwnerDialog });
 if (location.hash.startsWith("#approvals")) showView("approvals");
 window.addEventListener("hashchange", () => {
