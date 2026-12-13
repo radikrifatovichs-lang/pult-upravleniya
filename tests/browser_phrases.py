@@ -46,7 +46,7 @@ with sync_playwright() as p:
  assert len(calls)==1 and calls[0]['action']=={'kind':'cluster_bid','nm_id':102,'query':'брюки классические','value':45000}
  assert 'брюки классические' in action.inner_text();action.get_by_role('button',name='Подтверждаю изменение').click();action.wait_for(state='hidden');assert len(calls)==2
  phrase.get_by_role('button',name='Стратегия для всех активных').click();action.get_by_label('Описание стратегии (для себя)').fill('Снижать дорогие кластеры');action.get_by_role('button',name='Проверить и показать стратегию').click();action.get_by_role('button',name='Подтверждаю изменение').wait_for();assert calls[-1]['action']['strategy']['query']=='*';assert calls[-1]['action']['strategy']['description']=='Снижать дорогие кластеры'
- action.get_by_role('button',name='Отмена',exact=True).click();assert len([x for x in calls if x['operation']=='confirm'])==1
+ action.get_by_role('button',name='Закрыть окно',exact=True).click();assert len([x for x in calls if x['operation']=='confirm'])==1
  phrase.get_by_label('Поиск по фразам',exact=True).fill('');phrase.get_by_label('Сортировка фраз').select_option('bid');assert phrase.locator('tbody tr').first.locator('td').first.inner_text().startswith('брюки женские')
  page.screenshot(path=str(OUT/'phrases-desktop.png'),full_page=True)
  page.set_viewport_size({'width':390,'height':844});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');page.screenshot(path=str(OUT/'phrases-mobile.png'),full_page=True)
