@@ -138,10 +138,27 @@ function displayRates(snapshot, savedCopy) {
   }
   const updated = new Date(snapshot.updated_at);
   const savedSources = Array.isArray(snapshot.saved_sources) ? snapshot.saved_sources : [];
+  const sourceState = (key) => {
+    const state = snapshot.source_status?.[key];
+    const stamp = (value) => typeof value === "string" && Number.isFinite(Date.parse(value))
+      ? rateUpdateFormat.format(new Date(value)) : null;
+    if (state?.status === "unavailable") {
+      const last = stamp(state.last_success_at);
+      return " · банк недоступен, сохранённый курс · "
+        + (last ? "последняя успешная проверка " + last : "последняя успешная проверка неизвестна");
+    }
+    if (state?.status === "stale") {
+      return " · источник вернул более старый курс, сохранён предыдущий";
+    }
+    if (state?.status === "ok" && stamp(state.checked_at)) {
+      return " · проверен " + stamp(state.checked_at);
+    }
+    return savedSources.includes(key) ? " · сохранённый курс, свежесть не подтверждена" : "";
+  };
   const rate = (value) => rateFormat.format(value) + "\u00a0₽";
   byId("cbr-rate").textContent = rate(snapshot.cbr.rate);
   byId("cbr-date").textContent = "Курс на " + rateDateFormat.format(new Date(snapshot.cbr.effective_on))
-    + (savedSources.includes("cbr") ? " · сохранённый курс" : "");
+    + sourceState("cbr");
   const effectiveDates = [];
   for (const [kind, title] of [["cash", "Наличные"], ["cashless", "Безналичные"]]) {
     const value = snapshot.mbank[kind];
@@ -149,13 +166,14 @@ function displayRates(snapshot, savedCopy) {
     effectiveDates.push([title, value.effective_at.slice(0, 10)]);
   }
   const mbankDate = effectiveDates[0][1] === effectiveDates[1][1]
-    ? "Курс на " + rateDateFormat.format(new Date(effectiveDates[0][1]))
+    ? "Действует с " + rateDateFormat.format(new Date(effectiveDates[0][1]))
     : effectiveDates.map(([title, day]) => title + " — " + rateDateFormat.format(new Date(day))).join(" · ");
   byId("mbank-date").textContent = mbankDate
-    + (savedSources.includes("mbank") ? " · сохранённый курс" : "");
+    + sourceState("mbank");
   const oldSnapshot = Date.now() - updated.getTime() > 36 * 60 * 60 * 1000;
   status.textContent = (savedCopy || oldSnapshot ? "Сохранённая копия · " : "")
-    + "Обновлено " + rateUpdateFormat.format(updated) + " (Екатеринбург)";
+    + (snapshot.source_status ? "Проверено " : "Файл обновлён ")
+    + rateUpdateFormat.format(updated) + " (Екатеринбург)";
   byId("rates-values").hidden = false;
 }
 
