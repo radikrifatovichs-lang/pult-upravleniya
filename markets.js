@@ -83,10 +83,12 @@ window.PultMarkets=(()=>{
   for(const b of document.querySelectorAll('[data-ozon-period]')){b.hidden=b.dataset.ozonPeriod==='month'&&view!=='sales';b.setAttribute('aria-pressed',String(period===b.dataset.ozonPeriod));}
   if(view==='campaigns')renderCampaigns();else renderFinance();
  }
- async function load(){if(loading||!api.hasSession()||!navigator.onLine)return render();const attempt=++generation,target=chosen;loading=true;render();try{const data=await api.request(target,()=>generation===attempt);if(attempt!==generation||chosen!==target||!api.hasSession())return;snapshot=data.snapshot;message=snapshot?'':'Сбор данных ещё не завершён.';}catch{if(attempt===generation)message='Не удалось обновить данные. Нажми «Обновить».';}finally{if(attempt===generation){loading=false;render();}}}
+ let pendingLoad=null;
+ function load(){if(loading&&pendingLoad)return pendingLoad;const pending=performLoad();pendingLoad=pending;return pending.finally(()=>{if(pendingLoad===pending)pendingLoad=null;});}
+ async function performLoad(){if(loading||!api.hasSession()||!navigator.onLine)return render();const attempt=++generation,target=chosen;loading=true;render();try{const data=await api.request(target,()=>generation===attempt);if(attempt!==generation||chosen!==target||!api.hasSession())return;snapshot=data.snapshot;message=snapshot?'':'Сбор данных ещё не завершён.';return !!snapshot;}catch{if(attempt===generation)message='Не удалось обновить данные. Нажми «Обновить».';return false;}finally{if(attempt===generation){loading=false;render();}}}
  function reset(){generation++;loading=false;snapshot=null;message='';render();if(api.hasSession())void load();}
  function select(m){if(!['wb','ozon'].includes(m))return;chosen=m;try{localStorage.setItem(KEY,m);}catch{}generation++;loading=false;snapshot=null;if(view==='approvals'&&m==='wb')view='overview';api.show(view);void load();}
- return {market:()=>chosen,mount(options){api=options;try{chosen=localStorage.getItem(KEY)==='ozon'?'ozon':'wb';}catch{}
+ return {refresh:()=>load(),market:()=>chosen,mount(options){api=options;try{chosen=localStorage.getItem(KEY)==='ozon'?'ozon':'wb';}catch{}
   if(location.hash.startsWith('#ozon/'))chosen='ozon';else if(/^#(campaigns|approvals|sales)/.test(location.hash))chosen='wb';
   for(const b of document.querySelectorAll('[data-market]'))b.addEventListener('click',()=>select(b.dataset.market));
   for(const b of document.querySelectorAll('[data-ozon-period]'))b.addEventListener('click',()=>{period=b.dataset.ozonPeriod;render();});

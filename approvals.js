@@ -112,7 +112,9 @@ window.PultApprovals = (() => {
     else $("approvals-list").replaceChildren(el("p","approval-empty",loading?"Загружаем согласования…":ready?
       filter==="history"?"Здесь появятся отклонённые, выполненные и заменённые предложения. Показаны последние 200 записей истории.":"В этом разделе пока нет согласований. Новые предложения Гермеса появятся здесь.":"Нажми «Обновить», чтобы загрузить согласования."));
   }
-  async function load(keepMessage) {
+  let pendingLoad=null;
+ function load(keepMessage){if(loading&&pendingLoad)return pendingLoad;const pending=performLoad(keepMessage);pendingLoad=pending;return pending.finally(()=>{if(pendingLoad===pending)pendingLoad=null;});}
+ async function performLoad(keepMessage) {
     if(!active||busy||loading||!api.hasSession()||!navigator.onLine)return render();
     const attempt=++generation;loading=true;ready=false;message="Загружаем согласования…";render();
     try {
@@ -121,10 +123,12 @@ window.PultApprovals = (() => {
       if(!Array.isArray(data.items))throw new Error("invalid_queue");
       items=data.items.filter(belongs);needsSignIn=false;ready=true;loadedAt=new Date();
       message=keepMessage??"Обновлено "+time(loadedAt)+" · Екатеринбург";
+      return true;
     }catch(error){
       if(attempt!==generation)return;
       if([400,401,403].includes(error.status)){needsSignIn=true;items=[];message="Войди в Пульт заново.";}
       else message="Не удалось загрузить согласования. Нажми «Обновить». Ответы пока недоступны.";
+      return false;
     }finally{if(attempt===generation){loading=false;render();focusLinkedCard();}}
   }
   async function decide(item,decision,comment="") {
@@ -152,6 +156,7 @@ window.PultApprovals = (() => {
   }
   function clear() {generation++;items=[];drafts.clear();busy=false;loading=false;ready=false;render();}
   return {
+    refresh:()=>load(),
     mount(options){
       api=options;
       $("approvals-refresh").addEventListener("click",()=>load());

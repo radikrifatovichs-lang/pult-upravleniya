@@ -1498,43 +1498,54 @@ function waitForAppActivation(worker) {
   });
 }
 
-if (location.protocol !== "file:" && "serviceWorker" in navigator) {
-  const workers = navigator.serviceWorker;
-  const pageWorker = workers.controller;
-  const register = () => workers.register("./sw.js", { updateViaCache: "none" });
-  register().catch((error) => {
-    console.warn("Не удалось подготовить офлайн-версию приложения.", error);
-  });
+const appWorkers = location.protocol !== "file:" && "serviceWorker" in navigator ? navigator.serviceWorker : null;
+const pageWorker = appWorkers?.controller;
+const registerAppWorker = () => appWorkers.register("./sw.js", { updateViaCache: "none" });
+if (appWorkers) registerAppWorker().catch(error => console.warn("Не удалось подготовить офлайн-версию приложения.", error));
 
-  const button = byId("update-app");
-  const status = byId("app-update-status");
-  button.hidden = false;
-  button.addEventListener("click", async () => {
-    if (!navigator.onLine) {
-      status.textContent = "Нет интернета. Подключитесь к сети и попробуйте снова.";
-      return;
-    }
-    button.disabled = true;
-    status.textContent = "Проверяем обновление приложения…";
-    try {
-      const registration = await workers.getRegistration() ?? await register();
-      await registration.update();
-      const worker = registration.installing ?? registration.waiting ?? registration.active;
-      if (!worker) throw new Error("No app version available");
-      if (worker === pageWorker && worker.state === "activated") {
-        status.textContent = "Установлена последняя версия приложения.";
-        return;
-      }
-      await waitForAppActivation(worker);
-      status.textContent = "Открываем новую версию…";
-      location.reload();
-    } catch {
-      status.textContent = "Не удалось обновить приложение. Попробуйте ещё раз.";
-    } finally {
-      button.disabled = false;
-    }
-  });
+async function checkAppUpdate() {
+  if (!appWorkers) return false;
+  const registration = await appWorkers.getRegistration() ?? await registerAppWorker();
+  await registration.update();
+  const worker = registration.installing ?? registration.waiting ?? registration.active;
+  if (!worker) throw new Error("No app version available");
+  if (worker === pageWorker && worker.state === "activated") return false;
+  await waitForAppActivation(worker);
+  return true;
 }
+async function refreshSiteData() {
+  const results = await Promise.allSettled([
+    readOwnerSession() ? refreshOwnerDashboard() : source && authorized() ? refreshSheet() : Promise.resolve(true),
+    loadRates(),
+  ]);
+  // A completed dashboard request notifies the other sections about the current session.
+  // Await their shared requests instead of starting duplicate reads.
+  results.push(...await Promise.allSettled([
+    window.PultMarkets.refresh(), window.PultCampaigns.refresh(), window.PultApprovals.refresh(),
+  ]));
+  return results.every(result => result.status === "fulfilled" && result.value !== false);
+}
+byId("update-app").addEventListener("click", async () => {
+  const button = byId("update-app"), status = byId("app-update-status");
+  if (!navigator.onLine) {
+    status.textContent = "Нет интернета. Подключитесь к сети и попробуйте снова.";
+    return;
+  }
+  button.disabled = true;
+  status.textContent = "Обновляем данные и проверяем версию приложения…";
+  const [data, app] = await Promise.allSettled([refreshSiteData(), checkAppUpdate()]);
+  if (app.status === "fulfilled" && app.value) {
+    status.textContent = "Открываем обновлённое приложение…";
+    location.reload();
+    return;
+  }
+  status.textContent = app.status === "rejected"
+    ? "Обновление данных завершено. Проверить новую версию приложения не удалось."
+    : data.status === "fulfilled" && data.value
+      ? "Данные обновлены. Установлена последняя версия приложения."
+      : "Обновление завершено. Часть данных недоступна — подробности в соответствующем разделе.";
+  button.disabled = false;
+});
 
 window.addEventListener("hashchange", () => { const recovery = takeRecoveryCallback(); if (recovery) void openRecovery(recovery); });
 
