@@ -123,24 +123,33 @@ def collect(previous=None):
     previous = previous or {}
     sources = {}
     saved = []
+    checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    source_status = {}
     for key, fetch_source in (
         ("cbr", fetch_cbr),
         ("mbank", lambda: parse_mbank(download(MBANK))),
     ):
         try:
             sources[key] = fetch_source()
+            source_status[key] = {"status": "ok", "checked_at": checked_at,
+                                  "last_success_at": checked_at}
         except SOURCE_ERRORS as error:
             if key not in previous:
                 raise
             print(f"{key}: {error}. Сохранён предыдущий курс этого источника.", file=sys.stderr)
             sources[key] = previous[key]
             saved.append(key)
+            source_status[key] = {
+                "status": "unavailable", "checked_at": checked_at,
+                "last_success_at": previous.get("source_status", {}).get(key, {}).get("last_success_at"),
+            }
 
     if len(saved) == len(sources):
         raise ValueError("Оба источника недоступны")
     snapshot = {
         "version": 1,
-        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "updated_at": checked_at,
+        "source_status": source_status,
         **sources,
     }
     if saved:
