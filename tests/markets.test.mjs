@@ -21,7 +21,13 @@ test('verified worker publishes a separate market; browser worker header is reje
  assert.equal((await f.handler(new Request('https://api.example',{...options,headers:{'x-worker-token':'invalid-key-xxxxxxxxxxxxxxxxxxxxxxxx'}}))).status,403);
 });
 test('a failed financial refresh preserves the previous private financial copy',async()=>{
- const old={observed_at:new Date(Date.now()-7200000).toISOString(),finance:{observed_at:new Date(Date.now()-7200000).toISOString(),daily:[[40000]],source:'private'},controls:[]};
+ const old={observed_at:new Date(Date.now()-90000000).toISOString(),finance:{observed_at:new Date(Date.now()-90000000).toISOString(),daily:[[40000]],source:'private'},controls:[]};
  const f=fixture('owner',old);const r=await f.handler(new Request('https://api.example',{method:'POST',headers:{'x-worker-token':token},body:JSON.stringify({market:'ozon',snapshot:{observed_at:new Date().toISOString(),controls:[],campaigns:[]}})}));
  assert.equal(r.status,200);assert.deepEqual(f.saved[0].payload.finance,old.finance);assert.equal(f.saved[0].payload.finance_error,'finance_unavailable');
+});
+
+test('routine campaign updates retain financial data that is less than 24 hours old',async()=>{
+ const old={observed_at:new Date(Date.now()-7200000).toISOString(),finance:{observed_at:new Date(Date.now()-7200000).toISOString(),daily:[[40000]],source:'private'},controls:[]};
+ const f=fixture('owner',old);const r=await f.handler(new Request('https://api.example',{method:'POST',headers:{'x-worker-token':token},body:JSON.stringify({market:'ozon',snapshot:{observed_at:new Date().toISOString(),controls:[],campaigns:[]}})}));
+ assert.equal(r.status,200);assert.deepEqual(f.saved[0].payload.finance,old.finance);assert.equal(f.saved[0].payload.finance_error,null);
 });
