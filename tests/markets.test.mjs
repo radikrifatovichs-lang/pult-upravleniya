@@ -4,13 +4,13 @@ import {createHash} from 'node:crypto';
 import {createHandler} from '../supabase/functions/pult-markets/core.mjs';
 const token='fictional-worker-key-xxxxxxxxxxxxxxxxxxxxxxxx';
 const env=k=>({SUPABASE_URL:'https://private.example',SUPABASE_SERVICE_ROLE_KEY:'server-key',SUPABASE_ANON_KEY:'public-key',PULT_OWNER_ID:'owner',GOOGLE_SERVICE_ACCOUNT_JSON:'{}'}[k]);
-function fixture(user='owner',old,catalog=[]){const saved=[];const request=async(url,opt={})=>{url=String(url);if(url.endsWith('/auth/v1/user'))return Response.json({id:user});if(url.includes('pult_campaign_snapshot')&&!url.includes('worker_token_hash'))return Response.json([{payload:{items:catalog}}]);if(url.includes('worker_token_hash'))return Response.json([{worker_token_hash:createHash('sha256').update(JSON.stringify(token)).digest('hex')}]);if(url.includes('/rest/v1/pult_market_snapshot')){if(opt.method==='POST'){saved.push(JSON.parse(opt.body));return Response.json(saved);}return Response.json(old?[{payload:old}]:[]);}throw Error('Unexpected external request');};return {handler:createHandler(env,request),saved};}
+function fixture(user='owner',old,catalog=[]){const saved=[];const request=async(url,opt={})=>{url=String(url);if(url.endsWith('/auth/v1/user'))return Response.json({id:user});if(url.includes('pult_campaign_snapshot')&&!url.includes('worker_token_hash'))return Response.json([{payload:{items:catalog}}]);if(url.includes('worker_token_hash'))return Response.json([{worker_token_hash:createHash('sha256').update(JSON.stringify(token)).digest('hex')}]);if(url.includes('pult_ozon_commands'))return Response.json([]);if(url.includes('rpc/pult_market_write')){const b=JSON.parse(opt.body);saved.push({market:b.p_market,payload:b.p_payload});return Response.json({ok:true});}if(url.includes('/rest/v1/pult_market_snapshot')){if(opt.method==='POST'){saved.push(JSON.parse(opt.body));return Response.json(saved);}return Response.json(old?[{payload:old}]:[]);}throw Error('Unexpected external request');};return {handler:createHandler(env,request),saved};}
 test('market snapshot is available only to the real owner; origin and methods are checked',async()=>{
  const f=fixture('foreign');assert.equal((await f.handler(new Request('https://api.example?market=ozon'))).status,401);
  assert.equal((await f.handler(new Request('https://api.example?market=ozon',{headers:{Authorization:'Bearer fake'}}))).status,403);
  assert.equal((await f.handler(new Request('https://api.example?market=ozon',{headers:{Origin:'https://foreign.example'}}))).status,403);
  const own=fixture();assert.equal((await own.handler(new Request('https://api.example?market=unknown',{headers:{Authorization:'Bearer fake'}}))).status,400);
- assert.equal((await own.handler(new Request('https://api.example?market=ozon',{method:'POST',headers:{Authorization:'Bearer fake'},body:'{}'}))).status,405);
+ assert.equal((await own.handler(new Request('https://api.example?market=ozon',{method:'POST',headers:{Authorization:'Bearer fake'},body:'{}'}))).status,400);
  assert.equal(f.saved.length,0);
 });
 test('verified worker publishes a separate market; browser worker header is rejected',async()=>{

@@ -1465,7 +1465,7 @@ try {
 } catch {
   showNotice("Не удалось прочитать сохранённые записи или настройки.", true);
 }
-window.PultMarkets.mount({request:(market,current)=>requestOwnerQueue(undefined,current,"pult-markets?market="+market),hasSession:()=>Boolean(readOwnerSession()),show:showView});
+window.PultMarkets.mount({action:(body,current)=>requestOwnerQueue(body,current,"pult-markets?market=ozon"),request:(market,current)=>requestOwnerQueue(undefined,current,"pult-markets?market="+market),hasSession:()=>Boolean(readOwnerSession()),show:showView});
 window.PultCampaigns.mount({ stocks:()=>window.PultMarkets.stockState(), request: (body,current) => requestOwnerQueue(body,current,"pult-campaigns"), hasSession: () => Boolean(readOwnerSession()) });
 if(location.hash.startsWith("#campaigns")) showView("campaigns");
 window.addEventListener("hashchange", () => {if(location.hash.startsWith("#campaigns")) showView("campaigns");});

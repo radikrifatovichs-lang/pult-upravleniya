@@ -118,13 +118,14 @@ def collect():
  selected=[]
  cpo_ids=[str(c['id']) for c in campaigns if c.get('advObjectType')=='SEARCH_PROMO']
  for c in campaigns:
-  # Ozon bid/budget values use different units; keep only confirmed ruble statistics.
+  from ozon_actions import normalize
+  # Keep management amounts in Ozon millionths of RUB.
   row={k:c.get(k) for k in ['id','title','state','advObjectType','placement','PaymentType','productCampaignMode','productAutopilotStrategy','autopilot','expenseStrategy','ProductAdvPlacements']}
-  row['id']=str(c['id']);row['daily']=[];row['products']=[]
-  if c.get('advObjectType')=='SKU' and c.get('state') in ('CAMPAIGN_STATE_RUNNING','CAMPAIGN_STATE_INACTIVE'):
+  row.update(normalize(c));row['daily']=[]
+  if c.get('advObjectType')=='SKU' and c.get('state') in ('CAMPAIGN_STATE_RUNNING','CAMPAIGN_STATE_INACTIVE','CAMPAIGN_STATE_STOPPED'):
    try:
     ps=pages(perf,'/api/client/campaign/'+row['id']+'/v2/products','products')
-    row['products']=[{'sku':str(p['sku']),'title':p.get('title','')} for p in ps]
+    row.update(normalize(c,ps))
    except Exception:row['products_error']=True
   if c.get('advObjectType')=='SEARCH_PROMO' and len(cpo_ids)==1:
    try:
@@ -166,6 +167,11 @@ def main():
   scope=worker_request({'operation':'stock_scope'})
   wb['stocks'],wb['stocks_error']=load_stocks('wb',scope.get('campaigns',[]))
   snapshot['stocks'],snapshot['stocks_error']=load_stocks('ozon',snapshot['campaigns'])
+  for campaign in snapshot['campaigns']:
+   articles={str(size['sku']):group['article']+'_'+str(size['size']) for group in snapshot['stocks'].get('by_campaign',{}).get(campaign['id'],[]) for size in group.get('sizes',[]) if size.get('sku') and size.get('size') and group.get('article')} if snapshot.get('stocks') else {}
+   for product in campaign['products']:
+    if articles.get(product['sku']):product['article']=articles[product['sku']]
+
   snapshot.update(observed_at=datetime.now(ZoneInfo('UTC')).isoformat(),controls=c['ozon'])
   wb['observed_at']=datetime.now(ZoneInfo('UTC')).isoformat()
   checks={'history_cart_report':snapshot['history_error'] is None,'statistics':snapshot['statistics_error'] is None,'campaign_scope':all(x['id'] for x in snapshot['campaigns'])}

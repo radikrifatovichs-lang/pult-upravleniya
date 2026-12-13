@@ -1,0 +1,19 @@
+// Ozon monetary amounts use integer millionths of RUB, never WB kopecks.
+const fail=code=>{throw Object.assign(new Error(code),{status:400,code});};
+const id=x=>typeof x==='string'&&/^[1-9]\d{0,15}$/.test(x)&&BigInt(x)<=9007199254740991n;
+export const micro=x=>typeof x==='string'&&/^\d{1,16}$/.test(x)&&BigInt(x)<=9007199254740991n&&BigInt(x)%10000n===0n;
+export function rublesToMicro(text){if(!/^\d+(?:[.,]\d{1,2})?$/.test(text))fail('invalid_amount');const [a,b='']=text.replace(',','.').split('.');const value=(BigInt(a)*1000000n+BigInt(b.padEnd(2,'0'))*10000n).toString();if(!micro(value)||BigInt(value)<=0n)fail('invalid_amount');return value;}
+export function ozonEditable(c){return id(String(c?.id))&&c.advObjectType==='SKU'&&['CPC','PAYMENT_TYPE_CPC'].includes(c.PaymentType)&&['CAMPAIGN_STATE_RUNNING','CAMPAIGN_STATE_INACTIVE','CAMPAIGN_STATE_STOPPED'].includes(c.state);}
+export function ozonBudgetKind(c){const b=c?.budget_config;if(!b||b.currency!=='RUB'||![b.daily,b.weekly,b.total].every(micro))return null;if(BigInt(b.weekly)>0n&&BigInt(b.daily)===0n)return 'weekly';if(BigInt(b.daily)>0n&&BigInt(b.weekly)===0n)return 'daily';return null;}
+export function ozonControl(c){return {market:'ozon',id:String(c.id),state:c.state,type:c.advObjectType,payment:c.PaymentType,mode:c.productCampaignMode,strategy:c.productAutopilotStrategy,budget:c.budget_config??null,products_complete:c.products_complete===true,skus:(c.products??[]).map(p=>String(p.sku)).sort()};}
+export function validateOzonAction(c,a){
+ if(!ozonEditable(c)||!a||typeof a!=='object'||Array.isArray(a))fail('campaign_not_editable');
+ const allowed=a.kind==='ozon_budget'?['kind','budget_type','value']:a.kind==='ozon_remove_products'?['kind','skus']:[];
+ if(!allowed.length||Object.keys(a).some(k=>!allowed.includes(k)))fail('invalid_action');
+ if(a.kind==='ozon_budget'){
+  const kind=ozonBudgetKind(c);if(!kind||a.budget_type!==kind||!micro(a.value)||BigInt(a.value)<=0n||a.value===c.budget_config[kind])fail('invalid_budget');
+  return {...a,old:c.budget_config[kind],currency:'RUB'};
+ }
+ if(!c.products_complete||c.products_error||!Array.isArray(a.skus)||!a.skus.length||a.skus.length>100||!a.skus.every(id)||new Set(a.skus).size!==a.skus.length||!a.skus.every(s=>(c.products??[]).some(p=>String(p.sku)===s)))fail('invalid_products');
+ return {kind:a.kind,skus:[...a.skus].sort(),products:a.skus.map(s=>{const p=c.products.find(p=>String(p.sku)===s);return {sku:s,title:p.title??'',article:p.article??null};}).sort((a,b)=>a.sku.localeCompare(b.sku)),removes_all:a.skus.length===c.products.length};
+}

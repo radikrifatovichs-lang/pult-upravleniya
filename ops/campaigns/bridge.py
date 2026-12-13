@@ -345,6 +345,15 @@ def main():
         except BlockingIOError:return
         queue=Queue();wb=WB()
         if args.command=='tick':
+            # Execute only explicitly owner-confirmed Ozon commands, in a separate queue.
+            try:
+                spec=importlib.util.spec_from_file_location('pult_ozon_actions',ROOT/'ops/markets/ozon_actions.py');ozon_actions=importlib.util.module_from_spec(spec);spec.loader.exec_module(ozon_actions)
+                def market_worker(body):
+                    req=Request('https://zzcxyfgjkmpehuodreeu.supabase.co/functions/v1/pult-markets',data=json.dumps(body).encode(),headers={'x-worker-token':queue.token,'Content-Type':'application/json'},method='POST')
+                    with queue.opener.open(req,timeout=40) as response:return json.load(response)
+                ozon_actions.tick(market_worker)
+            except Exception as error:
+                save(STATE/'ozon-worker-error.json',{'at':datetime.now(timezone.utc).isoformat(),'error':type(error).__name__})
             # Interrupted claims never resume execution. Close conservatively, no repeat writes.
             for receipt in (STATE/'claims').glob('*.json'):
                 r=json.loads(receipt.read_text())

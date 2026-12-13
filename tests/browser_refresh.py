@@ -5,10 +5,10 @@ from datetime import datetime,timezone
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1]
 class Handler(http.server.SimpleHTTPRequestHandler):
- version=32
+ version=34
  def do_GET(self):
   if self.path.split('?')[0]=='/sw.js':
-   content=(ROOT/'sw.js').read_text().replace('const VERSION = 32;',f'const VERSION = {Handler.version};').encode();self.send_response(200);self.send_header('Content-Type','application/javascript');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(content)));self.end_headers();self.wfile.write(content)
+   content=(ROOT/'sw.js').read_text().replace('const VERSION = 34;',f'const VERSION = {Handler.version};').encode();self.send_response(200);self.send_header('Content-Type','application/javascript');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(content)));self.end_headers();self.wfile.write(content)
   else:super().do_GET()
  def log_message(self,*args):pass
 server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Handler,directory=str(ROOT)));threading.Thread(target=server.serve_forever,daemon=True).start();url=f'http://127.0.0.1:{server.server_port}/'
@@ -31,9 +31,9 @@ try:
   before=dict(counts);page.locator('#update-app').click();page.wait_for_function('!document.querySelector("#update-app").disabled');assert counts['metrics']>before['metrics'] and counts['markets']>before['markets'];assert not navigations;assert page.locator('#update-app').inner_text()=='Обновить';assert 'Данные обновлены.' in page.locator('#app-update-status').inner_text()
   fail[0]=True;page.locator('#update-app').click();page.get_by_text('Часть данных недоступна',exact=False).wait_for();assert page.locator('#update-app').is_enabled();fail[0]=False
   context.set_offline(True);before=dict(counts);page.locator('#update-app').click();page.get_by_text('Нет интернета. Подключитесь к сети и попробуйте снова.',exact=True).wait_for();assert counts==before
-  context.set_offline(False);Handler.version=33
+  context.set_offline(False);Handler.version=35
   with page.expect_navigation(wait_until='load'):
    page.locator('#update-app').click()
-  page.wait_for_function('caches.keys().then(names=>names.includes("pult-upravleniya-v33"))');page.get_by_role('heading',name='Прогноз по заказам Ozon').wait_for();assert navigations;assert '#ozon/overview' in page.url;assert page.evaluate("JSON.parse(localStorage.getItem('pult-upravleniya:owner-session:v1')).access_token")=='fictional'
+  page.wait_for_function('caches.keys().then(names=>names.includes("pult-upravleniya-v35"))');page.get_by_role('heading',name='Прогноз по заказам Ozon').wait_for();assert navigations;assert '#ozon/overview' in page.url;assert page.evaluate("JSON.parse(localStorage.getItem('pult-upravleniya:owner-session:v1')).access_token")=='fictional'
   assert not errors,errors;print(json.dumps({'same_version_refreshes_data':True,'data_failure_reported':True,'offline_no_requests':True,'new_worker_reloads_app':True,'login_market_retained':True,'errors':errors}));browser.close()
 finally:server.shutdown();server.server_close()
