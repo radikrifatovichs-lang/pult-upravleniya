@@ -327,3 +327,5 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
 .ozon-campaign-table>thead>tr>th:nth-child(n+2):nth-child(-n+6){text-align:right}.ozon-campaign-table>thead>tr>th:nth-child(n+7){text-align:left}.ozon-campaign-table>tbody>tr>td:first-child>strong{overflow-wrap:anywhere}.ozon-campaign-table>tbody>tr>td:first-child>.campaign-tags{margin-top:5px}.ozon-campaign-table>tbody>tr>td:first-child>small{margin-top:3px}.ozon-campaign-table>tbody>tr>td:first-child>.button{min-height:30px;padding:4px 8px;font-size:12px;margin:3px 8px 3px 0}.ozon-campaign-table>tbody>tr>td:first-child>details:not([open]){display:inline-block;vertical-align:middle}.ozon-campaign-table>tbody>tr>td:first-child>details:not([open])>summary{margin-top:0}.ozon-campaign-table>tbody>tr>td:first-child>details[open]{display:block}
 
 @media(max-width:600px){.cluster-dialog-heading{flex-wrap:wrap;gap:8px}.cluster-dialog-heading h2{flex-basis:100%}.cluster-dialog-heading>.button{min-height:36px;padding:6px 10px}}
+
+.cluster-table th:nth-child(2),.cluster-table td:nth-child(2){text-align:left}
