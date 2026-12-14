@@ -402,7 +402,8 @@ function renderTodaySales() {
   byId("sales-today-note").textContent = "Оценка по текущей себестоимости и нормативам расходов; общие расходы распределены по дням месяца. Цены и начисления WB ещё уточняются. " + (s?.gaps?.length ? s.gaps.join(". ") + "." : "") + " Реклама — календарный день Москвы.";
 }
 
-function renderSales(end) {
+function renderSales() {
+  const end = yesterday();
   if (salesPeriod === "today") return renderTodaySales();
   byId("sales-net-title").textContent = "Чистая прибыль";
   byId("sales-today-note").hidden = true;
@@ -431,9 +432,12 @@ function renderSales(end) {
   else if (phase === "loading") status = saved + (isMonthly ? "Загружаем чистую прибыль за месяц…" : "Загружаем продажи…");
   else if (phase === "error") status = saved + (isMonthly ? monthlySalesProblem : salesProblem);
   else if (phase === "ready") {
-    status = (isMonthly ? "P&L26" : "Недельная динамика") + " · обновлено в " + clockFormat.format(readAt) + " по Екатеринбургу.";
+    status = (isMonthly ? "P&L26" : "Дневные продажи WB") + " · обновлено в " + clockFormat.format(readAt) + " по Екатеринбургу.";
     if (isMonthly && thisMonth.net === null) status += " За этот месяц данных нет.";
-    if (!isMonthly && !selected.length) status += " За этот период данных нет.";
+    if (!isMonthly && !selected.length) {
+      const through = salesRows.map(row => row.date).sort().at(-1);
+      status += through ? " Отчёт за выбранный день ещё не получен. Последний доступный день — " + periodLabel(through, through) + "." : " Дневные отчёты ещё не получены.";
+    } else if (!isMonthly && new Set(selected.map(row => row.date)).size < salesDays) status += " Не все дни периода получены; полный итог пока не рассчитывается.";
   } else status = saved + (source.managed
     ? "Для обновления войдите в Пульт."
     : "Для свежих цифр нажмите «Загрузить продажи», затем «Продолжить с Google».");
@@ -452,7 +456,7 @@ function renderSales(end) {
   for (const field of Object.keys(salesFields)) {
     const amounts = selected.map((row) => row[field]).filter(Number.isInteger);
     const count = amounts.length;
-    byId("sales-" + field).textContent = money(count ? amounts.reduce((total, value) => total + value, 0) : null);
+    byId("sales-" + field).textContent = money(count === salesDays ? amounts.reduce((total, value) => total + value, 0) : null);
     const coverage = byId("sales-" + field + "-coverage");
     coverage.hidden = count === salesDays || (!count && !selected.length);
     coverage.textContent = "Дней с данными: " + count + " из " + salesDays;
@@ -507,7 +511,7 @@ function render() {
     : "Проверьте выбранный период и состояние подключения.";
   byId("records-table").hidden = count === 0;
   renderRows(selected, useForecastDetails);
-  renderSales(end);
+  renderSales();
 }
 
 function exampleRows() {
@@ -860,7 +864,7 @@ async function fetchSales(valuesUrl, request, token) {
       salesSaveFailed = true;
     }
   }
-  renderSales(yesterday());
+  renderSales();
 }
 
 async function fetchMonthlySales(valuesUrl, request, token) {
@@ -869,7 +873,7 @@ async function fetchMonthlySales(valuesUrl, request, token) {
   url.searchParams.set("valueRenderOption", "UNFORMATTED_VALUE");
   for (const range of MONTHLY_SALES_RANGES) url.searchParams.append("ranges", range);
   monthlySalesPhase = "loading";
-  renderSales(yesterday());
+  renderSales();
   let httpStatus;
   try {
     const response = await fetch(url, {
@@ -907,7 +911,7 @@ async function fetchMonthlySales(valuesUrl, request, token) {
         + (httpStatus ? " (ошибка Google " + httpStatus + ")." : ". Проверьте интернет и попробуйте снова.");
     }
   }
-  renderSales(yesterday());
+  renderSales();
 }
 
 function refreshMonthlySales() {
@@ -998,7 +1002,7 @@ async function requestOwnerQueue(body, isCurrent = () => true, endpoint = "pult-
 
 function applyOwnerDashboard(data) {
   const overview = parseRnpSheet(data.forecast.valueRanges);
-  const sales = parseSalesSheet(data.sales.values);
+  const sales = Array.isArray(data.sales.records) ? data.sales.records.filter(row => validDate(row.date)) : parseSalesSheet(data.sales.values);
   const monthStart = currentMonthStart();
   const [starts, profits] = data.month.valueRanges;
   const monthIndex = (starts.values?.[0] ?? []).findIndex((value) => sheetDate(value) === monthStart);
@@ -1010,14 +1014,17 @@ function applyOwnerDashboard(data) {
   mode = "google";
   authorization = null;
   googleRows = overview.records;
-  salesRows = sales;
-  lastRead = salesReadAt = loadedAt;
+  if (!data.sales.error) {
+    salesRows = sales;
+    salesReadAt = data.sales.observed_at ? new Date(data.sales.observed_at) : loadedAt;
+  }
+  lastRead = loadedAt;
   monthlySales = { date: monthStart, net, loadedAt };
-  salesPhase = monthlySalesPhase = "ready";
+  monthlySalesPhase = "ready";salesPhase = data.sales.error ? "error" : "ready";salesProblem = data.sales.error || "";
   salesSaveFailed = monthlySalesSaveFailed = false;
   try {
     saveSheetSnapshot(SHEET_SNAPSHOT_KEY, googleRows, loadedAt, 30);
-    saveSheetSnapshot(SALES_SNAPSHOT_KEY, salesRows, loadedAt, 7);
+    if (!data.sales.error) saveSheetSnapshot(SALES_SNAPSHOT_KEY, salesRows, salesReadAt, 7);
     saveSheetSnapshot(MONTHLY_SALES_KEY, [{ date: monthStart, net }], loadedAt, 31);
     showNotice("");
   } catch {
@@ -1441,7 +1448,7 @@ for (const toggle of document.querySelectorAll("[data-sales-days]")) {
     salesPeriod = toggle.dataset.salesDays;
     if (salesPeriod === "month" && monthlySalesPhase !== "loading"
       && (monthlySalesPhase !== "ready" || monthlySales?.date !== currentMonthStart())) refreshMonthlySales();
-    renderSales(yesterday());
+    renderSales();
   });
 }
 byId("return-demo").addEventListener("click", () => {
@@ -1510,7 +1517,7 @@ try {
 } catch {
   showNotice("Не удалось прочитать сохранённые записи или настройки.", true);
 }
-window.addEventListener("pult-orders", () => { if (salesPeriod === "today") renderSales(yesterday()); });
+window.addEventListener("pult-orders", () => { if (salesPeriod === "today") renderSales(); });
 window.PultOrders.mount({request:(market,current)=>requestOwnerQueue(undefined,current,"pult-orders?market="+market),hasSession:()=>Boolean(readOwnerSession())});
 window.PultMarkets.mount({action:(body,current)=>requestOwnerQueue(body,current,"pult-markets?market=ozon"),request:(market,current)=>requestOwnerQueue(undefined,current,"pult-markets?market="+market),hasSession:()=>Boolean(readOwnerSession()),show:showView});
 window.PultCampaigns.mount({ stocks:()=>window.PultMarkets.stockState(), request: (body,current) => requestOwnerQueue(body,current,"pult-campaigns"), hasSession: () => Boolean(readOwnerSession()) });
