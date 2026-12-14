@@ -329,3 +329,4 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
 @media(max-width:600px){.cluster-dialog-heading{flex-wrap:wrap;gap:8px}.cluster-dialog-heading h2{flex-basis:100%}.cluster-dialog-heading>.button{min-height:36px;padding:6px 10px}}
 
 .cluster-table th:nth-child(2),.cluster-table td:nth-child(2){text-align:left}
+@media(max-width:650px){.ozon-campaign-table>thead>tr>th:first-child,.ozon-campaign-table>tbody>tr>td:first-child,.ozon-campaign-table>tbody>tr>td:first-child:has(.ozon-size-table){width:150px;min-width:150px;max-width:170px}.ozon-campaign-table>thead>tr>th:first-child{position:sticky;left:0;z-index:3;background:#f5f4fa}.ozon-campaign-table>tbody>tr>td:first-child>details:not([open]){display:block}.ozon-campaign-table>tbody>tr>td[data-all-orders]{min-width:110px;white-space:normal}}
