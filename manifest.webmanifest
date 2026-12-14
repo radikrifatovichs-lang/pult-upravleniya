@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "RANAN · Бизнес · WB · OZON",
-  "short_name": "RANAN · Бизнес",
+  "name": "RANAN Бизнес",
+  "short_name": "RANAN Бизнес",
   "description": "Финансы и кампании Wildberries и Ozon",
   "lang": "ru",
   "start_url": "./",
@@ -11,13 +11,13 @@
   "background_color": "#ffffff",
   "icons": [
     {
-      "src": "icon-192.png",
+      "src": "icon-192.png?ranan=55",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon-512.png",
+      "src": "icon-512.png?ranan=55",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

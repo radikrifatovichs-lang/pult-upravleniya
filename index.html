@@ -7,7 +7,9 @@
   <meta name="theme-color" content="#30237e">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon-192.png?ranan=47" type="image/png" sizes="192x192">
-  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png?ranan=55">
+  <meta name="apple-mobile-web-app-title" content="RANAN Бизнес">
+  <meta name="application-name" content="RANAN Бизнес">
   <title>RANAN · Бизнес · WB · OZON</title>
   <link rel="stylesheet" href="style.css">
   <script src="approvals.js" defer></script>
@@ -51,6 +53,7 @@
     <section id="ozon-panel" aria-labelledby="ozon-title" hidden>
       <div class="approvals-head"><div><div class="market"><span aria-hidden="true">O</span>Ozon</div><h1 id="ozon-title">Прогноз по заказам Ozon</h1><p id="ozon-subtitle"></p></div></div>
       <p id="ozon-status" class="campaign-note" role="status"></p>
+      <div id="ozon-campaign-period" class="ozon-filters" hidden><label>С<input id="ozon-campaign-start" aria-label="Начало периода кампаний Ozon" type="date" required></label><label>По<input id="ozon-campaign-end" aria-label="Конец периода кампаний Ozon" type="date" required></label></div>
       <nav id="ozon-periods" class="campaign-lists" aria-label="Период Ozon">
         <button type="button" data-ozon-period="today" aria-pressed="false">Сегодня</button>
         <button type="button" data-ozon-period="1" aria-pressed="true">Вчера</button>
