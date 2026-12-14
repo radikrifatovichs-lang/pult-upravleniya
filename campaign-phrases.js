@@ -36,6 +36,24 @@ window.PultClusterUI=(()=>{
   }
   more.hidden=rows.length<=limit;
  }
+ function inline(p,options){
+  const root=el('div',undefined,'cluster-inline'),data=p.clusters,merged=new Map(),key=q=>q.trim().replace(/\s+/g,' ').toLocaleLowerCase('ru');
+  for(const q of data?.rows??[])merged.set(key(q.query),q);
+  for(const state of ['active','minus'])for(const value of Array.isArray(p.phrases?.[state])?p.phrases[state]:[]){const q=typeof value==='string'?{query:value}:value;if(!q.query)continue;const old=merged.get(key(q.query));merged.set(key(q.query),{...q,...old,state:old&&['active','minus'].includes(old.state)?old.state:state});}
+  const all=[...merged.values()],period=options.period(),bar=el('div',undefined,'cluster-tabs'),search=el('input'),note=el('p',undefined,'campaign-note'),empty=el('p',undefined,'campaign-note'),scroll=el('div',undefined,'cluster-table-scroll'),table=el('table',undefined,'cluster-table cluster-inline-table'),head=el('thead'),heading=el('tr'),body=el('tbody');let tab='active',limit=100;
+  search.type='search';search.placeholder='Поиск по ключам';search.setAttribute('aria-label','Поиск по ключам товара '+p.nm_id);scroll.tabIndex=0;scroll.setAttribute('aria-label','Статистика ключей WB '+p.nm_id);
+  for(const title of ['Фраза / кластер','Ставка CPM, ₽','Показы','Клики','CTR, %','Расход, ₽','CPC, ₽','Корзины','CPL, ₽','Заказы','CPO, ₽','ДРР, %']){const th=el('th',title);th.scope='col';heading.append(th);}head.append(heading);table.append(head,body);scroll.append(table);
+  const more=button('Ещё 100 фраз',()=>{limit+=100;renderInline();});
+  const tabs=['active','minus','all'].map(value=>{const b=button('',()=>{tab=value;limit=100;renderInline();});bar.append(b);return {b,value};});
+  function renderInline(){
+   for(const {b,value} of tabs){b.textContent=({active:'Активные',minus:'В минусах',all:'Все'}[value])+' · '+all.filter(q=>value==='all'||q.state===value).length;b.setAttribute('aria-pressed',String(tab===value));}
+   const term=key(search.value),rows=all.filter(q=>(tab==='all'||q.state===tab)&&key(q.query).includes(term)).map(q=>({q,m:options.model.clusterMetrics(q.daily??[],period.a,period.b)}));rows.sort((a,b)=>(b.m.spend??-1)-(a.m.spend??-1)||a.q.query.localeCompare(b.q.query,'ru'));body.replaceChildren();
+   for(const {q,m} of rows.slice(0,limit)){const tr=el('tr'),identity=el('td');identity.append(el('strong',q.query),el('small',labels[q.state]??'Статус не получен'));if(q.reason)identity.append(el('small',q.reason));tr.append(identity);for(const value of [q.bid?q.bid.value/100:null,m.views,m.clicks,m.ctr,m.spend,m.cpc,m.carts,m.cpl,m.orders,m.cpo,m.drr])tr.append(el('td',number(value)));body.append(tr);}
+   note.textContent=period.a+' — '+period.b+' · данные: '+stamp(data?.statistics_observed_at)+' · показано '+Math.min(limit,rows.length)+' из '+rows.length;
+   const known=Array.isArray(p.phrases?.[tab])||data?.[tab+'_known'];empty.hidden=rows.length>0;empty.textContent=tab!=='all'&&!known?'Список фраз не подтверждён WB.':'По выбранным условиям фраз нет.';more.hidden=rows.length<=limit;
+  }
+  search.addEventListener('input',()=>{limit=100;renderInline();});root.append(bar,search,note,empty,scroll,more,el('p','Прокрутите таблицу вправо, чтобы увидеть все показатели. Ставка CPM — за 1 000 показов. Статистика относится к кластеру WB; WB может скрывать кластеры с небольшим числом показов. Прочерк — нет данных WB за выбранный период, включая выручку для расчёта ДРР.','campaign-note'));renderInline();return root;
+ }
  function open(c,options){
   close();ctx={c,options};product=c.products.find(p=>p.advertised!==false&&p.clusters)?.nm_id;tab='active';term='';sort='spend';limit=100;
   if(!dialog){dialog=el('dialog',undefined,'cluster-dialog');dialog.setAttribute('aria-labelledby','cluster-dialog-title');document.body.append(dialog);dialog.addEventListener('close',()=>{if(!dialog.open){ctx=null;dialog.replaceChildren();}});}
@@ -49,5 +67,5 @@ window.PultClusterUI=(()=>{
   dialog.append(el('p','WB показывает в списке активных кластеры от 100 показов. ДРР недоступен, если WB не передаёт выручку по кластеру. Действующая минусовка работает отдельно от управления ставками.','campaign-note'));
   summary=el('p',undefined,'campaign-note');empty=el('p',undefined,'campaign-note');const scroll=el('div',undefined,'cluster-table-scroll');scroll.tabIndex=0;const table=el('table',undefined,'cluster-table'),head=el('thead'),tr=el('tr');for(const text of ['Фраза / кластер','Показы','Расход','Клики / CPC','Корзины / цена','Заказы / CPO','ДРР','Ставка CPM','Действия']){const th=el('th',text);th.scope='col';tr.append(th);}head.append(tr);body=el('tbody');table.append(head,body);scroll.append(table);more=button('Показать ещё 100',()=>{limit+=100;render();});dialog.append(summary,empty,scroll,more,el('section',undefined,'cluster-position-history'));dialog.showModal();render();
  }
- return {open,close,campaignId:()=>ctx?.c.id??null,update(c){if(!ctx)return;if(!c){close();return;}ctx.c=c;render();}};
+ return {open,close,inline,campaignId:()=>ctx?.c.id??null,update(c){if(!ctx)return;if(!c){close();return;}ctx.c=c;render();}};
 })();
