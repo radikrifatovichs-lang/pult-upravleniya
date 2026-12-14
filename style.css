@@ -20,7 +20,7 @@ button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .62; }
 :focus-visible { outline: 3px solid #a77d36; outline-offset: 3px; }
 p, h1, h2, figure { margin: 0; }
-.shell { width: min(1120px, calc(100% - 72px)); margin-inline: auto; }
+.shell { width: calc(100% - 48px); margin-inline: auto; }
 .topbar { background: var(--paper); border-bottom: 1px solid var(--line); }
 .topbar-inner { min-height: 73px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: #a77d36; text-decoration: none; font-size: 17px; font-weight: 750; line-height: 1.2; }
