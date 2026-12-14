@@ -50,5 +50,6 @@ window.PultOrders=(()=>{
  function reset(){epoch++;reports.wb=reports.ozon=null;pending.wb=pending.ozon=null;fault.wb=fault.ozon=null;close();changed();if(api?.hasSession())void refresh();}
  async function refresh(){const result=await Promise.all(['wb','ozon'].map(load));return result.every(Boolean);}
  model.then(m=>{contract=m;changed();});
- return {summary,open,renderWB,refresh,close,mount(options){api=options;window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('online',()=>void refresh());window.addEventListener('offline',changed);setInterval(()=>{if(!document.hidden)void refresh();},60000);void refresh();}};
+ function campaign(market,range,productIds,spend){if(!contract||!api?.hasSession())return {quantity:null,cost:null,drr:null,amount:null,reason:'Общие заказы ещё не загружены.'};try{return contract.campaignTotals(reports[market]?.snapshot,range,productIds,spend);}catch{return {quantity:null,cost:null,drr:null,amount:null,reason:'Проверка общих заказов не пройдена.'};}}
+ return {summary,campaign,open,renderWB,refresh,close,mount(options){api=options;window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('online',()=>void refresh());window.addEventListener('offline',changed);setInterval(()=>{if(!document.hidden)void refresh();},60000);void refresh();}};
 })();

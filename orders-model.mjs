@@ -1,6 +1,6 @@
 const DATE=/^\d{4}-\d{2}-\d{2}$/;
-export function validateOrders(s){
- if(!s||!['wb','ozon'].includes(s.market)||s.complete!==true||s.price_basis!=='seller_price_before_marketplace_subsidy'||s.includes_cancelled!==true||s.period?.timezone!=='Asia/Yekaterinburg'||!DATE.test(s.period.start)||!DATE.test(s.period.end)||s.period.start>s.period.end||Date.parse(s.period.end)-Date.parse(s.period.start)>31*86400000||!Number.isFinite(Date.parse(s.observed_at))||!Number.isFinite(Date.parse(s.as_of))||!Array.isArray(s.rows)||s.rows.length>50000)throw Error('invalid_orders_snapshot');
+function validateOrderSnapshot(s,zone){
+ if(!s||!['wb','ozon'].includes(s.market)||s.complete!==true||s.price_basis!=='seller_price_before_marketplace_subsidy'||s.includes_cancelled!==true||s.period?.timezone!==zone||!DATE.test(s.period.start)||!DATE.test(s.period.end)||s.period.start>s.period.end||Date.parse(s.period.end)-Date.parse(s.period.start)>31*86400000||!Number.isFinite(Date.parse(s.observed_at))||!Number.isFinite(Date.parse(s.as_of))||!Array.isArray(s.rows)||s.rows.length>50000)throw Error('invalid_orders_snapshot');
  const seen=new Set();let quantity=0,cancelled_quantity=0,amount=0,unpriced_quantity=0;
  const rows=s.rows.map(r=>{
   if(!DATE.test(r.date)||r.date<s.period.start||r.date>s.period.end||typeof r.article!=='string'||!r.article.trim()||r.article.length>300||typeof r.product_id!=='string'||!/^\d+$/.test(r.product_id)||!Number.isSafeInteger(r.quantity)||r.quantity<=0||!Number.isSafeInteger(r.cancelled_quantity)||r.cancelled_quantity<0||r.cancelled_quantity>r.quantity||r.price_minor!==null&&(!Number.isSafeInteger(r.price_minor)||r.price_minor<=0))throw Error('invalid_order_row');
@@ -14,6 +14,28 @@ export function validateOrders(s){
  const totals={quantity,cancelled_quantity,amount_minor:unpriced_quantity?null:amount,unpriced_quantity};
  if(Object.entries(totals).some(([k,v])=>s.totals?.[k]!==v))throw Error('orders_totals_mismatch');
  return {market:s.market,complete:true,observed_at:s.observed_at,as_of:s.as_of,period:s.period,source:String(s.source??'').slice(0,150),price_basis:s.price_basis,includes_cancelled:true,rows,totals,advertising:validateAdvertising(s.advertising)};
+}
+export function validateOrders(s){
+ const report=validateOrderSnapshot(s,'Asia/Yekaterinburg');
+ report.campaign_orders=null;
+ if(s.campaign_orders!=null){
+  const c=validateOrderSnapshot(s.campaign_orders,'Europe/Moscow');
+  if(c.market!==report.market||c.as_of!==report.as_of||c.observed_at!==report.observed_at||c.period.start!==report.period.start||c.period.end>report.period.end)throw Error('campaign_order_scope');
+  report.campaign_orders=c;
+ }
+ return report;
+}
+export function campaignTotals(snapshot,range,productIds,spend,now=Date.now()){
+ const unavailable={quantity:null,cancelled_quantity:null,amount:null,cost:null,drr:null,observed_at:snapshot?.observed_at??null,reason:'Общие заказы за этот период ещё не получены.'};
+ if(!snapshot?.campaign_orders||!Array.isArray(productIds)||!productIds.length||!productIds.every(x=>/^\d+$/.test(String(x)))||!DATE.test(range?.start)||!DATE.test(range?.end)||range.start>range.end)return unavailable;
+ const s=validateOrderSnapshot(snapshot.campaign_orders,'Europe/Moscow'),age=now-Date.parse(s.observed_at);
+ if(s.market!==snapshot.market||s.as_of!==snapshot.as_of||s.observed_at!==snapshot.observed_at)return {...unavailable,reason:'Источник общих заказов не соответствует площадке.'};
+ if(age< -60000||age>40*60000)return {...unavailable,reason:'Данные общих заказов устарели.'};
+ if(range.start<s.period.start||range.end>s.period.end)return {...unavailable,reason:'Источник общих заказов не покрывает выбранный период.'};
+ const ids=new Set(productIds.map(String));let quantity=0,cancelled=0,minor=0,unknown=false;
+ for(const r of s.rows){if(!ids.has(r.product_id)||r.date<range.start||r.date>range.end)continue;quantity+=r.quantity;cancelled+=r.cancelled_quantity;if(r.price_minor===null)unknown=true;else minor+=r.quantity*r.price_minor;}
+ const amount=unknown?null:minor/100,expense=typeof spend==='number'&&Number.isFinite(spend)&&spend>=0?spend:null;
+ return {quantity,cancelled_quantity:cancelled,amount,cost:expense!==null&&quantity>0?expense/quantity:null,drr:expense!==null&&amount>0?expense/amount*100:null,observed_at:s.observed_at,reason:unknown?'Часть заказов без подтверждённой цены; общий ДРР не рассчитан.':null};
 }
 export function orderRange(period,today){
  const shift=(date,n)=>new Date(Date.parse(date+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
