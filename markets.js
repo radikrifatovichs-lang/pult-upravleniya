@@ -1,13 +1,24 @@
 "use strict";
 window.PultMarkets=(()=>{
  const $=id=>document.getElementById(id),KEY='pult-upravleniya:market:v1';
- let api,chosen='wb',view='overview',period='1',campaignStart='',campaignEnd='',bucket='active',snapshot=null,commands=[],loading=false,generation=0,message='';
+ let api,chosen='wb',view='overview',period='1',campaignStart='',campaignEnd='',bucket='active',snapshot=null,commands=[],loading=false,generation=0,message='',controlsBusy=false,controlsSeq=0,controlsMessage='';
  const n=(tag,text,cls)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x;};
  const rub=x=>Number.isFinite(x)?new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:0,maximumFractionDigits:2}).format(x):'—';
  const num=x=>Number.isFinite(x)?new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(x):'—';
  const ratio=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&b>0?a/b:null;
  const when=x=>x?new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Yekaterinburg'}).format(new Date(x)):'ещё не было';
- const scheduleText=s=>{if(s==='*/5 * * * *')return 'каждые 5 минут';if(s==='0 * * * *')return 'каждый час';if(s==='5,35 * * * *'||s==='every 30m'||s==='*/30 * * * *')return 'каждые 30 минут';if(s==='0 8-22 * * *')return 'каждый час с 08:00 до 22:00';const m=/^(\d+) (\d+) \* \* (\*|[12])$/.exec(s??'');return m?(m[3]==='*'?'ежедневно':m[3]==='1'?'по понедельникам':'по вторникам')+' в '+m[2].padStart(2,'0')+':'+m[1].padStart(2,'0'):s;};
+ const scheduleText=s=>{
+  const interval=/^every (\d+)(m|h)$/.exec(s??''),cronMinutes=/^\*\/(\d+) \* \* \* \*$/.exec(s??'');if(interval)return 'каждые '+interval[1]+(interval[2]==='m'?' мин':' ч');if(cronMinutes)return 'каждые '+cronMinutes[1]+' мин';
+  if(s==='0 * * * *')return 'каждый час';if(s==='0 8-22 * * *')return 'каждый час с 08:00 до 22:00';
+  const f=String(s??'').split(' '),clock=(h,m)=>h.padStart(2,'0')+':'+m.padStart(2,'0');
+  if(f.length===5&&/^\d+(,\d+)*$/.test(f[0])&&/^\d+$/.test(f[1])){
+   const clocks=f[0].split(',').map(m=>clock(f[1],m)).join(', ');
+   if(f[2]==='*'&&f[3]==='*'&&f[4]==='*')return 'ежедневно в '+clocks;
+   if(f[2]==='*'&&f[3]==='*'&&/^[0-6]$/.test(f[4]))return ['по воскресеньям','по понедельникам','по вторникам','по средам','по четвергам','по пятницам','по субботам'][Number(f[4])]+' в '+clocks;
+   if(/^\d+$/.test(f[2])&&/^\d+$/.test(f[3])&&Number(f[3])>=1&&Number(f[3])<=12)return f[2]+' '+['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][Number(f[3])-1]+' в '+clocks;
+  }
+  return s;
+ };
  const date=x=>{if(typeof x==='number'&&x>40000&&x<60000)return new Date(Math.round((x-25569)*86400000)).toISOString().slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(x??'')?x:null;};
  const yesterday=()=>{const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return new Date(Date.parse(today+'T12:00:00Z')-86400000).toISOString().slice(0,10);};
  function range(){if(view==='campaigns'){const end=campaignEnd||snapshot?.period?.end||yesterday(),start=campaignStart||[snapshot?.period?.start||'0000-01-01',new Date(Date.parse(end)-29*86400000).toISOString().slice(0,10)].sort().at(-1);return {start,end};}const end=view==='campaigns'&&snapshot?.period?.end?snapshot.period.end:period==='today'?new Date(Date.parse(yesterday()+'T12:00:00Z')+86400000).toISOString().slice(0,10):yesterday();if(period==='today')return {start:end,end};if(period==='month')return {start:end.slice(0,7)+'-01',end};return {start:new Date(Date.parse(end)-((Number(period)||1)-1)*86400000).toISOString().slice(0,10),end};}
@@ -33,17 +44,18 @@ window.PultMarkets=(()=>{
  function renderControls(){
   $('market-controls').hidden=view!=='controls';
   $('control-title').textContent='На контроле · '+(chosen==='wb'?'Wildberries':'Ozon');
-  $('controls-status').textContent=!api?.hasSession()?'Войди в Пульт, чтобы увидеть действующие задачи.':loading?'Обновляем сведения о контроле…':snapshot?'Состояние задач: '+when(snapshot.observed_at)+' · Екатеринбург'+(Date.now()-Date.parse(snapshot.observed_at)>900000?' · Сведения устарели':''):message||'Сведения о задачах ещё не загружены.';
+  $('controls-status').textContent=!api?.hasSession()?'Войди в Пульт, чтобы увидеть действующие задачи.':loading?'Обновляем сведения о контроле…':snapshot?'Состояние задач: '+when(snapshot.controls_observed_at??snapshot.observed_at)+' · Екатеринбург'+(Date.now()-Date.parse(snapshot.controls_observed_at??snapshot.observed_at)>(snapshot.controls_observed_at?120000:900000)?' · Сведения устарели':''):message||'Сведения о задачах ещё не загружены.';
+  if(controlsMessage&&api?.hasSession())$('controls-status').append(n('span',' '+controlsMessage));
   if(snapshot?.selfcheck){$('controls-status').append(n('span',' Самопроверка: '+(snapshot.selfcheck.passed?'пройдена':'обнаружена ошибка')+' · '+when(snapshot.selfcheck.checked_at)+'.'));if(!snapshot.selfcheck.passed)$('controls-status').append(n('strong',' '+(snapshot.selfcheck.issues??[]).join('; ')));}
-  $('controls-refresh').disabled=loading||!api?.hasSession()||!navigator.onLine;
+  $('controls-refresh').disabled=loading||controlsBusy||!api?.hasSession()||!navigator.onLine;
   const root=$('controls-cards');root.replaceChildren();if(!available())return;
-  const rows=(snapshot.controls??[]).map(c=>({scope_count:c.campaign_ids?.length??0,section:c.section,title:c.title,summary:c.summary,scope:c.campaign_ids?.length?'Кампании: '+(c.campaign_names?.length?c.campaign_names:c.campaign_ids).join('; '):c.scope_label||'Охват в задании не указан',schedule:scheduleText(c.schedule)||'Не указано',state:!c.enabled?'На паузе':c.last_status==='error'?'Ошибка проверки':c.last_status==='recovered'?'Проверено после восстановления':c.last_status==='ok'?'Включено · успешно':'Ожидает проверки',error:c.last_status==='error',last:c.last_run,next:c.enabled?c.next_run:null,paused:!c.enabled}));
+  const rows=(snapshot.controls??[]).map(c=>({scope_count:c.campaign_ids?.length??0,section:c.section,title:c.title,summary:c.summary,scope:c.campaign_ids?.length?'Кампании: '+(c.campaign_names?.length?c.campaign_names:c.campaign_ids).join('; '):c.scope_label||'Охват в задании не указан',schedule:scheduleText(c.schedule)||'Не указано',state:c.completed?'Завершено':!c.enabled?'На паузе':c.running?'Выполняется':c.last_status==='error'?'Ошибка проверки':c.last_status==='data_verified'?'Данные проверены':c.last_status==='recovered'?'Проверено после восстановления':c.last_status==='ok'?'Включено · успешно':'Запланировано',error:c.last_status==='error',lastLabel:c.last_status==='data_verified'?'Плановый запуск (ошибка): ':'Проверено: ',last:c.last_run,next:c.enabled?c.next_run:null,paused:!c.enabled}));
   for(const b of snapshot.bidders??[])rows.push({section:'Реклама',title:b.kind==='clusters'?'Ставки поисковых кластеров':'Бидер WB',summary:b.strategy?.summary||(b.kind==='clusters'?'WB '+b.strategy.nm_id+' · '+(b.strategy.query==='*'?'все активные кластеры':b.strategy.query)+' · '+(b.strategy.mode==='cluster_position'?'место '+b.strategy.targetPosition+' · Москва · максимум '+rub(b.strategy.maxBid/100):b.strategy.metric.toUpperCase()+' '+b.strategy.threshold+' ₽'):'Стратегия: '+(b.strategy?.metric??'по согласованным правилам')),scope:'Кампания '+b.campaign_id,schedule:b.strategy?.intervalMinutes?'Каждые '+b.strategy.intervalMinutes+' мин':'По расписанию действующего бидера',state:({running:'Работает',paused:'На паузе',error:'Ошибка'}[b.state]??'Требует проверки'),error:b.state==='error',last:b.last_success,next:b.next_check,paused:b.state==='paused'});
   if(!rows.length){root.append(n('p','В этом разделе нет подтверждённых задач на контроле.','campaign-note'));return;}
   const table=n('div',undefined,'control-task-list');
   for(const r of rows){const task=n('article',undefined,'control-task'),top=n('div',undefined,'control-task-top'),info=n('div'),state=n('span',r.state,r.error?'form-error control-task-state':r.paused?'control-paused control-task-state':'control-state control-task-state');info.append(n('small',r.section),n('h3',r.title));top.append(info,state);task.append(top,n('p',r.summary,'control-task-summary'));
    if(r.scope&&r.scope!=='Охват в задании не указан'){if(r.scope.length>160){const details=n('details',undefined,'control-task-scope');details.append(n('summary',r.scope_count?'Кампании: '+r.scope_count:'Товары и охват'),n('p',r.scope));task.append(details);}else task.append(n('p',r.scope,'control-task-scope'));}
-   const times=n('div',undefined,'control-task-times');times.append(n('span',r.schedule),n('span','Проверено: '+when(r.last)),n('span','Следующая: '+(r.paused?'выключена':r.next?when(r.next):'не указана')));task.append(times);table.append(task);
+   const times=n('div',undefined,'control-task-times');times.append(n('span',r.schedule),n('span',(r.lastLabel||'Проверено: ')+when(r.last)),n('span','Следующая: '+(r.paused?'выключена':r.next?when(r.next):'не указана')));task.append(times);table.append(task);
   }root.append(n('p','Задач: '+rows.length+' · время: Екатеринбург','control-table-note'),table);
 
 
@@ -134,15 +146,31 @@ window.PultMarkets=(()=>{
  let pendingLoad=null;
  function load(){if(loading&&pendingLoad)return pendingLoad;const pending=performLoad();pendingLoad=pending;return pending.finally(()=>{if(pendingLoad===pending)pendingLoad=null;});}
  async function performLoad(){if(loading||!api.hasSession()||!navigator.onLine)return render();const attempt=++generation,target=chosen;loading=true;render();try{const data=await api.request(target,()=>generation===attempt);if(attempt!==generation||chosen!==target||!api.hasSession())return;snapshot=data.snapshot;commands=data.commands??[];message=snapshot?'':'Сбор данных ещё не завершён.';return !!snapshot;}catch{if(attempt===generation)message='Не удалось обновить данные. Нажми «Обновить».';return false;}finally{if(attempt===generation){loading=false;render();window.dispatchEvent(new Event('pult-stocks'));}}}
- function reset(){window.PultOzonActions?.update(null);commands=[];generation++;loading=false;snapshot=null;message='';render();if(api.hasSession())void load();}
- function select(m){if(!['wb','ozon'].includes(m))return;window.PultOzonActions?.update(null);commands=[];chosen=m;try{localStorage.setItem(KEY,m);}catch{}generation++;loading=false;snapshot=null;if(view==='approvals'&&m==='wb')view='overview';api.show(view);void load();}
- return {globalApprovals(){chosen='wb';generation++;loading=false;snapshot=null;render();void load();},stockState:()=>chosen==='wb'?{data:snapshot?.stocks,error:snapshot?.stocks_error}:{},refresh:()=>load(),market:()=>chosen,mount(options){api=options;window.PultOzonActions?.mount({request:(body,current)=>api.action(body,current),canAct:()=>chosen==='ozon'&&api.hasSession()&&navigator.onLine&&!loading,refresh:()=>load()});try{chosen=localStorage.getItem(KEY)==='ozon'?'ozon':'wb';}catch{}
+ async function refreshControls(){
+  if(controlsBusy||!api.hasSession()||!navigator.onLine)return false;
+  const attempt=++controlsSeq,target=chosen,current=()=>controlsSeq===attempt&&chosen===target&&api.hasSession()&&view==='controls';controlsBusy=true;controlsMessage='Запрашиваем свежий реестр задач Гермеса…';render();
+  try{
+   const request=await api.action({operation:'controls_refresh'},current);if(!current())return false;
+   if(!Number.isFinite(Date.parse(request.requested_at)))throw Error('controls_request_unconfirmed');
+   const deadline=Date.now()+120000;controlsMessage='Обновляем список и состояния задач из Гермеса…';
+   while(current()&&Date.now()<deadline){
+    const data=await api.request(target,current);if(!current())return false;snapshot=data.snapshot;commands=data.commands??[];render();
+    if(Date.parse(snapshot?.controls_observed_at)>=Date.parse(request.requested_at)&&!snapshot?.controls_pending){controlsMessage='Все задачи обновлены из Гермеса.';return true;}
+    await new Promise(resolve=>setTimeout(resolve,1500));
+   }
+   if(current())controlsMessage='Запрос принят. Гермес ещё обновляет реестр; последнее подтверждённое время указано выше.';return false;
+  }catch(e){if(current())controlsMessage='Не удалось подтвердить обновление реестра. Последние полученные задачи сохранены.';return false;}
+  finally{if(controlsSeq===attempt){controlsBusy=false;render();}}
+ }
+ function reset(){controlsSeq++;controlsBusy=false;controlsMessage='';window.PultOzonActions?.update(null);commands=[];generation++;loading=false;snapshot=null;message='';render();if(api.hasSession())void load();}
+ function select(m){if(!['wb','ozon'].includes(m))return;controlsSeq++;controlsBusy=false;controlsMessage='';window.PultOzonActions?.update(null);commands=[];chosen=m;try{localStorage.setItem(KEY,m);}catch{}generation++;loading=false;snapshot=null;if(view==='approvals'&&m==='wb')view='overview';api.show(view);void load();}
+ return {globalApprovals(){chosen='wb';generation++;loading=false;snapshot=null;render();void load();},stockState:()=>chosen==='wb'?{data:snapshot?.stocks,error:snapshot?.stocks_error}:{},refresh:()=>view==='controls'?refreshControls():load(),market:()=>chosen,mount(options){api=options;window.PultOzonActions?.mount({request:(body,current)=>api.action(body,current),canAct:()=>chosen==='ozon'&&api.hasSession()&&navigator.onLine&&!loading,refresh:()=>load()});try{chosen=localStorage.getItem(KEY)==='ozon'?'ozon':'wb';}catch{}
   if(location.hash.startsWith('#ozon/'))chosen='ozon';else if(/^#(campaigns|approvals|sales|controls)/.test(location.hash))chosen='wb';
   for(const b of document.querySelectorAll('[data-market]'))b.addEventListener('click',()=>select(b.dataset.market));
   for(const id of ['ozon-campaign-start','ozon-campaign-end'])$(id).addEventListener('input',()=>{campaignStart=$('ozon-campaign-start').value;campaignEnd=$('ozon-campaign-end').value;render();});
   for(const b of document.querySelectorAll('[data-ozon-period]'))b.addEventListener('click',()=>{period=b.dataset.ozonPeriod;render();});
   for(const b of document.querySelectorAll('[data-ozon-list]'))b.addEventListener('click',()=>{bucket=b.dataset.ozonList;render();});
   for(const id of ['ozon-search','ozon-payment'])$(id).addEventListener('input',render);
-  $('controls-refresh').addEventListener('click',()=>load());window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('pult-ozon-contract',render);window.addEventListener('pult-orders',()=>{if(view==='overview'||view==='campaigns')render();});window.addEventListener('pult-profit',()=>{if(view==='overview'||view==='sales')render();});window.addEventListener('online',()=>load());window.addEventListener('offline',render);setInterval(()=>{if(!document.hidden)void load();},60000);
- },show(v){view=v;if(period==='month'&&view!=='sales')period='7';if(period==='today'&&view!=='overview')period='1';render();},start(){const route=location.hash.slice(1).replace(/^ozon\//,'').split(/[/?&]/)[0];api.show(['overview','sales','campaigns','approvals','controls'].includes(route)?route:'overview');void load();}};
+  $('controls-refresh').addEventListener('click',()=>refreshControls());window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('pult-ozon-contract',render);window.addEventListener('pult-orders',()=>{if(view==='overview'||view==='campaigns')render();});window.addEventListener('pult-profit',()=>{if(view==='overview'||view==='sales')render();});window.addEventListener('online',()=>load());window.addEventListener('offline',render);setInterval(()=>{if(!document.hidden)void load();},60000);
+ },show(v){if(v!=='controls'){controlsSeq++;controlsBusy=false;controlsMessage='';}view=v;if(period==='month'&&view!=='sales')period='7';if(period==='today'&&view!=='overview')period='1';render();},start(){const route=location.hash.slice(1).replace(/^ozon\//,'').split(/[/?&]/)[0];api.show(['overview','sales','campaigns','approvals','controls'].includes(route)?route:'overview');void load();}};
 })();
