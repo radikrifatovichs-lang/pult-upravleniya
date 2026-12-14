@@ -372,6 +372,7 @@ function showView(view) {
   }
   byId("ozon-panel").hidden = !ozon || view === "approvals" || view === "controls";
   byId("market-controls").hidden = view !== "controls";
+  byId("update-app").hidden = view === "controls";
   byId("show-controls").setAttribute("aria-pressed",String(view === "controls"));
   byId("show-approvals").hidden = true;
   window.PultMarkets?.show(view);
