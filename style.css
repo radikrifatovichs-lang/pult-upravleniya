@@ -23,8 +23,9 @@ p, h1, h2, figure { margin: 0; }
 .shell { width: min(1120px, calc(100% - 72px)); margin-inline: auto; }
 .topbar { background: var(--paper); border-bottom: 1px solid var(--line); }
 .topbar-inner { min-height: 73px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-size: 17px; font-weight: 750; line-height: 1.2; }
-.brand-logo { width: 82px; height: 54px; object-fit: contain; flex: none; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: #a77d36; text-decoration: none; font-size: 17px; font-weight: 750; line-height: 1.2; }
+.brand > span { color: #a77d36; background: linear-gradient(110deg, #91601e 0%, #c28f3e 22%, #e6bd72 40%, #a46f27 60%, #d7a752 82%, #8d5e20 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.brand-logo { width: 54px; height: 54px; object-fit: contain; flex: none; clip-path: inset(0 0 8% 0); }
 main { padding-block: 42px 42px; }
 .view-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 21px; }
 .view-nav { display: flex; gap: 6px; }
@@ -162,7 +163,7 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
 }
 @media (max-width: 360px) {
   .brand { font-size: 14px; }
-  .brand-logo { width: 64px; height: 42px; }
+  .brand-logo { width: 42px; height: 42px; }
   .source-button { padding-inline: 6px; }
   .segmented button { min-width: 72px; }
 }
