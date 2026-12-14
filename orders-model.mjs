@@ -15,8 +15,16 @@ function validateOrderSnapshot(s,zone){
  if(Object.entries(totals).some(([k,v])=>s.totals?.[k]!==v))throw Error('orders_totals_mismatch');
  return {market:s.market,complete:true,observed_at:s.observed_at,as_of:s.as_of,period:s.period,source:String(s.source??'').slice(0,150),price_basis:s.price_basis,includes_cancelled:true,rows,totals,advertising:validateAdvertising(s.advertising)};
 }
+export function validateSalesToday(s){
+ const keys=['date','timezone','observed_at','quantity','returns_quantity','preliminary','fields','gaps','basis'];
+ const fields=['revenue-before','revenue','commission','cost','tax','acquiring','storage','logistics','operations','ads','penalties','margin','net'];
+ if(!s||Object.keys(s).some(k=>!keys.includes(k))||!DATE.test(s.date??'')||s.timezone!=='Asia/Yekaterinburg'||s.preliminary!==true||!Number.isFinite(Date.parse(s.observed_at))||![s.quantity,s.returns_quantity].every(x=>Number.isSafeInteger(x)&&x>=0&&x<=1000000)||!s.fields||Object.keys(s.fields).length!==fields.length||fields.some(k=>s.fields[k]!==null&&(!Number.isSafeInteger(s.fields[k])||Math.abs(s.fields[k])>1e14))||!Array.isArray(s.gaps)||s.gaps.length>20||s.gaps.some(x=>typeof x!=='string'||x.length>200)||typeof s.basis!=='string'||s.basis.length>1000)throw Error('invalid_wb_sales');
+ if(s.fields.net!==null&&(s.fields.margin===null||s.fields.operations===null||s.fields.net!==s.fields.margin-s.fields.operations))throw Error('invalid_sales_profit');
+ return {...s,fields:{...s.fields},gaps:[...s.gaps]};
+}
 export function validateOrders(s){
  const report=validateOrderSnapshot(s,'Asia/Yekaterinburg');
+ report.sales_today=s.sales_today==null?null:validateSalesToday(s.sales_today);if(report.sales_today&&s.market!=='wb')throw Error('sales_market_mismatch');
  report.campaign_orders=null;
  if(s.campaign_orders!=null){
   const c=validateOrderSnapshot(s.campaign_orders,'Europe/Moscow');

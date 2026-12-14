@@ -385,7 +385,28 @@ function showView(view) {
   history.replaceState(null, "", location.pathname + location.search + hash);
 }
 
+function renderTodaySales() {
+  const s = window.PultOrders?.salesToday();
+  byId("sales-ledger").hidden = false;
+  byId("sales-net-title").textContent = "Чистая прибыль — предварительная";
+  byId("sales-net-coverage").hidden = true;
+  byId("sales-period").textContent = periodLabel(dateKey(), dateKey());
+  for (const toggle of document.querySelectorAll("[data-sales-days]")) toggle.setAttribute("aria-pressed", String(toggle.dataset.salesDays === "today"));
+  byId("retry-sales").hidden = true;
+  byId("sales-status").textContent = s ? "WB API · обновлено " + rateUpdateFormat.format(new Date(s.observed_at)) + " · Екатеринбург · каждый час" + (Date.now() - Date.parse(s.observed_at) > 75 * 60000 ? " · Сведения устарели" : "") : readOwnerSession() ? "Продажи за сегодня ещё не получены. Обновление каждый час." : "Войдите в Пульт, чтобы увидеть продажи за сегодня.";
+  for (const field of Object.keys(salesFields)) byId("sales-" + field).textContent = money(s?.fields[field] ?? null);
+  for (const item of document.querySelectorAll("#sales-panel .sales-coverage")) item.hidden = true;
+  byId("sales-today-counts").hidden = !s;
+  byId("sales-today-counts").textContent = s ? "Выкупы: " + s.quantity + " шт. · Возвраты: " + s.returns_quantity + " шт. Выручка указана за вычетом возвратов." : "";
+  byId("sales-today-note").hidden = false;
+  byId("sales-today-note").textContent = "Прибыль предварительная: комиссия, логистика, хранение, налоги и себестоимость рассчитаны по текущим данным Unit; общие расходы — доля месяца. Штрафы и поздние начисления WB могут изменить итог. Нормативы применены к продажам за вычетом возвратов; это оценка, а не итог отчёта реализации. " + (s?.gaps?.length ? s.gaps.join(". ") + "." : "") + " Реклама — календарный день Москвы. Отсутствующие суммы не заменяются нулями.";
+}
+
 function renderSales(end) {
+  if (salesPeriod === "today") return renderTodaySales();
+  byId("sales-net-title").textContent = "Чистая прибыль";
+  byId("sales-today-note").hidden = true;
+  byId("sales-today-counts").hidden = true;
   const isMonthly = salesPeriod === "month";
   byId("sales-ledger").hidden = isMonthly;
   const monthStart = isMonthly ? currentMonthStart() : null;
@@ -1489,6 +1510,7 @@ try {
 } catch {
   showNotice("Не удалось прочитать сохранённые записи или настройки.", true);
 }
+window.addEventListener("pult-orders", () => { if (salesPeriod === "today") renderSales(yesterday()); });
 window.PultOrders.mount({request:(market,current)=>requestOwnerQueue(undefined,current,"pult-orders?market="+market),hasSession:()=>Boolean(readOwnerSession())});
 window.PultMarkets.mount({action:(body,current)=>requestOwnerQueue(body,current,"pult-markets?market=ozon"),request:(market,current)=>requestOwnerQueue(undefined,current,"pult-markets?market="+market),hasSession:()=>Boolean(readOwnerSession()),show:showView});
 window.PultCampaigns.mount({ stocks:()=>window.PultMarkets.stockState(), request: (body,current) => requestOwnerQueue(body,current,"pult-campaigns"), hasSession: () => Boolean(readOwnerSession()) });
