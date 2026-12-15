@@ -61,6 +61,7 @@ window.PultCampaigns=(()=>{
   if(window.PultClusterUI?.campaignId())window.PultClusterUI.update(snapshot.items.find(c=>c.id===window.PultClusterUI.campaignId()));
   const rows=filtered().sort((a,b)=>(computed(b).spend??-1)-(computed(a).spend??-1));$('campaigns-summary').textContent=`${rows.length} кампаний · ${rub(rows.length?contract.combinedMetrics(rows.map(c=>({metrics:computed(c)}))).spend:null)} расход`;
   if(!rows.length){root.append(node('p','campaign-empty','В этом списке нет кампаний по выбранным условиям.'));return;}
+  root.append(node('p','campaign-note drr-explanation','ДРР показывает, какая часть суммы ушла на рекламу. По заказам: расход на рекламу ÷ сумма заказов × 100%. По выкупам: расход на рекламу ÷ (сумма продаж − возвраты) × 100%. Общий ДРР учитывает все размеры, рекламу и обычные заказы. Это не расход на один заказ.'));
   const scroll=node('div','campaign-table-scroll');scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Рекламные кампании');const table=node('table','campaign-table campaign-view-unified'),head=node('thead'),tr=node('tr');
   const headings=['Кампания','Расход','Клики / цена клика','Корзины / цена корзины','Заказы с рекламы / расход на заказ','ДРР по рекламным заказам','Все заказы / реклама на заказ','Общий ДРР по заказам','Общий ДРР по выкупам','Выкуп товара / ≈ реклама на продажу','Ставки','Бидер ВБ','Остатки по размерам'];
   for(const h of headings){const th=node('th','',h);th.scope='col';tr.append(th);}head.append(tr);table.append(head);const tbody=node('tbody');
