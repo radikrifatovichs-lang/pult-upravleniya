@@ -75,7 +75,8 @@ def main():
   now=datetime.now(timezone.utc);today=now.astimezone(EKB).date();start=str(today-timedelta(days=30));end=str(today);as_of=now.isoformat().replace('+00:00','Z');results=[]
   for market,reader in [('wb',read_wb),('ozon',read_ozon)]:
    try:
-    snapshot=reader(start,end,as_of);save(STATE/(market+'-latest.json'),snapshot)
+    market_start=str(min(today,now.astimezone(MSK).date())-timedelta(days=30)) if market=='ozon' else start
+    snapshot=reader(market_start,end,as_of);save(STATE/(market+'-latest.json'),snapshot)
     result=publish({'operation':'publish','market':market,'snapshot':snapshot});results.append({'market':market,'ok':True,'quantity':snapshot['totals']['quantity']})
    except Exception as error:
     fault={'market':market,'checked_at':datetime.now(timezone.utc).isoformat(),'error':type(error).__name__,'http_status':getattr(error,'code',None),'mutations':0};save(STATE/(market+'-last-error.json'),fault)
