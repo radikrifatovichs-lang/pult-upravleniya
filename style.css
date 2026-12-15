@@ -342,3 +342,4 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
 .ab-table{display:table}.ab-table thead{display:table-header-group;position:static;width:auto;height:auto;overflow:visible;clip-path:none}.ab-table tbody{display:table-row-group}.ab-table tr,.ab-table tbody tr{display:table-row}.ab-table th,.ab-table td{display:table-cell;white-space:nowrap}
 @media(max-width:650px){.view-nav{overflow-x:auto;overflow-y:hidden}}
 .ab-card{overflow-wrap:anywhere}
+@media(max-width:650px){.view-nav{flex-wrap:wrap;overflow:visible;row-gap:2px}}
