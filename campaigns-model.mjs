@@ -11,6 +11,13 @@ export function metrics(rows,buyouts=null){
  m.buyout=buyouts?.mature===true&&buyouts.source&&buyouts.start&&buyouts.end&&validNumber(buyouts.redeemed)&&validNumber(buyouts.settled)&&buyouts.redeemed<=buyouts.settled?ratio(buyouts.redeemed,buyouts.settled,100):null;
  m.saleCost=ratio(m.cpo,m.buyout,100);return m;
 }
+// Display-only WB campaign attribution. Do not use global CPO in an item's profit model.
+export function attributionMetrics(rows){
+ const m=metrics(rows),types=['direct','multicard','associated'];
+ for(const type of types){const part=rows.filter(r=>r.conversion===type);m[type+'Orders']=rows.length?(part.length?sum(part,'orders'):0):null;m[type+'Revenue']=rows.length?(part.length?sum(part,'revenue'):0):null;}
+ m.directCpo=ratio(m.spend,m.directOrders);m.directDrr=ratio(m.spend,m.directRevenue,100);
+ return m;
+}
 export function combinedMetrics(products){
  const rows=products.map(p=>p.metrics),m={};
  for(const k of ['spend','views','clicks','carts','orders','revenue'])m[k]=sum(rows,k);

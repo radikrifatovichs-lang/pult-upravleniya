@@ -45,6 +45,23 @@ export function campaignTotals(snapshot,range,productIds,spend,now=Date.now()){
  const amount=unknown?null:minor/100,expense=typeof spend==='number'&&Number.isFinite(spend)&&spend>=0?spend:null;
  return {quantity,cancelled_quantity:cancelled,amount,cost:expense!==null&&quantity>0?expense/quantity:null,drr:expense!==null&&amount>0?expense/amount*100:null,observed_at:s.observed_at,reason:unknown?'Часть заказов без подтверждённой цены; общий ДРР не рассчитан.':null};
 }
+// Seller model scope is independent of the advertised-size list and stock quantities.
+export function ozonModelTotals(snapshot,range,campaign,stocks,spend,now=Date.now()){
+ const missing={quantity:null,cancelled_quantity:null,amount:null,cost:null,drr:null,reason:'Полный состав размеров товара ещё не подтверждён.'};
+ const advertised=(campaign?.products??[]).map(p=>String(p.sku));
+ if(snapshot?.market!=='ozon'||campaign?.products_error||campaign?.products_complete===false||!advertised.length||stocks?.scope!=='campaign_sizes_v3')return missing;
+ const groups=stocks.by_campaign?.[campaign.id];if(!Array.isArray(groups)||!groups.length)return missing;
+ const ids=new Set(),bases=new Set();
+ for(const g of groups){
+  if(g.error||typeof g.article!=='string'||!g.article||!Array.isArray(g.sizes)||!g.sizes.length)return missing;
+  const skus=g.sizes.map(s=>String(s.sku));if(skus.some(s=>!/^\d+$/.test(s))||!skus.some(s=>advertised.includes(s)))return missing;
+  bases.add(g.article);for(const id of skus)ids.add(id);
+ }
+ if(advertised.some(s=>!ids.has(s)))return missing;
+ // Include historical sizes present in Seller orders even if absent from the current catalog.
+ for(const row of snapshot?.campaign_orders?.rows??[])if(bases.has(row.article.replace(/_(?:[2-9]?X{0,3}[SL]|M|[3-8][0-9])$/i,'')))ids.add(row.product_id);
+ return {...campaignTotals(snapshot,range,[...ids],spend,now),scope:'all_model_sizes'};
+}
 export function orderRange(period,today){
  const shift=(date,n)=>new Date(Date.parse(date+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
  if(period==='today')return {start:today,end:today};
