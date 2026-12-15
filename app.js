@@ -359,16 +359,6 @@ function showSales(show) {
 }
 
 function showView(view) {
-  window.PultAB?.close();
-  byId("abtests-panel").hidden = view !== "abtests";
-  byId("show-abtests").setAttribute("aria-pressed",String(view === "abtests"));
-  if(view === "abtests") {
-    window.PultOrders?.close(); window.PultProfit?.close(); window.PultCampaigns?.close(); window.PultApprovals?.close();
-    for(const name of ["overview","sales","campaigns","approvals","ozon"])byId(name+"-panel").hidden=true;
-    byId("market-controls").hidden=true; byId("update-app").hidden=false;
-    for(const name of ["overview","sales","campaigns","approvals","controls"])byId("show-"+name).setAttribute("aria-pressed","false");
-    history.replaceState(null,"",location.pathname+location.search+"#abtests");window.PultAB.open();return;
-  }
   window.PultOrders?.close(); window.PultProfit?.close();
   let ozon = window.PultMarkets?.market() === "ozon";
   if (ozon && view === "approvals") {
@@ -1449,7 +1439,6 @@ byId("retry-sales").addEventListener("click", () => {
 });
 byId("show-overview").addEventListener("click", () => showSales(false));
 byId("show-sales").addEventListener("click", () => showSales(true));
-byId("show-abtests").addEventListener("click",()=>showView("abtests"));
 byId("show-controls").addEventListener("click", () => showView("controls"));
 byId("show-campaigns").addEventListener("click", () => showView("campaigns"));
 byId("show-approvals").addEventListener("click", () => showView("approvals"));
@@ -1529,8 +1518,6 @@ try {
   showNotice("Не удалось прочитать сохранённые записи или настройки.", true);
 }
 window.addEventListener("pult-orders", () => { if (salesPeriod === "today") renderSales(); });
-window.PultAB.mount({request:(query,current)=>requestOwnerQueue(undefined,current,"pult-abtests"+query),hasSession:()=>Boolean(readOwnerSession())});
-window.addEventListener("hashchange",()=>{if(location.hash==="#abtests")showView("abtests");});
 window.PultOrders.mount({request:(market,current)=>requestOwnerQueue(undefined,current,"pult-orders?market="+market),hasSession:()=>Boolean(readOwnerSession())});
 window.PultMarkets.mount({action:(body,current)=>requestOwnerQueue(body,current,"pult-markets?market=ozon"),request:(market,current)=>requestOwnerQueue(undefined,current,"pult-markets?market="+market),hasSession:()=>Boolean(readOwnerSession()),show:showView});
 window.PultCampaigns.mount({ stocks:()=>window.PultMarkets.stockState(), request: (body,current) => requestOwnerQueue(body,current,"pult-campaigns"), hasSession: () => Boolean(readOwnerSession()) });
@@ -1552,7 +1539,6 @@ else if (sheetSetup) openSheetSetup(sheetSetup);
 else if (readOwnerSession() || (mode === "google" && source?.managed)) void refreshOwnerDashboard();
 
 if (!byId("owner-recovery-dialog").open) window.PultMarkets.start();
-if(location.hash==="#abtests")showView("abtests");
 
 function waitForAppActivation(worker) {
   return new Promise((resolve, reject) => {
@@ -1595,7 +1581,7 @@ async function refreshSiteData() {
   // A completed dashboard request notifies the other sections about the current session.
   // Await their shared requests instead of starting duplicate reads.
   results.push(...await Promise.allSettled([
-    window.PultAB.refresh(), window.PultMarkets.refresh(), window.PultCampaigns.refresh(), window.PultApprovals.refresh(), window.PultOrders.refresh(),
+    window.PultMarkets.refresh(), window.PultCampaigns.refresh(), window.PultApprovals.refresh(), window.PultOrders.refresh(),
   ]));
   return results.every(result => result.status === "fulfilled" && result.value !== false);
 }

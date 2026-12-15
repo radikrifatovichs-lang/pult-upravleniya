@@ -20,7 +20,6 @@
   <script src="campaigns.js" defer></script>
   <script src="ozon-management.js" defer></script>
   <script src="markets.js" defer></script>
-  <script src="abtests.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -40,14 +39,12 @@
         <button class="button" id="show-overview" aria-controls="overview-panel" aria-pressed="true" type="button">Прогноз по заказам</button>
         <button class="button" id="show-sales" aria-controls="sales-panel" aria-pressed="false" type="button">Продажи</button>
         <button class="button" id="show-campaigns" aria-controls="campaigns-panel" aria-pressed="false" type="button">Кампании</button>
-        <button class="button" id="show-abtests" aria-controls="abtests-panel" aria-pressed="false" type="button">АБ тест</button>
         <button class="button" id="show-controls" aria-controls="market-controls" aria-pressed="false" type="button">На контроле</button>
         <button class="button" id="show-approvals" hidden aria-controls="approvals-panel" aria-pressed="false" type="button">Согласования <span id="approvals-count" class="approval-count" hidden></span></button>
       </nav>
       <button class="button button-quiet" id="update-app" type="button">Обновить</button>
     </div>
     <p id="app-update-status" class="app-update-status" role="status"></p>
-    <section id="abtests-panel" hidden aria-labelledby="abtests-title"><h1 id="abtests-title">АБ тест</h1><p>Фото, ход и результаты тестов · до 5 фото в одном тесте</p><label>Площадка <select id="abtests-market"><option value="all">Все</option><option value="ozon">Ozon</option><option value="wb">Wildberries</option></select></label><p id="abtests-status" role="status"></p><div id="abtests-content"></div></section>
     <section id="market-controls" hidden class="control-panel" aria-labelledby="control-title">
       <div class="control-heading"><h2 id="control-title">На контроле · Wildberries</h2></div>
       <p id="controls-status" class="campaign-note" role="status"></p>
