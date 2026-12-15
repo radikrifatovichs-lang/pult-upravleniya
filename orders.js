@@ -5,15 +5,15 @@ window.PultOrders=(()=>{
  const n=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
  const money=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2}).format(v/100):'—';
  const when=v=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Yekaterinburg'}).format(new Date(v));
- const today=()=>new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Yekaterinburg'}).format(new Date());
+ const today=(zone='Asia/Yekaterinburg')=>new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:zone}).format(new Date());
  function summary(market,period){
   const report=reports[market];if(!contract||!report?.snapshot)return {selection:null,note:api?.hasSession()?(pending[market]?'Загружаем заказы…':fault[market]||'Данные заказов ещё не получены.'):'Войди в Пульт для просмотра заказов.'};
-  const range=contract.orderRange(period,today());let selection;try{selection=contract.selectOrders(report.snapshot,range);}catch{return {selection:null,note:'Проверка данных заказов не пройдена.'};}
+  const timezone=market==='ozon'?'Europe/Moscow':'Asia/Yekaterinburg',range=contract.orderRange(period,today(timezone));let selection,history;try{history=contract.orderView(report.snapshot,timezone);selection=contract.selectOrders(report.snapshot,range,timezone);}catch{return {selection:null,note:'Проверка данных заказов не пройдена.'};}
   const age=Date.now()-Date.parse(report.snapshot.observed_at),stale=age>40*60000||age< -60000;
-  const notes=['Обновлено '+when(report.snapshot.observed_at)+' · каждые 30 минут'];
+  const notes=['Обновлено '+when(report.snapshot.observed_at)+' · каждые 30 минут'];if(market==='ozon')notes.push('День Ozon — Москва');
   if(!navigator.onLine)notes.push('нет сети — показан сохранённый на экране срез');if(stale)notes.push('данные устарели');if(fault[market]||report.last_error)notes.push('последнее обновление не удалось');
-  if(!selection){const clock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Yekaterinburg',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()).split(':').map(Number),yesterday=new Date(Date.parse(range.start)-86400000).toISOString().slice(0,10);const rollover=period==='today'&&!stale&&report.snapshot.period.end===yesterday&&clock[0]===0&&clock[1]<40;notes.push(rollover?'Данные за сегодня появятся после ближайшего обновления (каждые 30 минут).':'источник не покрывает выбранный период');}
-  return {selection,range,snapshot:report.snapshot,stale,note:notes.join(' · ')};
+  if(!selection){const clock=new Intl.DateTimeFormat('en-GB',{timeZone:timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()).split(':').map(Number),yesterday=new Date(Date.parse(range.start)-86400000).toISOString().slice(0,10);const rollover=period==='today'&&!stale&&history?.period.end===yesterday&&clock[0]===0&&clock[1]<40;notes.push(rollover?'Данные за сегодня появятся после ближайшего обновления (каждые 30 минут).':'источник не покрывает выбранный период');}
+  return {selection,range,timezone,history,snapshot:report.snapshot,stale,note:notes.join(' · ')};
  }
  function changed(){renderWB(wbPeriod);window.dispatchEvent(new Event('pult-orders'));}
  async function load(market){
@@ -24,8 +24,8 @@ window.PultOrders=(()=>{
  function open(market,period){
   close();if(!api?.hasSession())return;const data=summary(market,period),s=data.selection;if(!s)return;
   if(!dialog){dialog=n('dialog',undefined,'order-dialog');dialog.id='order-detail-dialog';document.body.append(dialog);dialog.addEventListener('close',()=>{if(!dialog.open)dialog.replaceChildren();});}
-  const header=n('div',undefined,'order-dialog-head'),title=n('h2','Заказы по артикулам · '+(market==='wb'?'Wildberries':'Ozon')),exit=n('button','Закрыть','button button-quiet');exit.type='button';exit.addEventListener('click',close);header.append(title,exit);dialog.append(header,n('p',data.range.start+' — '+data.range.end+' · Екатеринбург','campaign-note'),n('p',data.note,'campaign-note'));
-  const report=contract.articleReport(data.snapshot,data.range);if(!report)return;
+  const header=n('div',undefined,'order-dialog-head'),title=n('h2','Заказы по артикулам · '+(market==='wb'?'Wildberries':'Ozon')),exit=n('button','Закрыть','button button-quiet');exit.type='button';exit.addEventListener('click',close);header.append(title,exit);dialog.append(header,n('p',data.range.start+' — '+data.range.end+' · '+(data.timezone==='Europe/Moscow'?'Москва':'Екатеринбург'),'campaign-note'),n('p',data.note,'campaign-note'));
+  const report=contract.articleReport(data.snapshot,data.range,Date.now(),data.timezone);if(!report)return;
   dialog.append(n('p','Размеры объединены. Все суммы без СПП; заказы включают отменённые.','campaign-note'));
 
   const scroll=n('div',undefined,'order-table-scroll article-order-scroll'),table=n('table',undefined,'order-table article-order-table'),head=n('thead'),tr=n('tr');

@@ -20,7 +20,7 @@ window.PultMarkets=(()=>{
   return s;
  };
  const date=x=>{if(typeof x==='number'&&x>40000&&x<60000)return new Date(Math.round((x-25569)*86400000)).toISOString().slice(0,10);return /^\d{4}-\d{2}-\d{2}$/.test(x??'')?x:null;};
- const yesterday=()=>{const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return new Date(Date.parse(today+'T12:00:00Z')-86400000).toISOString().slice(0,10);};
+ const yesterday=()=>{const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());return new Date(Date.parse(today+'T12:00:00Z')-86400000).toISOString().slice(0,10);};
  function range(){if(view==='campaigns'){const end=campaignEnd||snapshot?.period?.end||yesterday(),start=campaignStart||[snapshot?.period?.start||'0000-01-01',new Date(Date.parse(end)-29*86400000).toISOString().slice(0,10)].sort().at(-1);return {start,end};}const end=view==='campaigns'&&snapshot?.period?.end?snapshot.period.end:period==='today'?new Date(Date.parse(yesterday()+'T12:00:00Z')+86400000).toISOString().slice(0,10):yesterday();if(period==='today')return {start:end,end};if(period==='month')return {start:end.slice(0,7)+'-01',end};return {start:new Date(Date.parse(end)-((Number(period)||1)-1)*86400000).toISOString().slice(0,10),end};}
  function available(){return api?.hasSession()&&snapshot;}
  function advertisingExpense(r){
@@ -61,7 +61,7 @@ window.PultMarkets=(()=>{
  }
  function metric(root,label,value,hint,click){const d=n(click?'button':'article',undefined,'ozon-metric'+(click?' order-metric-button':''));if(click){d.type='button';d.addEventListener('click',click);}d.append(n('h2',label),n('strong',value));if(hint)d.append(n('small',hint));root.append(d);}
  function renderFinance(){
-  const root=$('ozon-metrics');root.replaceChildren();const f=snapshot?.finance,r=range();$('ozon-period-label').textContent=r.start+' — '+r.end+' · Екатеринбург';
+  const root=$('ozon-metrics');root.replaceChildren();const f=snapshot?.finance,r=range();$('ozon-period-label').textContent=r.start+' — '+r.end+' · Москва';
   const finance=available()?f:null;const rows=finance?.daily??[],columns=[];
   for(let i=0;i<(rows[0]?.length??0);i++){const day=date(rows[0][i]);if(day&&r.start<=day&&day<=r.end&&!columns.some(x=>x.day===day))columns.push({i,day});}
   const expected=Math.round((Date.parse(r.end)-Date.parse(r.start))/86400000)+1;
@@ -70,7 +70,7 @@ window.PultMarkets=(()=>{
   if(view==='overview'){
    const ads=advertisingExpense(r);
    const orders=window.PultOrders.summary('ozon',period),o=orders.selection;
-   metric(root,'Заказано на сумму',o?rub(o.amount_minor===null?null:o.amount_minor/100):'—',orders.note,o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Заказы, шт.',o?num(o.quantity):'—','По артикулам · отменено: '+(o?.cancelled_quantity??'—'),o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Расходы на рекламу CPC',rub(ads.value),ads.note);const profit=window.PultProfit?.calculate(finance?.profit,o,r,ads.value,orders.snapshot);metric(root,'Прогноз чистой прибыли',window.PultProfit?.money(profit?.net)??'—',profit?.net===null?profit.gaps[0]:profit?.rows.some(r=>r.kind==='Плановый выкуп (допущение)')?'Плановый выкуп 25% · нажми для расшифровки':'После расходов и ожидаемого выкупа · нажми для расшифровки',profit?()=>window.PultProfit.open(profit,orders.note):null);
+   metric(root,'Заказано на сумму',o?rub(o.amount_minor===null?null:o.amount_minor/100):'—',orders.note,o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Заказы, шт.',o?num(o.quantity):'—','По артикулам · отменено: '+(o?.cancelled_quantity??'—'),o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Расходы на рекламу CPC',rub(ads.value),ads.note);const profit=window.PultProfit?.calculate(finance?.profit,o,r,ads.value,orders.history??orders.snapshot);metric(root,'Прогноз чистой прибыли',window.PultProfit?.money(profit?.net)??'—',profit?.net===null?profit.gaps[0]:profit?.rows.some(r=>r.kind==='Плановый выкуп (допущение)')?'Плановый выкуп 25% · нажми для расшифровки':'После расходов и ожидаемого выкупа · нажми для расшифровки',profit?()=>window.PultProfit.open(profit,orders.note):null);
    $('ozon-note').textContent='Заказы не равны продажам и выкупам. Прибыль по заказам не подменяется выручкой или маржой продаж.';
   }else{
    const parts=[38,104,105,106].map(sum),margin=parts.every(Number.isFinite)?parts[0]-parts[1]-parts[2]-parts[3]:null;

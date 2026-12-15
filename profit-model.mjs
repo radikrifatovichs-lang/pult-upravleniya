@@ -7,7 +7,7 @@ const group=a=>String(a).replace(/_(?:\d+(?:[-–]\d+)?|[2-5]?X{0,2}[SML])$/i,''
 const add=(a,b)=>{for(const k of ['sales','returns','refusals'])a[k]+=b[k];return a;};
 const empty=()=>({sales:0,returns:0,refusals:0});
 export function buildProfitInputs(units,ledger,months,overheads,observedAt,paymentTreatment='expense',buyoutPolicy=null){
- const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(observedAt));
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(observedAt));
  const end=day(Date.parse(today)-DAY),start=day(Date.parse(end)-29*DAY),items={},articles={},groups={},shop=empty();let fees=0,first=null,last=null,historyStart=null;
  for(const r of ledger){const date=serial(r[15]);if(date&&date<=end)historyStart=!historyStart||date<historyStart?date:historyStart;if(!date||date<start||date>end)continue;first=!first||date<first?date:first;last=!last||date>last?date:last;
   // I/K/M: other services / FBO services / miscellaneous. Ads, commission,
@@ -32,7 +32,7 @@ function coefficient(c){const n=(c?.sales??0)+(c?.refusals??0);if(!n||c.returns>
 export function buyoutFor(inputs,article){
  const policy=inputs.buyout_policy;
  if(policy?.mode==='planned_until_month'){
-  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(inputs.observed_at));
+  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(inputs.observed_at));
   const mature=date>=policy.actual_not_before&&inputs.history_start&&inputs.history_start<=inputs.window.start&&inputs.window.available_end===inputs.window.end;
   if(!mature){
    const rate=policy.rate,observed=coefficient(inputs.shop);if(!finite(rate)||rate<=0||rate>=1||!observed)return null;

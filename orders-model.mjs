@@ -50,8 +50,14 @@ export function orderRange(period,today){
  if(period==='today')return {start:today,end:today};
  const end=shift(today,-1);return {start:shift(end,1-Number(period)),end};
 }
-export function selectOrders(s,range){
- const report=validateOrders(s);if(range.start<report.period.start||range.end>report.period.end)return null;
+export function orderView(s,zone='Asia/Yekaterinburg'){
+ const report=validateOrders(s);
+ if(zone==='Asia/Yekaterinburg')return report;
+ if(zone!=='Europe/Moscow')throw Error('unsupported_order_timezone');
+ return report.campaign_orders?{...report.campaign_orders,advertising:report.advertising}:null;
+}
+export function selectOrders(s,range,zone='Asia/Yekaterinburg'){
+ const report=orderView(s,zone);if(!report)return null;if(range.start<report.period.start||range.end>report.period.end)return null;
  const rows=new Map();let quantity=0,cancelled=0,amount=0,unpriced=0;
  for(const r of report.rows.filter(r=>range.start<=r.date&&r.date<=range.end)){
   const key=JSON.stringify([r.article,r.product_id,r.price_minor]);const row=rows.get(key)||{article:r.article,product_id:r.product_id,price_minor:r.price_minor,quantity:0,cancelled_quantity:0};row.quantity+=r.quantity;row.cancelled_quantity+=r.cancelled_quantity;rows.set(key,row);
@@ -71,8 +77,8 @@ function validateAdvertising(a){
 export function articleGroup(article,market){
  return market==='ozon'?article.replace(/_(?:3[68]|[456][02468]|7[02]|XS|S|M|L|XL|XXL|[2345]XL)$/i,''):article;
 }
-export function articleReport(snapshot,range,now=Date.now()){
- const s=validateOrders(snapshot);if(range.start<s.period.start||range.end>s.period.end)return null;
+export function articleReport(snapshot,range,now=Date.now(),zone='Asia/Yekaterinburg'){
+ const s=orderView(snapshot,zone);if(!s)return null;if(range.start<s.period.start||range.end>s.period.end)return null;
  const groups=new Map(),byId=new Map();const rowFor=article=>{if(!groups.has(article))groups.set(article,{article,quantity:0,cancelled_quantity:0,buyer_amount_minor:0,seller_amount_minor:0,unpriced_quantity:0,spend_minor:0,ad_revenue_minor:0,unallocated_minor:0,product_ids:new Set()});return groups.get(article);};
  for(const r of s.rows){const article=articleGroup(r.article_group,s.market);if(byId.has(r.product_id)&&byId.get(r.product_id)!==article)throw Error('conflicting_product_article');byId.set(r.product_id,article);
   if(r.date<range.start||r.date>range.end)continue;const g=rowFor(article);g.product_ids.add(r.product_id);g.quantity+=r.quantity;g.cancelled_quantity+=r.cancelled_quantity;
