@@ -46,21 +46,43 @@ export function campaignTotals(snapshot,range,productIds,spend,now=Date.now()){
  return {quantity,cancelled_quantity:cancelled,amount,cost:expense!==null&&quantity>0?expense/quantity:null,drr:expense!==null&&amount>0?expense/amount*100:null,observed_at:s.observed_at,reason:unknown?'Часть заказов без подтверждённой цены; общий ДРР не рассчитан.':null};
 }
 // Seller model scope is independent of the advertised-size list and stock quantities.
-export function ozonModelTotals(snapshot,range,campaign,stocks,spend,now=Date.now()){
- const missing={quantity:null,cancelled_quantity:null,amount:null,cost:null,drr:null,reason:'Полный состав размеров товара ещё не подтверждён.'};
+export function ozonModelProductIds(campaign,stocks,snapshot=null){
  const advertised=(campaign?.products??[]).map(p=>String(p.sku));
- if(snapshot?.market!=='ozon'||campaign?.products_error||campaign?.products_complete===false||!advertised.length||stocks?.scope!=='campaign_sizes_v3')return missing;
- const groups=stocks.by_campaign?.[campaign.id];if(!Array.isArray(groups)||!groups.length)return missing;
+ if(campaign?.products_error||campaign?.products_complete===false||!advertised.length||stocks?.scope!=='campaign_sizes_v3')return null;
+ const groups=stocks.by_campaign?.[campaign.id];if(!Array.isArray(groups)||!groups.length)return null;
  const ids=new Set(),bases=new Set();
  for(const g of groups){
-  if(g.error||typeof g.article!=='string'||!g.article||!Array.isArray(g.sizes)||!g.sizes.length)return missing;
-  const skus=g.sizes.map(s=>String(s.sku));if(skus.some(s=>!/^\d+$/.test(s))||!skus.some(s=>advertised.includes(s)))return missing;
+  if(g.error||typeof g.article!=='string'||!g.article||!Array.isArray(g.sizes)||!g.sizes.length)return null;
+  const skus=g.sizes.map(s=>String(s.sku));if(skus.some(s=>!/^\d+$/.test(s))||!skus.some(s=>advertised.includes(s)))return null;
   bases.add(g.article);for(const id of skus)ids.add(id);
  }
- if(advertised.some(s=>!ids.has(s)))return missing;
+ if(advertised.some(s=>!ids.has(s)))return null;
  // Include historical sizes present in Seller orders even if absent from the current catalog.
  for(const row of snapshot?.campaign_orders?.rows??[])if(bases.has(row.article.replace(/_(?:[2-9]?X{0,3}[SL]|M|[3-8][0-9])$/i,'')))ids.add(row.product_id);
- return {...campaignTotals(snapshot,range,[...ids],spend,now),scope:'all_model_sizes'};
+ return [...ids];
+}
+export function ozonModelTotals(snapshot,range,campaign,stocks,spend,now=Date.now()){
+ const ids=snapshot?.market==='ozon'?ozonModelProductIds(campaign,stocks,snapshot):null;
+ if(!ids)return {quantity:null,cancelled_quantity:null,amount:null,cost:null,drr:null,reason:'Полный состав размеров товара ещё не подтверждён.'};
+ return {...campaignTotals(snapshot,range,ids,spend,now),scope:'all_model_sizes'};
+}
+export function buyoutTotals(report,market,range,productIds,spend,now=Date.now()){
+ const unknown=reason=>({drr:null,net_minor:null,sold_quantity:null,returned_quantity:null,reason,observed_at:report?.observed_at??null});
+ if(!report||report.version!==1||report.market!==market||report.period?.timezone!=='Europe/Moscow'||report.price_basis!=='seller_before_marketplace_discount'||!Array.isArray(report.rows)||report.rows.length>50000||!Array.isArray(report.days)||!Array.isArray(productIds)||!productIds.length||productIds.some(id=>!/^\d+$/.test(String(id))))return unknown('Данные выкупов всех размеров ещё не подтверждены.');
+ const age=now-Date.parse(report.observed_at);if(!Number.isFinite(age)||age< -60000||age>90*60000)return unknown('Данные выкупов устарели.');
+ if(!DATE.test(range?.start)||!DATE.test(range?.end)||range.start>range.end||range.start<report.period.start||range.end>report.period.end)return unknown('Источник выкупов не покрывает весь период.');
+ const coverage=new Map(report.days.map(d=>[d.date,d.complete]));
+ for(let t=Date.parse(range.start);t<=Date.parse(range.end);t+=86400000)if(coverage.get(new Date(t).toISOString().slice(0,10))!==true)return unknown('Есть дни без подтверждённых данных выкупов.');
+ const ids=new Set(productIds.map(String)),seen=new Set();let net=0,sold=0,returned=0,unpriced=false;
+ for(const r of report.rows){
+  if(!DATE.test(r.date)||!/^\d+$/.test(r.product_id)||![r.sold_quantity,r.returned_quantity].every(v=>Number.isSafeInteger(v)&&v>=0)||![r.sales_minor,r.returns_minor].every(v=>v===null||Number.isSafeInteger(v)&&v>=0)||r.net_minor!==(r.sales_minor===null||r.returns_minor===null?null:r.sales_minor-r.returns_minor))throw Error('invalid_buyout_row');
+  const key=r.date+':'+r.product_id;if(seen.has(key))throw Error('duplicate_buyout_row');seen.add(key);
+  if(!ids.has(r.product_id)||r.date<range.start||r.date>range.end)continue;
+  sold+=r.sold_quantity;returned+=r.returned_quantity;if(r.net_minor===null)unpriced=true;else net+=r.net_minor;
+ }
+ if(!Number.isSafeInteger(net)||!Number.isSafeInteger(sold)||!Number.isSafeInteger(returned))throw Error('buyout_overflow');
+ const expense=typeof spend==='number'&&Number.isFinite(spend)&&spend>=0?spend:null;
+ return {drr:unpriced||expense===null||net<=0?null:expense*10000/net,net_minor:unpriced?null:net,sold_quantity:sold,returned_quantity:returned,observed_at:report.observed_at,preliminary:report.preliminary===true,reason:unpriced?'Не подтверждены цены части выкупов.':net<=0?'Выкупы за вычетом возвратов — ноль или меньше.':expense===null?'Не подтверждён расход кампании.':null};
 }
 export function orderRange(period,today){
  const shift=(date,n)=>new Date(Date.parse(date+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);

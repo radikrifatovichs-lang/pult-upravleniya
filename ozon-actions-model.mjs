@@ -8,6 +8,15 @@ export function ozonBudgetKind(c){const b=c?.budget_config;if(!b||b.currency!=='
 export function ozonControl(c){return {market:'ozon',id:String(c.id),state:c.state,type:c.advObjectType,payment:c.PaymentType,mode:c.productCampaignMode,strategy:c.productAutopilotStrategy,budget:c.budget_config??null,products_complete:c.products_complete===true,skus:(c.products??[]).map(p=>String(p.sku)).sort()};}
 export function validateOzonAction(c,a){
  if(!ozonEditable(c)||!a||typeof a!=='object'||Array.isArray(a))fail('campaign_not_editable');
+ if(a.kind==='ozon_pause'){
+  if(Object.keys(a).some(k=>k!=='kind')||c.state!=='CAMPAIGN_STATE_RUNNING')fail('invalid_pause');
+  return {kind:'ozon_pause',old_state:c.state};
+ }
+ if(a.kind==='ozon_end'){
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),d=a.to_date;
+  if(Object.keys(a).some(k=>!['kind','to_date'].includes(k))||!/^\d{4}-\d{2}-\d{2}$/.test(d??'')||!Number.isFinite(Date.parse(d+'T00:00:00Z'))||new Date(d+'T00:00:00Z').toISOString().slice(0,10)!==d||d<today||d<String(c.fromDate??'').slice(0,10)||d===String(c.toDate??'').slice(0,10))fail('invalid_end_date');
+  return {kind:'ozon_end',to_date:d,old_to_date:c.toDate??null,old_state:c.state};
+ }
  const allowed=a.kind==='ozon_budget'?['kind','budget_type','value']:a.kind==='ozon_remove_products'?['kind','skus']:[];
  if(!allowed.length||Object.keys(a).some(k=>!allowed.includes(k)))fail('invalid_action');
  if(a.kind==='ozon_budget'){
