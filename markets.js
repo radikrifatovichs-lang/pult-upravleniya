@@ -96,8 +96,24 @@ window.PultMarkets=(()=>{
   if(snapshot?.finance_error)$('ozon-note').append(n('span',' Автоматическое чтение финансовой таблицы пока недоступно.'));
  }
  function strategyText(c){return {TARGET_CIR:'Целевой расход',TARGET_BIDS:'Средняя стоимость клика',MAX_CLICKS:'Автостратегия',NO_AUTO_STRATEGY:'Без автостратегии'}[c.productAutopilotStrategy]||'Стратегия не получена';}
+ function campaignDayMetrics(c,rows){
+  const m={};for(const key of ['expense','views','clicks','toCart','orders','sales'])m[key]=c.statistics_available&&rows.length&&rows.every(r=>Number.isFinite(r[key]))?rows.reduce((sum,r)=>sum+r[key],0):null;
+  if(c.ad_order_version!==2){m.orders=null;m.sales=null;}return m;
+ }
+ function campaignDays(c,r){
+  const wrap=n('section',undefined,'ozon-day-content');wrap.append(n('h3','Статистика по дням'));
+  const scroll=n('div',undefined,'campaign-daily-scroll'),table=n('table',undefined,'campaign-daily-table');scroll.tabIndex=0;scroll.setAttribute('aria-label','Статистика Ozon по дням');
+  const head=n('thead'),groups=n('tr'),dateHead=n('th','Дата');dateHead.rowSpan=2;groups.append(dateHead);for(const [label,cols] of [['Статистика рекламы',12],['Все заказы товара',4]]){const th=n('th',label);th.colSpan=cols;th.scope='colgroup';groups.append(th);}head.append(groups);
+  const hr=n('tr');for(const label of ['Показы','Клики','CTR','Расход','Цена клика','Корзины','Оплаченные рекламные заказы','Сумма рекламных заказов','ДРР рекламы','Конверсия в заказ','Цена корзины','Расход на заказ','Заказы','Сумма заказов','Средняя цена','ДРР по заказам'])hr.append(n('th',label));head.append(hr);table.append(head);
+  const append=(root,label,m,start,end,total=false)=>{const tr=n('tr',undefined,total?'campaign-daily-total':undefined);if(total)tr.dataset.dailyTotal='true';const all=window.PultOrders?.campaignModel({start,end},c,snapshot.stocks,m.expense)??{};
+   const percent=(a,b)=>ratio(a,b)===null?'—':num(ratio(a,b)*100)+' %';
+   for(const value of [label,num(m.views),num(m.clicks),percent(m.clicks,m.views),rub(m.expense),rub(ratio(m.expense,m.clicks)),num(m.toCart),num(m.orders),orderSum(m.sales),percent(m.expense,m.sales),percent(m.orders,m.clicks),rub(ratio(m.expense,m.toCart)),rub(ratio(m.expense,m.orders)),num(all.quantity),orderSum(all.amount),rub(ratio(all.amount,all.quantity)),all.drr==null?'—':num(all.drr)+' %'])tr.append(n('td',value));root.append(tr);};
+  const rows=(c.daily??[]).filter(d=>r.start<=d.date&&d.date<=r.end),body=n('tbody');append(body,'Итого за период',campaignDayMetrics(c,rows),r.start,r.end,true);
+  for(let at=Date.parse(r.end);at>=Date.parse(r.start);at-=86400000){const day=new Date(at).toISOString().slice(0,10),weekday=new Intl.DateTimeFormat('ru-RU',{weekday:'short',timeZone:'UTC'}).format(new Date(at));append(body,day.slice(8)+'.'+day.slice(5,7)+'.'+day.slice(0,4)+' ('+weekday+')',campaignDayMetrics(c,rows.filter(x=>x.date===day)),day,day);}
+  table.append(body);scroll.append(table);wrap.append(scroll,n('p','Дни по Москве. Справа — все размеры товара, реклама и обычные заказы, включая отменённые. «—» — нет подтверждённых данных.','campaign-note'));return wrap;
+ }
  function renderCampaigns(){
-  const root=$('ozon-campaign-table'),expanded=new Set([...root.querySelectorAll('details[data-campaign-products][open]')].map(e=>e.dataset.campaignProducts));root.replaceChildren();window.PultOzonActions?.update(chosen==='ozon'?snapshot:null,commands);const campaigns=available()?snapshot.campaigns??[]:[];
+  const root=$('ozon-campaign-table'),expanded=new Set([...root.querySelectorAll('details[data-campaign-products][open]')].map(e=>e.dataset.campaignProducts)),expandedDays=new Set([...root.querySelectorAll('[data-campaign-days]:not([hidden])')].map(e=>e.dataset.campaignDays));root.replaceChildren();window.PultOzonActions?.update(chosen==='ozon'?snapshot:null,commands);const campaigns=available()?snapshot.campaigns??[]:[];
   for(const b of document.querySelectorAll('[data-ozon-list]')){b.setAttribute('aria-pressed',String(bucket===b.dataset.ozonList));b.querySelector('span').textContent=snapshot?String(campaigns.filter(c=>category(c)===b.dataset.ozonList).length):'—';}
   const q=$('ozon-search').value.trim().toLowerCase(),pay=$('ozon-payment').value;
   const selected=campaigns.filter(c=>category(c)===bucket&&(!pay||payment(c)===pay)&&(!q||[c.id,c.title,...(c.products??[]).flatMap(p=>[p.sku,p.title])].join(' ').toLowerCase().includes(q)));
@@ -109,7 +125,8 @@ window.PultMarkets=(()=>{
   for(const c of selected){const row=n('tr'),ident=n('td'),daily=(c.daily??[]).filter(s=>r.start<=s.date&&s.date<=r.end),t={};
    for(const key of ['expense','views','clicks','toCart','orders','sales','direct_orders','model_orders','direct_sales','model_sales'])t[key]=c.statistics_available&&daily.length&&daily.every(s=>Number.isFinite(s[key]))?daily.reduce((a,s)=>a+s[key],0):null;
    if(c.ad_order_version!==2){t.orders=null;t.sales=null;}
-   ident.append(n('strong',c.title),n('small','Стратегия: '+strategyText(c)),n('small','ID '+c.id));
+   const dayRow=n('tr',undefined,'ozon-day-row');dayRow.dataset.campaignDays=String(c.id);dayRow.hidden=!expandedDays.has(String(c.id));dayRow.id='ozon-campaign-days-'+c.id;const dayCell=n('td');dayCell.colSpan=12;if(!dayRow.hidden)dayCell.append(campaignDays(c,r));dayRow.append(dayCell);const title=n('button',c.title,'campaign-name');title.type='button';title.setAttribute('aria-label',c.title);title.setAttribute('aria-expanded',String(!dayRow.hidden));title.setAttribute('aria-controls',dayRow.id);title.addEventListener('click',()=>{dayRow.hidden=!dayRow.hidden;if(!dayRow.hidden&&!dayCell.firstChild)dayCell.append(campaignDays(c,r));title.setAttribute('aria-expanded',String(!dayRow.hidden));});
+   ident.append(title,n('small','Стратегия: '+strategyText(c)),n('small','ID '+c.id));
    const tags=n('div',undefined,'campaign-tags');if(c.activity?.reason==='no_promoted_products')tags.append(n('span','Неактивна — нет товаров в продвижении','campaign-tag'));tags.append(n('span',({CPC:'Оплата за клик',CPM:'Оплата за показы',CPO:'Оплата за заказ'}[payment(c)]||payment(c)||c.advObjectType),'campaign-tag'),n('span',placementsText(c),'campaign-tag'));ident.append(tags);if(c.advObjectType==='SKU'){ident.append(n('small',window.PultOzonActions?.budget(c)||'Бюджет ещё не получен'));if(window.PultOzonActions){const actions=window.PultOzonActions.statusButtons(c);actions.prepend(window.PultOzonActions.button(c));ident.append(actions);}}
    const products=n('details');products.dataset.campaignProducts=c.id;products.open=expanded.has(c.id);products.append(n('summary','Товары и показатели'),n('p','Показы: '+num(t.views)+' · CTR: '+(ratio(t.clicks,t.views)===null?'—':num(ratio(t.clicks,t.views)*100)+' %')));
    const sizeIndex=new Map();for(const g of snapshot.stocks?.by_campaign?.[c.id]??[])for(const size of g.sizes??[])sizeIndex.set(String(size.sku),{size:String(size.size),article:g.article});
@@ -130,7 +147,7 @@ window.PultMarkets=(()=>{
    const last=n('td'),tasks=(snapshot.controls??[]).filter(x=>(x.campaign_ids??[]).includes(c.id)),details=n('details');details.append(n('summary','Контроль и стратегия'));last.append(n('strong',tasks.length?'На контроле':'Бидер не подключён'));
    if(tasks.some(t=>t.last_status==='error'))last.append(n('small','Ошибка проверки','form-error'));
    for(const task of tasks)details.append(n('small',task.summary+' · '+(task.enabled?'включён':'на паузе')+' · '+scheduleText(task.schedule)),n('small','Проверка: '+when(task.last_run)));
-   details.append(n('small','Стратегия Ozon: '+strategyText(c)));last.append(details);row.append(last);body.append(row);
+   details.append(n('small','Стратегия Ozon: '+strategyText(c)));last.append(details);row.append(last);body.append(row,dayRow);
   }table.append(body);root.append(table);if(window.PultOzonActions)root.append(window.PultOzonActions.history());
   $('ozon-note').textContent='';
   for(const error of [snapshot?.statistics_error,snapshot?.history_refresh_pending?snapshot?.history_error:null,snapshot?.stocks_error])if(error)$('ozon-note').append(n('strong',error+' '));
