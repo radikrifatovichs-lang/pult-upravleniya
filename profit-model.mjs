@@ -68,7 +68,7 @@ export function forecastProfit(inputs,orders,range,ads,now=Date.now(),history=nu
  for(let t=Date.parse(range.start);t<=Date.parse(range.end);t+=DAY){const d=day(t),m=inputs.monthly?.[d.slice(0,7)];
   if(!m||![m.operating,m.payment,m.interest].every(finite)){gaps.push('Нет общехозяйственных расходов за '+d.slice(0,7));continue;}
   if(m.payment&&m.payment_treatment==='unresolved')gaps.push('Нужно уточнить статью «Оплата Ozon», чтобы не учесть её дважды');
-  const amount=m.operating-(m.payment_treatment==='topup'?m.payment:0)+m.interest;
+  const amount=m.operating-(['topup','debt_repayment'].includes(m.payment_treatment)?m.payment:0)+m.interest;
   lines.overhead+=amount/new Date(Date.UTC(Number(d.slice(0,4)),Number(d.slice(5,7)),0)).getUTCDate();
  }
  if(inputs.window.available_start>inputs.window.start)warnings.push('В месячном окне есть данные только с '+inputs.window.available_start);
@@ -77,4 +77,19 @@ export function forecastProfit(inputs,orders,range,ads,now=Date.now(),history=nu
  warnings.push('Отменённые заказы исключены из ожидаемой выручки; их логистика оценена отдельно по доле отказов ПВЗ среди месячных отмен. Резерв прочих услуг основан на фактических начислениях; прогноз предварительный.');
  const expenses=Object.entries(lines).filter(([k])=>k!=='revenue').reduce((s,[,v])=>s+v,0);
  return {net:gaps.length?null:lines.revenue-expenses,subtotal:lines.revenue-expenses,gaps:[...new Set(gaps)],warnings,lines,rows,quantity,expected,days,observed_at:inputs.observed_at,window:inputs.window};
+}
+
+// Radik, 16.12.2026: December's 40,000 RUB payment settles existing debt.
+// Apply only to the exact confirmed month and amount; retain raw P&L for audit.
+export function excludeConfirmedDebtRepayment(finance){
+ const month='2026-12',m=finance.profit?.monthly?.[month];
+ if(!m||!finite(m.payment)||m.payment===0)return finance;
+ if(m.payment_treatment==='debt_repayment')return finance;
+ if(m.payment!==40000||m.payment_treatment!=='expense'||!finite(m.operating)||m.operating<m.payment)throw Error('debt_repayment_source_changed');
+ const result=structuredClone(finance);
+ result.profit.monthly[month].payment_treatment='debt_repayment';
+ result.month_net_source=[...finance.month_net];
+ result.month_net=finance.month_net.map((net,i)=>serial(finance.month_dates[i])?.slice(0,7)===month&&finite(net)?net+m.payment:net);
+ result.debt_repayments={[month]:{amount:m.payment,source:'РР_WBOY_OZON-3.5 · P&L26 · (-) Оплата Ozon',treatment:'settlement_of_existing_debt',decision_date:'2026-12-16'}};
+ return result;
 }
