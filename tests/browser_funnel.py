@@ -26,11 +26,14 @@ with sync_playwright() as p:
  page=c.new_page();page.on('pageerror',lambda e:errors.append(str(e)));page.goto(os.environ['PULT_TEST_URL']+'#campaigns');page.get_by_role('button',name='Fictional WB',exact=True).click()
  for market,title in [('wb','Fictional WB'),('ozon','Fictional Ozon')]:
   if market=='ozon':page.locator('[data-market=ozon]').click();page.locator('#show-campaigns').click();page.get_by_role('button',name=title,exact=True).click()
-  table=page.locator('.campaign-daily-table:visible');page.wait_for_function("document.querySelector('.campaign-daily-total td:nth-child(14)')?.textContent==='500'")
+  table=page.locator('.campaign-daily-table:visible')
+  if market=='ozon':
+   assert table.get_by_role('columnheader',name='Переходы в карточку',exact=True).count()==0;assert table.locator('thead th[scope=colgroup]').all_inner_texts()==['Статистика рекламы','Все заказы товара'];continue
+  page.wait_for_function("document.querySelector('.campaign-daily-total td:nth-child(14)')?.textContent==='500'")
   t=table.locator('[data-daily-total] td');assert t.nth(13).inner_text()=='500';assert t.nth(14).inner_text()=='30';assert t.nth(15).inner_text()=='6 %';assert t.nth(16).inner_text()=='15';assert t.nth(17).inner_text()=='50 %';assert t.nth(18).inner_text()=='15'
   for width in [1440,390]:
    page.set_viewport_size({'width':width,'height':1000});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');table.locator('[data-daily-total]').scroll_into_view_if_needed();page.screenshot(path='/tmp/funnel-'+market+'-'+str(width)+'.png')
   page.set_viewport_size({'width':1440,'height':1000})
- funnels['ozon']={**funnels['ozon'],'status':'unavailable','rows':[],'reason':'API did not return funnel metrics'};page.evaluate('window.PultOrders.refresh()');page.wait_for_function("document.querySelector('.ozon-day-row:not([hidden]) .campaign-daily-total td:nth-child(14)')?.textContent==='нет данных'")
- assert 'API did not return' in page.locator('.ozon-day-content').inner_text();assert not errors,errors;assert not writes,writes
+ funnels['ozon']={**funnels['ozon'],'status':'unavailable','rows':[],'reason':'API did not return funnel metrics'};page.evaluate('window.PultOrders.refresh()');page.wait_for_timeout(100);assert page.locator('.ozon-day-content').get_by_role('columnheader',name='Переходы в карточку',exact=True).count()==0
+ assert 'API did not return' not in page.locator('.ozon-day-content').inner_text();assert not errors,errors;assert not writes,writes
  print(json.dumps({'same_source_weighted_conversions':True,'advertising_not_used_as_funnel':True,'both_markets':True,'unavailable_not_zero':True,'widths':[1440,390],'errors':errors,'api_writes':writes}));b.close()

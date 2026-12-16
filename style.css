@@ -346,3 +346,5 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
 
 .campaign-daily-table{min-width:2450px}.campaign-daily-table td:nth-child(14),.campaign-daily-table td:nth-child(15){font-variant-numeric:tabular-nums}
 .campaign-daily{width:calc(100vw - 96px);max-width:100%}@media(max-width:650px){.campaign-daily,.ozon-day-content{width:calc(100vw - 64px)}}
+
+.ozon-day-content .campaign-daily-table{min-width:1900px}
