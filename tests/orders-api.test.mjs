@@ -13,3 +13,24 @@ test('a successful empty PostgREST RPC response remains successful; bad totals c
  const response=await send({operation:'publish',market:'wb',snapshot:snapshot()});assert.equal(response.status,200);assert.equal((await response.json()).ok,true);assert.equal(writes,1);const bad=snapshot();bad.totals.quantity=1;assert.equal((await send({operation:'publish',market:'wb',snapshot:bad})).status,503);assert.equal(writes,1);
  assert.equal((await h(new Request('https://api.local/',{method:'POST',headers:{'x-worker-token':worker,Origin:'https://untrusted.local'},body:'{}'}))).status,403);
 });
+
+test('private publisher preserves validated Moscow campaign orders and rejects a foreign market view',async()=>{
+ let saved;const h=createHandler(env,async(url,options)=>{if(url.includes('worker_token_hash'))return Response.json([{worker_token_hash:await hash(worker)}]);if(url.endsWith('/rpc/pult_order_publish')){saved=JSON.parse(options.body);return new Response(null,{status:204});}throw Error('unexpected route');});
+ const s=snapshot();s.campaign_orders={...structuredClone(s),period:{...s.period,timezone:'Europe/Moscow'}};const send=()=>h(new Request('https://api.local/',{method:'POST',headers:{'x-worker-token':worker},body:JSON.stringify({operation:'publish',market:'wb',snapshot:s})}));
+ assert.equal((await send()).status,200);assert.equal(saved.p_payload.campaign_orders.period.timezone,'Europe/Moscow');s.campaign_orders.market='ozon';assert.equal((await send()).status,503);
+});
+
+test('WB sales worker publishes only a bounded preliminary aggregate; owner cannot invoke it',async()=>{
+ let writes=0;const h=createHandler(env,async(url,opt)=>{if(url.includes('worker_token_hash'))return Response.json([{worker_token_hash:await hash(worker)}]);if(url.endsWith('/rpc/pult_order_sales_publish')){writes++;return Response.json(true);}throw Error('unexpected');});
+ const fields=Object.fromEntries(['revenue-before','revenue','commission','cost','tax','acquiring','storage','logistics','operations','ads','penalties','margin','net'].map(k=>[k,null]));
+ const s={date:'2026-12-14',timezone:'Asia/Yekaterinburg',observed_at:new Date().toISOString(),quantity:2,returns_quantity:0,preliminary:true,fields,gaps:['Цена дополняется'],basis:'Test'};
+ const send=(snapshot,market='wb')=>h(new Request('https://api.local/',{method:'POST',headers:{'x-worker-token':worker},body:JSON.stringify({operation:'sales_publish',market,snapshot})}));
+ assert.equal((await send(s)).status,200);assert.equal(writes,1);assert.equal((await send({...s,buyer_name:'private'})).status,400);assert.equal((await send(s,'ozon')).status,400);assert.equal(writes,1);
+});
+
+test('funnel publication uses existing worker authentication and rejects foreign scope/bad data',async()=>{
+ let writes=0;const h=createHandler(env,async(url,opt)=>{if(url.includes('worker_token_hash'))return Response.json([{worker_token_hash:await hash(worker)}]);if(url.endsWith('/rpc/pult_funnel_publish')){writes++;return Response.json(true);}throw Error('unexpected');});
+ const f={version:1,market:'wb',status:'ready',timezone:'Europe/Moscow',observed_at:new Date().toISOString(),source:'fictional funnel',reason:'',period:{start:'2026-12-15',end:'2026-12-15'},rows:[{date:'2026-12-15',product_id:'1',visits:100,carts:20,orders:10,amount:1000}]};
+ const send=(value,market='wb')=>h(new Request('https://api.local/',{method:'POST',headers:{'x-worker-token':worker},body:JSON.stringify({operation:'funnel_publish',market,funnel:value})}));
+ assert.equal((await send(f)).status,200);assert.equal(writes,1);assert.equal((await send(f,'ozon')).status,400);assert.equal((await send({...f,rows:[{...f.rows[0],visits:-1}]})).status,400);assert.equal(writes,1);
+});

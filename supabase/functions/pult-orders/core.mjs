@@ -1,4 +1,5 @@
-import {validateOrders} from '../../../orders-model.mjs';
+import {validateFunnel} from '../../../funnel-model.mjs';
+import {validateOrders,validateSalesToday} from '../../../orders-model.mjs';
 const ORIGIN='https://radikrifatovichs-lang.github.io';
 export function createHandler(env,request=fetch){return async req=>{
  const headers={'Cache-Control':'no-store','Vary':'Origin','Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, apikey, Content-Type'};
@@ -16,6 +17,22 @@ export function createHandler(env,request=fetch){return async req=>{
    if(!expected||await hash(worker)!==expected)return out({error:'worker_denied'},403);
    const raw=await req.text();if(raw.length>6000000)return out({error:'too_large'},413);const b=JSON.parse(raw);
    if(!['wb','ozon'].includes(b.market))return out({error:'invalid_market'},400);
+   if(b.operation==='funnel_state')return out({funnel:(await rest('pult_funnel_snapshot?market=eq.'+b.market+'&select=payload'))[0]?.payload??null});
+   if(b.operation==='funnel_publish'){
+    let f;try{f=validateFunnel(b.funnel);}catch{return out({error:'invalid_funnel'},400);}
+    if(f.market!==b.market||Math.abs(Date.now()-Date.parse(f.observed_at))>600000)return out({error:'stale_funnel'},400);
+    const written=await rest('rpc/pult_funnel_publish','POST',{p_market:b.market,p_payload:f});return out({ok:true,written,observed_at:f.observed_at});
+   }
+   if(b.operation==='sales_publish'){
+    if(b.market!=='wb')return out({error:'sales_market_denied'},400);
+    let s;try{s=validateSalesToday(b.snapshot);}catch{return out({error:'invalid_sales'},400);}
+    const age=Date.now()-Date.parse(s.observed_at);if(age< -60000||age>600000)return out({error:'stale_sales'},400);
+    const published=await rest('rpc/pult_order_sales_publish','POST',{p_payload:s});return out({ok:published===true,observed_at:s.observed_at});
+   }
+   if(b.operation==='sources'){
+    if(b.market==='wb'){const p=(await rest('pult_campaign_snapshot?id=eq.1&select=payload'))[0]?.payload;return out({items:(p?.items??[]).map(c=>({id:c.id,status:c.status,products:(c.products??[]).map(p=>({nm_id:p.nm_id,vendor_code:p.vendor_code,advertised:p.advertised!==false}))}))});}
+    const p=(await rest('pult_market_snapshot?market=eq.ozon&select=payload'))[0]?.payload;return out({campaigns:(p?.campaigns??[]).map(c=>({id:c.id,advObjectType:c.advObjectType,products_error:c.products_error,products:(c.products??[]).map(p=>({sku:p.sku,article:p.article}))}))});
+   }
    if(b.operation==='publish'){
     const s=validateOrders(b.snapshot);const age=Date.now()-Date.parse(s.observed_at);if(s.market!==b.market||age< -60000||age>600000)return out({error:'stale_snapshot'},400);
     await rest('rpc/pult_order_publish','POST',{p_market:b.market,p_payload:s});return out({ok:true,market:b.market,observed_at:s.observed_at,totals:s.totals});
@@ -30,6 +47,7 @@ export function createHandler(env,request=fetch){return async req=>{
   if([401,403].includes(auth.status))return out({error:'sign_in_required'},401);if(!auth.ok)return out({error:'auth_unavailable'},503);if((await auth.json()).id!==env('PULT_OWNER_ID'))return out({error:'account_denied'},403);
   const market=new URL(req.url).searchParams.get('market');if(!['wb','ozon'].includes(market))return out({error:'invalid_market'},400);
   const row=(await rest('pult_order_snapshot?market=eq.'+market+'&select=payload,last_error,last_attempt'))[0];
-  return out({market,snapshot:row?.payload??null,last_error:row?.last_error??null,last_attempt:row?.last_attempt??null});
+  let funnel=null;try{funnel=(await rest('pult_funnel_snapshot?market=eq.'+market+'&select=payload'))[0]?.payload??null;}catch{/* Order reads stay available if the independent funnel is unavailable. */}
+  return out({market,snapshot:row?.payload??null,last_error:row?.last_error??null,last_attempt:row?.last_attempt??null,funnel});
  }catch(e){return out({error:'orders_unavailable'},503);}
 };}
