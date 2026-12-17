@@ -1,3 +1,5 @@
+import {applyHistoryOperations,applyMonthOperations} from '../../../wb-operations-model.mjs';
+import {readWBSalesHistory} from './wb-history.mjs';
 const SITE_ORIGIN = "https://radikrifatovichs-lang.github.io";
 const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -6,7 +8,7 @@ const forecastRanges = [25, 47, 62, 74, 123, 46, 118, 122]
   .map((row) => `'Дневной (РНП)'!G${row}:BR${row}`);
 const salesRows = [9, 10, 11, 12, 18, 25, 27, 28, 32, 68, 94];
 const salesRanges = salesRows.map((row) => `'Недельная динамика'!E${row}:U${row}`);
-const monthRanges = ["'P&L26'!C3:Y3", "'P&L26'!C175:Y175"];
+const monthRanges = ["'P&L26'!C3:Y3", "'P&L26'!C175:Y175", "'P&L26'!C131:Y131"];
 
 function base64url(bytes) {
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
@@ -85,11 +87,15 @@ export function createHandler(env, request = fetch) {
     try {
       const sheetId = env("GOOGLE_SHEET_ID");
       if (!/^[\w-]{1,128}$/.test(sheetId ?? "")) return json({ error: "service_unconfigured" }, 503);
+      let ledger = null;
+      const serviceKey=env("SUPABASE_SERVICE_ROLE_KEY");
+      if(serviceKey){const r=await request(projectUrl+'/rest/v1/pult_wb_operations_state?id=eq.1&select=*',{headers:{apikey:serviceKey,Authorization:'Bearer '+serviceKey},signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('operations_unavailable');ledger=(await r.json())[0]??null;}
       const token = await googleToken();
       const url = new URL(`https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values:batchGet`);
       const ranges = [...forecastRanges, ...salesRanges, ...monthRanges];
       for (const range of ranges) url.searchParams.append("ranges", range);
       url.searchParams.set("valueRenderOption", "UNFORMATTED_VALUE");
+      const salesHistory = readWBSalesHistory(request, token, sheetId).catch(() => ({ records: [], source: 'Дневные отчёты реализации WB', error: 'Не удалось загрузить дневные отчёты реализации.' }));
       const response = await request(url, {
         headers: { Authorization: "Bearer " + token }, signal: AbortSignal.timeout(20000),
       });
@@ -103,8 +109,8 @@ export function createHandler(env, request = fetch) {
       salesRows.forEach((row, index) => { salesValues[row - 9] = result[salesOffset + index].values[0] ?? []; });
       return json({
         forecast: { valueRanges: result.slice(0, salesOffset) },
-        sales: { values: salesValues },
-        month: { valueRanges: result.slice(salesOffset + salesRows.length) },
+        sales: { ...applyHistoryOperations(await salesHistory,ledger), values: salesValues },
+        month: { valueRanges: applyMonthOperations(result.slice(salesOffset + salesRows.length,salesOffset + salesRows.length+2),result[salesOffset + salesRows.length+2]?.values?.[0]??[],ledger) },
       }, 200);
     } catch {
       return json({ error: "sheet_unavailable" }, 502);

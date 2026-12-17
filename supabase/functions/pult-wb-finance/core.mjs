@@ -1,3 +1,4 @@
+import {withLedger,ledgerSummary} from '../../../wb-operations-model.mjs';
 import {validateParams,calculateWB,compareWB} from '../../../wb-finance-model.mjs';
 const ORIGIN='https://radikrifatovichs-lang.github.io';
 export function createHandler(env,request=fetch){return async req=>{
@@ -19,30 +20,33 @@ export function createHandler(env,request=fetch){return async req=>{
    if(!r.ok)return out({error:r.status===401?'sign_in_required':'auth_unavailable'},r.status===401?401:503);if((await r.json()).id!==owner)return out({error:'account_denied'},403);actor=owner;
   }
   const state=(await rest('pult_wb_finance_state?id=eq.1&select=*'))[0];if(!state)return out({error:'unconfigured'},503);
+  const ledger=(await rest('pult_wb_operations_state?id=eq.1&select=*'))[0]??null;
+  const calculationParams=withLedger(state.parameters,ledger);
   if(req.method==='POST'){
    const raw=await req.text();if(raw.length>4000000)return out({error:'too_large'},413);const b=JSON.parse(raw);
    if(b.operation==='parameters_save'){
     if(worker&&state.revision!==0)return out({error:'initial_import_only'},409);
+    if(ledger?.active&&JSON.stringify(b.parameters?.settings?.filter(x=>x.key==='monthly_operations'))!==JSON.stringify(state.parameters.settings.filter(x=>x.key==='monthly_operations')))return out({error:'operations_from_ledger'},409);
     let p;try{p=validateParams(b.parameters);}catch{return out({error:'invalid_parameters'},400);}
     if(!Number.isSafeInteger(b.expected_revision)||!/^[-0-9a-f]{36}$/i.test(b.request_id??''))return out({error:'invalid_request'},400);
     const revision=await rest('rpc/pult_wb_parameters_save','POST',{p_parameters:p,p_expected:b.expected_revision,p_actor:actor,p_request_id:b.request_id});return out({ok:true,revision});
    }
    if(worker&&b.operation==='inputs_publish'){
     if(!b.inputs||b.inputs.timezone!=='Asia/Yekaterinburg'||!Number.isFinite(Date.parse(b.inputs.observed_at))||Math.abs(Date.now()-Date.parse(b.inputs.observed_at))>600000)return out({error:'stale_inputs'},400);
-    try{calculateWB(state.parameters,b.inputs,null);}catch{return out({error:'invalid_inputs'},400);}
+    try{calculateWB(calculationParams,b.inputs,null);}catch{return out({error:'invalid_inputs'},400);}
     if(state.inputs&&state.inputs.observed_at>b.inputs.observed_at)return out({error:'older_inputs'},409);
     await rest('pult_wb_finance_state?id=eq.1','PATCH',{inputs:b.inputs});return out({ok:true,observed_at:b.inputs.observed_at});
    }
-   if(worker&&b.operation==='report'){const ad=(await rest('pult_order_snapshot?market=eq.wb&select=payload'))[0]?.payload?.advertising;return out({calculation:state.inputs?calculateWB(state.parameters,state.inputs,ad):null});}
+   if(worker&&b.operation==='report'){const ad=(await rest('pult_order_snapshot?market=eq.wb&select=payload'))[0]?.payload?.advertising;return out({calculation:state.inputs?calculateWB(calculationParams,state.inputs,ad):null});}
    if(worker&&b.operation==='state')return out({revision:state.revision,parameters:state.parameters,inputs:state.inputs});
    return out({error:'operation_denied'},403);
   }
   if(req.method!=='GET')return out({error:'method_not_allowed'},405);
   const ad=(await rest('pult_order_snapshot?market=eq.wb&select=payload'))[0]?.payload?.advertising;
-  const calculation=state.inputs?calculateWB(state.parameters,state.inputs,ad):null;
+  const calculation=state.inputs?calculateWB(calculationParams,state.inputs,ad):null;
   const history=await rest('pult_wb_parameter_history?select=revision,actor,changed_at&order=revision.desc&limit=100');
   const revision=new URL(req.url).searchParams.get('revision');
   const version=revision&&/^\d+$/.test(revision)?(await rest('pult_wb_parameter_history?revision=eq.'+revision+'&select=parameters,revision,changed_at'))[0]:null;
-  return out({revision:state.revision,parameters:state.parameters,history,version,calculation,comparison:calculation?compareWB(calculation,state.inputs.comparison):[],comparison_observed_at:state.inputs?.comparison?.observed_at??null});
+  return out({revision:state.revision,parameters:state.parameters,operations_ledger:ledger?.active?ledgerSummary(ledger,ledger.import_year):null,history,version,calculation,comparison:calculation?compareWB(calculation,state.inputs.comparison):[],comparison_observed_at:state.inputs?.comparison?.observed_at??null});
  }catch(e){return out({error:e.message==='revision_conflict'?'revision_conflict':'wb_finance_unavailable'},e.message==='revision_conflict'?409:503);}
 };}

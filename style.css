@@ -368,3 +368,18 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
 .wb-parameters-scroll tbody { display: table-row-group; }
 .wb-parameters-scroll tr,.wb-parameters-scroll tbody tr { display: table-row; padding: 0; }
 .wb-parameters-scroll td,.wb-parameters-scroll th { display: table-cell; }
+.wb-operations-dialog { width: min(1100px,calc(100% - 24px)); max-height: 92vh; padding: 18px; }
+.wb-operations-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.wb-operations-controls button,.wb-operations-controls input,.wb-operations-controls select { padding: 9px; max-width: 100%; }
+.wb-operation-edit { width: min(850px,calc(100% - 24px)); }
+.wb-operation-edit label { display: block; margin: 12px 0; }
+.wb-operation-edit input,.wb-operation-edit select { display: block; width: 100%; padding: 10px; }
+.wb-operation-edit button { padding: 10px; margin: 8px; }
+.wb-operations-totals { margin: 14px 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.wb-operations-totals > div { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px 12px; padding: 12px; background: var(--paper); }
+.wb-operations-totals > div + div { border-top: 1px solid var(--line); }
+.wb-operations-totals dt { font-size: 14px; overflow-wrap: anywhere; }
+.wb-operations-totals dd { margin: 0; text-align: right; font-size: 18px; font-weight: 700; white-space: nowrap; }
+.wb-operations-dialog h1 { font-size: 28px; }
+.wb-operations-dialog .wb-parameters-scroll td:first-child,.wb-operations-dialog .wb-parameters-scroll th:first-child { min-width: 100px; }
+.wb-operations-dialog .wb-parameters-scroll td:nth-child(3) { min-width: 180px; max-width: 240px; white-space: normal; }

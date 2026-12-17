@@ -14,7 +14,7 @@ export function validateParams(p){
  const unique=(key)=>{if(keys.has(key))throw Error('duplicate_parameter');keys.add(key);};
  for(const r of p.costs){if(!ids.has(r.product_id)||!/^20\d\d-(0[1-9]|1[0-2])$/.test(r.month)||!Number.isSafeInteger(r.value)||r.value<0||r.value>1000000000)throw Error('invalid_cost');unique('cost/'+r.product_id+'/'+r.month);}
  for(const r of p.norms){if(!ids.has(r.product_id)||!NORM_KEYS.includes(r.key)||!validDay(r.effective_from)||!Number.isFinite(r.value)||r.value<0||(r.key==='commission'?r.value>1:!Number.isSafeInteger(r.value)||r.value>1000000000))throw Error('invalid_norm');unique(r.key+'/'+r.product_id+'/'+r.effective_from);}
- for(const r of p.settings){if(!PARAM_KEYS.includes(r.key)||!validDay(r.effective_from)||!Number.isFinite(r.value)||r.value<0||(['vat','usn'].includes(r.key)?r.value>1:!Number.isSafeInteger(r.value)||r.value>10000000000))throw Error('invalid_setting');unique(r.key+'/'+r.effective_from);}
+ for(const r of p.settings){if(!PARAM_KEYS.includes(r.key)||!validDay(r.effective_from)||!Number.isFinite(r.value)||(r.key!=='monthly_operations'&&r.value<0)||(['vat','usn'].includes(r.key)?r.value>1:!Number.isSafeInteger(r.value)||Math.abs(r.value)>10000000000))throw Error('invalid_setting');unique(r.key+'/'+r.effective_from);}
  return p;
 }
 const validDay=d=>typeof d==='string'&&/^20\d\d-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
