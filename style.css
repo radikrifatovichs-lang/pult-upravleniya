@@ -348,3 +348,23 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
 .campaign-daily{width:calc(100vw - 96px);max-width:100%}@media(max-width:650px){.campaign-daily,.ozon-day-content{width:calc(100vw - 64px)}}
 
 .ozon-day-content .campaign-daily-table{min-width:1900px}
+
+/* Private WB parameters: table scrolls inside its panel on phones. */
+#wb-parameters-panel { padding: 20px 0; min-width: 0; }
+#wb-parameters-panel > button { margin: 6px 8px 6px 0; padding: 10px; }
+.wb-parameters-scroll { max-width: 100%; overflow-x: auto; margin: 16px 0; }
+.wb-parameters-scroll table { border-collapse: collapse; font-size: 14px; min-width: 780px; }
+.wb-parameters-scroll td,.wb-parameters-scroll th { padding: 10px; border: 1px solid #ddd; white-space: nowrap; text-align: right; }
+.wb-parameters-scroll td:first-child,.wb-parameters-scroll th:first-child { text-align: left; white-space: normal; min-width: 180px; }
+.wb-parameters-scroll button { padding: 8px; }
+.wb-param-dialog { width: min(600px,calc(100% - 32px)); max-height: 85vh; overflow: auto; border: 0; border-radius: 20px; padding: 20px; }
+.wb-param-dialog label { display: block; margin: 16px 0; }
+.wb-param-dialog input { display: block; max-width: 100%; padding: 10px; }
+.wb-param-dialog button { padding: 10px; margin: 8px; }
+.wb-param-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.view-toolbar .view-nav { flex-wrap: wrap; max-width: 100%; }
+.wb-parameters-scroll table { display: table; }
+.wb-parameters-scroll thead { display: table-header-group; position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+.wb-parameters-scroll tbody { display: table-row-group; }
+.wb-parameters-scroll tr,.wb-parameters-scroll tbody tr { display: table-row; padding: 0; }
+.wb-parameters-scroll td,.wb-parameters-scroll th { display: table-cell; }

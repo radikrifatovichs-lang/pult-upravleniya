@@ -359,6 +359,11 @@ function showSales(show) {
 }
 
 function showView(view) {
+  if (view === "parameters" && window.PultMarkets?.market() === "ozon") view = "overview";
+  byId("wb-parameters-panel").hidden = view !== "parameters";
+  byId("show-parameters").hidden = window.PultMarkets?.market() === "ozon";
+  byId("show-parameters").setAttribute("aria-pressed", String(view === "parameters"));
+  window.PultWBFinance?.show(view === "parameters");
   window.PultOrders?.close(); window.PultProfit?.close();
   let ozon = window.PultMarkets?.market() === "ozon";
   if (ozon && view === "approvals") {
@@ -386,7 +391,9 @@ function showView(view) {
 }
 
 function renderTodaySales() {
-  const s = window.PultOrders?.salesToday();
+  const report=readOwnerSession()?window.PultWBFinance?.state()?.calculation:null;
+  const apiDay=report?.records?.find(r=>r.date===dateKey());
+  const s = apiDay?{...apiDay,observed_at:report.observed_at}:window.PultOrders?.salesToday();
   byId("sales-ledger").hidden = false;
   byId("sales-net-title").textContent = "Чистая прибыль — предварительная";
   byId("sales-net-coverage").hidden = true;
@@ -467,11 +474,14 @@ function render() {
   const end = days === 0 ? dateKey() : yesterday();
   const start = days === 0 ? end : shiftDate(end, 1 - days);
   window.PultOrders?.renderWB(days === 0 ? 'today' : String(days));
-  const records = mode === "demo" ? rows : googleRows;
+  const apiReport = readOwnerSession() ? window.PultWBFinance?.state()?.calculation : null;
+  const apiRows = apiReport?.records?.filter(r=>r.date>=start&&r.date<=end);
+  const useApi = apiRows?.length === (days || 1) && (days === 0 || apiRows.every(r=>!r.gaps?.length));
+  const records = useApi ? apiReport.records.map(r=>({date:r.date,...r.fields,gaps:r.gaps})) : mode === "demo" ? rows : googleRows;
   const selected = records.filter(({ date }) => date >= start && date <= end)
     .sort((left, right) => right.date.localeCompare(left.date));
   const count = selected.length;
-  const useForecastDetails = mode === "google" && source?.format === RNP_FORMAT;
+  const useForecastDetails = useApi || mode === "google" && source?.format === RNP_FORMAT;
 
   byId("period-label").textContent = periodLabel(start, end);
   for (const toggle of document.querySelectorAll("[data-days]")) {
@@ -484,7 +494,8 @@ function render() {
   byId("open-source").textContent = readOwnerSession() ? "Аккаунт" : "Войти в Пульт";
 
   const gaps = [];
-  const costIncomplete = useForecastDetails && selected.some(missingForecastCost);
+  const apiGaps = useApi ? [...new Set(selected.flatMap(r=>r.gaps??[]))] : [];
+  const costIncomplete = useApi ? selected.some(r=>r.cost===null) : useForecastDetails && selected.some(missingForecastCost);
   if (costIncomplete) gaps.push("Себестоимость продаж не подтверждена. Прибыль пока не рассчитана.");
   for (const field of ["profit", "revenue", ...forecastDetails]) {
     const amounts = costIncomplete && ["profit", "cost"].includes(field) ? [] : selected.map((row) => row[field]).filter(Number.isInteger);
@@ -499,6 +510,15 @@ function render() {
   byId("coverage").textContent = costIncomplete ? "Расчёт неполный: не подтверждена себестоимость" : count === 0 ? "Нет данных за период"
     : count < days ? "Неполный итог · дней с данными: " + count + " из " + days + through
       : "Данные" + through;
+  if (useApi) {
+    const stale = Date.now() - Date.parse(apiReport.observed_at) > 75*60000;
+    byId("source-status").textContent = "WB API · продажи и возвраты · обновлено " + rateUpdateFormat.format(new Date(apiReport.observed_at)) + " (Екатеринбург)" + (stale ? " · данные устарели" : "");
+    document.querySelector("#overview-panel .profit h2").textContent = "Предварительная прибыль по продажам";
+    byId("coverage").textContent = apiGaps.length ? "Расчёт неполный: " + apiGaps.slice(0,3).join("; ") : "По нормативам расходов · не итог отчёта реализации";
+    byId("metric-details").hidden = false;
+    byId("metric-details").textContent = "Выкупы: " + apiRows.reduce((a,r)=>a+r.quantity,0) + " · возвраты: " + apiRows.reduce((a,r)=>a+r.returns_quantity,0) + ". Себестоимость — по месяцам. Комиссия, логистика и эквайринг — нормативы по артикулам; реклама — день Москвы. Окончательная прибыль уточняется по отчётам реализации WB.";
+    if (apiGaps.length) byId("metric-profit").textContent = "—";
+  } else document.querySelector("#overview-panel .profit h2").textContent = "Прогнозируемая прибыль с учетом рекламы";
   updateChart(records, end);
 
   byId("journal-note").textContent = mode === "demo" ? "Пробные данные хранятся в этом браузере."
@@ -512,6 +532,7 @@ function render() {
     ? "Загрузите выдуманный пример или добавьте пробную запись."
     : "Проверьте выбранный период и состояние подключения.";
   byId("records-table").hidden = count === 0;
+  if (useApi) byId("journal-note").textContent = "WB API — продажи и возвраты. Сверка с таблицей доступна в «Параметры WB».";
   renderRows(selected, useForecastDetails);
   renderSales();
 }
@@ -1445,6 +1466,7 @@ byId("retry-sales").addEventListener("click", () => {
 });
 byId("show-overview").addEventListener("click", () => showSales(false));
 byId("show-sales").addEventListener("click", () => showSales(true));
+byId("show-parameters").addEventListener("click", () => showView("parameters"));
 byId("show-controls").addEventListener("click", () => showView("controls"));
 byId("show-campaigns").addEventListener("click", () => showView("campaigns"));
 byId("show-approvals").addEventListener("click", () => showView("approvals"));
@@ -1523,10 +1545,13 @@ try {
 } catch {
   showNotice("Не удалось прочитать сохранённые записи или настройки.", true);
 }
+window.addEventListener("pult-wb-finance", () => render());
 window.addEventListener("pult-orders", () => { if (salesPeriod === "today") renderSales(); });
+window.PultWBFinance.mount({request:(body,query="")=>requestOwnerQueue(body,()=>true,"pult-wb-finance"+query),hasSession:()=>Boolean(readOwnerSession())});
 window.PultOrders.mount({request:(market,current)=>requestOwnerQueue(undefined,current,"pult-orders?market="+market),hasSession:()=>Boolean(readOwnerSession())});
 window.PultMarkets.mount({action:(body,current)=>requestOwnerQueue(body,current,"pult-markets?market=ozon"),request:(market,current)=>requestOwnerQueue(undefined,current,"pult-markets?market="+market),hasSession:()=>Boolean(readOwnerSession()),show:showView});
 window.PultCampaigns.mount({ stocks:()=>window.PultMarkets.stockState(), request: (body,current) => requestOwnerQueue(body,current,"pult-campaigns"), hasSession: () => Boolean(readOwnerSession()) });
+if(location.hash.startsWith("#parameters")) showView("parameters");
 if(location.hash.startsWith("#campaigns")) showView("campaigns");
 if(location.hash.startsWith("#controls")) showView("controls");
 window.addEventListener("hashchange", () => {if(location.hash.startsWith("#controls")) showView("controls");if(location.hash.startsWith("#campaigns")) showView("campaigns");
