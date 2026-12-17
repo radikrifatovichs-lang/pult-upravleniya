@@ -12,7 +12,7 @@ globalThis.PultFinanceCompleteness = (() => {
   if(!number(age)||age< -60000||age>90*60000||!number(financeAge)||financeAge< -60000||financeAge>90*60000)return fail('Финансовые источники устарели; итог не подтверждён.');
   if(range.start<source.period.start||range.end>source.period.end)return fail('Источник продаж не покрывает весь период.');
   const coverage=new Map(),totals=new Map(),seen=new Set(),bad=[];
-  for(const d of source.days){if(coverage.has(d.date))return fail('Повтор даты в подтверждении продаж.');coverage.set(d.date,d.complete===true);}
+  for(const d of source.days){if(coverage.has(d.date))return fail('Повтор даты в подтверждении продаж.');coverage.set(d.date,d);}
   for(const r of source.rows){
    if(!validDay(r.date)||!/^\d+$/.test(String(r.product_id))||![r.sold_quantity,r.returned_quantity,r.sales_minor,r.returns_minor].every(v=>Number.isSafeInteger(v)&&v>=0)||!Number.isSafeInteger(r.net_minor)||r.net_minor!==r.sales_minor-r.returns_minor)return fail('Не подтверждены суммы продаж или возвратов.');
    const key=r.date+':'+r.product_id;if(seen.has(key))return fail('Повтор строки в источнике продаж.');seen.add(key);
@@ -21,12 +21,27 @@ globalThis.PultFinanceCompleteness = (() => {
   const dates=finance.daily[0]??[];
   for(let t=Date.parse(range.start);t<=Date.parse(range.end);t+=DAY){
    const day=new Date(t).toISOString().slice(0,10),indices=dates.flatMap((v,i)=>sheetDay(v)===day?[i]:[]);
-   if(coverage.get(day)!==true||indices.length!==1){bad.push(day);continue;}
+   const confirmation=coverage.get(day);
+   if(confirmation?.complete!==true||!Number.isSafeInteger(confirmation.net_accrual_minor)||indices.length!==1){bad.push(day);continue;}
    const i=indices[0],sold=finance.daily[36-25]?.[i],returned=finance.daily[41-25]?.[i],revenue=finance.daily[38-25]?.[i],actual=totals.get(day)??{sold:0,returned:0,net:0};
    // Zero revenue is legitimate after returns; counts and signed net must agree.
-   if(![sold,returned,revenue].every(number)||sold!==actual.sold||returned!==actual.returned||Math.abs(Math.round(revenue*100)-actual.net)>1)bad.push(day);
+   const costs=finance.daily[104-25]?.[i],goods=finance.daily[103-25]?.[i],ads=finance.daily[106-25]?.[i];
+   // API accrual is after marketplace fees/ads, before seller cost of goods and tax.
+   const accrued=revenue-(costs-goods)-ads;
+   if(![sold,returned,revenue,costs,goods,ads].every(number)||sold!==actual.sold||returned!==actual.returned||Math.abs(Math.round(revenue*100)-actual.net)>1||Math.abs(Math.round(accrued*100)-confirmation.net_accrual_minor)>1)bad.push(day);
   }
   if(bad.length)return fail('Финансовые данные неполные или расходятся с подтверждёнными продажами за '+bad.join(', ')+'.',bad);
+  const units=Object.values(finance.profit?.items??{}),rates=new Map();
+  for(const u of units){if(![u.usn,u.vat].every(v=>number(v)&&v>=0&&v<=1)||!['УСН-доходы','Доходы'].includes(u.tax_system))return fail('Не подтверждены налоговые параметры расчёта.');rates.set(u.usn+':'+u.vat,u);}
+  if(rates.size!==1)return fail('Налоговые параметры источников требуют сверки.');
+  const rate=[...rates.values()][0],taxDays=[];
+  for(let t=Date.parse(range.start);t<=Date.parse(range.end);t+=DAY){
+   const day=new Date(t).toISOString().slice(0,10),i=dates.findIndex(v=>sheetDay(v)===day),buyer=finance.daily[39-25]?.[i],tax=finance.daily[105-25]?.[i];
+   // Existing daily-sheet formula, checked against the agreed Unit rates; do not replace it.
+   const expected=buyer/(1+rate.vat)*(rate.usn+rate.vat);
+   if(!number(buyer)||!number(tax)||Math.abs(Math.round(expected*100)-Math.round(tax*100))>1)taxDays.push(day);
+  }
+  if(taxDays.length)return fail('Налог дневного отчёта не совпадает со ставками «Юнит». Итог прибыли требует сверки.',taxDays);
   return {ready:true,reason:null,incomplete_days:[]};
  }
  return {assess};
