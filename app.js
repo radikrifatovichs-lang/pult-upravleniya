@@ -484,8 +484,10 @@ function render() {
   byId("open-source").textContent = readOwnerSession() ? "Аккаунт" : "Войти в Пульт";
 
   const gaps = [];
+  const costIncomplete = useForecastDetails && selected.some(missingForecastCost);
+  if (costIncomplete) gaps.push("Себестоимость продаж не подтверждена. Прибыль пока не рассчитана.");
   for (const field of ["profit", "revenue", ...forecastDetails]) {
-    const amounts = selected.map((row) => row[field]).filter(Number.isInteger);
+    const amounts = costIncomplete && ["profit", "cost"].includes(field) ? [] : selected.map((row) => row[field]).filter(Number.isInteger);
     byId("metric-" + field).textContent = money(amounts.length ? amounts.reduce((total, value) => total + value, 0) : null);
     if (useForecastDetails && count && forecastDetails.includes(field) && amounts.length < days) {
       gaps.push(labels[field] + ": " + amounts.length + " из " + days + " дней");
@@ -494,7 +496,7 @@ function render() {
   byId("metric-details").textContent = gaps.join(" · ");
   byId("metric-details").hidden = gaps.length === 0;
   const through = count ? " · по " + dateFormat.format(new Date(selected[0].date)) : "";
-  byId("coverage").textContent = count === 0 ? "Нет данных за период"
+  byId("coverage").textContent = costIncomplete ? "Расчёт неполный: не подтверждена себестоимость" : count === 0 ? "Нет данных за период"
     : count < days ? "Неполный итог · дней с данными: " + count + " из " + days + through
       : "Данные" + through;
   updateChart(records, end);
@@ -681,6 +683,10 @@ function parseSheet(values, format) {
     records.push(record);
   }
   return { records: validatedRows(records, format), skipped };
+}
+
+function missingForecastCost(row) {
+  return row["revenue-before"] > 0 && (!Number.isInteger(row.cost) || row.cost === 0);
 }
 
 function parseRnpSheet(valueRanges) {
