@@ -9,6 +9,7 @@ from decimal import Decimal,ROUND_HALF_UP,InvalidOperation
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import json,sys,time,os
+from ozon_actual import summarize as summarize_finance
 MSK=ZoneInfo('Europe/Moscow')
 
 def minor(value):
@@ -119,12 +120,29 @@ def collect(market,start,end,request,credentials,wait=time.sleep):
      seen.add(nxt);cursor=nxt;wait(.5)
     else:raise ValueError('accrual_pagination')
     parsed=ozon_rows(raw,d);accrual=ozon_accrual_total(raw)
-    rows.extend(parsed);coverage.append({'date':d,'complete':True,'net_accrual_minor':accrual})
+    entry={'date':d,'complete':True,'net_accrual_minor':accrual}
+    try:entry['finance']=summarize_finance(raw)
+    except (ValueError,KeyError,TypeError) as error:entry['finance_error']=str(error)
+    rows.extend(parsed);coverage.append(entry)
    except Exception as error:coverage.append({'date':d,'complete':False,'error':type(error).__name__,'http_status':getattr(error,'code',None)})
    wait(.25)
   source='Ozon Seller /v1/finance/accrual/by-day · цена продавца до скидки площадки'
  else:raise ValueError('market')
  return {'version':1,'market':market,'observed_at':now(),'period':{'start':start,'end':end,'timezone':'Europe/Moscow'},'price_basis':'seller_before_marketplace_discount','source':source,'complete':all(d['complete'] for d in coverage),'days':coverage,'rows':rows,'preliminary':True,'mutations':0}
+
+def attach_articles(result):
+ if result.get('market')!='ozon':return result
+ try:
+  source=json.loads((Path.home()/'.hermes/state/pult-orders/ozon-latest.json').read_text());mapping={};conflicts=set()
+  if source.get('market')!='ozon':raise ValueError('article_source_market')
+  for row in source.get('rows',[]):
+   sku=str(row.get('product_id',''));article=row.get('article')
+   if not sku.isdigit() or not isinstance(article,str) or not article:continue
+   if sku in mapping and mapping[sku]!=article:conflicts.add(sku)
+   mapping[sku]=article
+  result['articles']={k:v for k,v in mapping.items() if k not in conflicts};result['articles_observed_at']=source.get('observed_at')
+ except (OSError,ValueError,TypeError):result['articles']={}
+ return result
 
 def load(market,root,start,end):
  sys.path.insert(0,str(Path.home()/'.hermes/skills/ranan-marketplaces'))
@@ -132,8 +150,8 @@ def load(market,root,start,end):
  cache=root/('buyouts-'+market+'.json');old=None
  if cache.exists():
   old=json.loads(cache.read_text());age=(datetime.now(timezone.utc)-datetime.fromisoformat(old['observed_at'])).total_seconds()
-  financial_totals=market!='ozon' or all(not d.get('complete') or type(d.get('net_accrual_minor')) is int for d in old.get('days',[]))
-  if old.get('version')==1 and financial_totals and old.get('period')=={'start':start,'end':end,'timezone':'Europe/Moscow'} and 0<=age<(3600 if old.get('complete') else 300):return old,None
+  financial_totals=market!='ozon' or all(not d.get('complete') or d.get('finance',{}).get('version')==1 for d in old.get('days',[]))
+  if old.get('version')==1 and financial_totals and old.get('period')=={'start':start,'end':end,'timezone':'Europe/Moscow'} and 0<=age<(3600 if old.get('complete') else 300):return attach_articles(old),None
  def request(url,headers,body=None):
   for attempt in range(3):
    try:
@@ -145,5 +163,5 @@ def load(market,root,start,end):
     if attempt==2 or getattr(e,'code',None) not in (429,500,502,503,504):raise
     time.sleep(21 if market=='ozon' else 61)
  try:
-  result=collect(market,start,end,request,read_credentials);save(cache,result);return result,None if result['complete'] else 'Часть дней выкупов ещё не подтверждена источником.'
+  result=attach_articles(collect(market,start,end,request,read_credentials));save(cache,result);return result,None if result['complete'] else 'Часть дней выкупов ещё не подтверждена источником.'
  except Exception as e:return old,'Не удалось обновить выкупы: '+type(e).__name__

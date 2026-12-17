@@ -1,6 +1,6 @@
-import importlib.util,unittest,os
+import importlib.util,unittest,os,sys
 from pathlib import Path
-spec=importlib.util.spec_from_file_location('buyouts',os.environ.get('PULT_BUYOUTS_SOURCE',str(Path(__file__).parents[1]/'ops/markets/buyouts.py')));b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
+path=os.environ.get('PULT_BUYOUTS_SOURCE',str(Path(__file__).parents[1]/'ops/markets/buyouts.py'));sys.path.insert(0,str(Path(path).parent));spec=importlib.util.spec_from_file_location('buyouts',path);b=importlib.util.module_from_spec(spec);spec.loader.exec_module(b)
 class BuyoutTests(unittest.TestCase):
  def test_financial_total_includes_non_product_fees_once(self):
   raw=[{'accrual_id':1,'date':'2026-12-14','total_amount':{'amount':'730','currency':'RUB'},'posting':{'products':[{'sku':1,'quantity':1,'commission':{'seller_price':{'amount':'1000','currency':'RUB'}}}]}},{'accrual_id':2,'date':'2026-12-14','total_amount':{'amount':'-50','currency':'RUB'}}]
