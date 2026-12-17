@@ -41,6 +41,7 @@ export function calculateWB(params,inputs,advertising){
   if(!inputs.complete)d.gaps.push('Неполная выборка API');
   if(!d.gaps.length){const f=d.fields;f.net=f.profit=f['revenue-before']-['commission','cost','logistics','acquiring','tax','storage','operations','ads'].reduce((a,k)=>a+f[k],0);}
   d.fields.costs=['commission','cost','logistics','acquiring','tax','storage','operations','ads'].every(k=>d.fields[k]!==null)?['commission','cost','logistics','acquiring','tax','storage','operations','ads'].reduce((a,k)=>a+d.fields[k],0):null;
+  d.fields.margin=d.fields.net!==null?d.fields.net+d.fields.operations:null;d.fields.penalties=null;
   d.gaps=[...new Set(d.gaps)];d.ads_timezone='Europe/Moscow';d.timezone=inputs.timezone;
  }
  return {observed_at:inputs.observed_at,source:'WB API — продажи и возвраты; расходы по сохранённым нормативам',preliminary:true,records:[...days.values()].sort((a,b)=>a.date.localeCompare(b.date))};
