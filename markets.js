@@ -74,9 +74,10 @@ window.PultMarkets=(()=>{
    metric(root,'Заказано на сумму',o?rub(o.amount_minor===null?null:o.amount_minor/100):'—',orders.note,o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Заказы, шт.',o?num(o.quantity):'—','По артикулам · отменено: '+(o?.cancelled_quantity??'—'),o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Расходы на рекламу CPC',rub(ads.value),ads.note);const profit=window.PultProfit?.calculate(finance?.profit,o,r,ads.value,orders.history??orders.snapshot);metric(root,'Прогноз чистой прибыли',window.PultProfit?.money(profit?.net)??'—',profit?.net===null?profit.gaps[0]:profit?.rows.some(r=>r.kind==='Плановый выкуп (допущение)')?'Плановый выкуп 25% · нажми для расшифровки':'После расходов и ожидаемого выкупа · нажми для расшифровки',profit?()=>window.PultProfit.open(profit,orders.note):null);
    $('ozon-note').textContent='Заказы не равны продажам и выкупам. Прибыль по заказам не подменяется выручкой или маржой продаж.';
   }else{
-   const parts=[38,104,105,106].map(sum),margin=parts.every(Number.isFinite)?parts[0]-parts[1]-parts[2]-parts[3]:null;
+   const completeness=window.PultFinanceCompleteness?.assess(finance,snapshot?.buyouts,r)??{ready:false,reason:'Полнота финансов ещё не подтверждена.'};
+   const parts=[38,104,105,106].map(sum),margin=completeness.ready&&parts.every(Number.isFinite)?parts[0]-parts[1]-parts[2]-parts[3]:null;
    let net=null,overhead=0,netNote='Не получены выручка или расходы за весь выбранный период.';
-   if(period==='month'&&finance){const index=finance.month_dates.findIndex(v=>date(v)===r.start);const value=finance.month_net[index];if(typeof value==='number')net=value;netNote='P&L26 · строка «Чистая прибыль», весь календарный месяц';}
+   if(period==='month'&&finance&&completeness.ready){const index=finance.month_dates.findIndex(v=>date(v)===r.start);const value=finance.month_net[index];if(typeof value==='number')net=value;netNote='P&L26 · строка «Чистая прибыль», весь календарный месяц';}
    else if(Number.isFinite(margin)){
     const gaps=new Set();for(let at=Date.parse(r.start);at<=Date.parse(r.end);at+=86400000){const day=new Date(at).toISOString().slice(0,10),m=finance?.profit?.monthly?.[day.slice(0,7)];
      if(!m||![m.operating,m.payment,m.interest].every(Number.isFinite)||!['expense','topup','debt_repayment'].includes(m.payment_treatment)){gaps.add(day.slice(0,7));continue;}
@@ -85,10 +86,12 @@ window.PultMarkets=(()=>{
     if(!gaps.size){net=margin-overhead;netNote='Общие расходы и проценты: '+rub(overhead)+' — доля месяца (оценка).';}
     else netNote='Не получены общие расходы P&L за '+[...gaps].join(', ')+'.';
    }
+   if(!completeness.ready)netNote=completeness.reason;
    if(finance?.debt_repayments?.[r.start.slice(0,7)])netNote+=' Погашение долга 40 000 ₽ исключено из расходов прибыли.';
    metric(root,'Чистая прибыль',rub(net),'Вычтены все затраты маржи, операционные расходы и проценты. '+netNote);
-   for(const [label,row] of [['Маржа после рекламы и налогов',54],['Выручка до СПП',38],['Выручка после СПП',39],['Комиссия Ozon',98],['Логистика',96],['Реклама по начислениям',106],['Себестоимость продаж',103],['Налоги',105],['Продажи, шт.',36],['Возвраты, шт.',41]])metric(root,label,label.endsWith('шт.')?num(sum(row)):rub(row===54?margin:sum(row)),label.startsWith('Маржа')?'Вычтены: себестоимость, комиссия, логистика, эквайринг, услуги Ozon, реклама и налоги.':null);
+   for(const [label,row] of [['Маржа после рекламы и налогов',54],['Выручка до СПП',38],['Выручка после СПП',39],['Комиссия Ozon',98],['Логистика',96],['Реклама по начислениям',106],['Себестоимость продаж',103],['Налоги',105],['Продажи, шт.',36],['Возвраты, шт.',41]]){const value=!completeness.ready&&[36,38,39,41,103,105].includes(row)?null:row===54?margin:sum(row);metric(root,label,label.endsWith('шт.')?num(value):rub(value),label.startsWith('Маржа')?'Вычтены: себестоимость, комиссия, логистика, эквайринг, услуги Ozon, реклама и налоги.':null);}
    $('ozon-note').textContent='Источник: РР_WBOY_OZON-3.5 · «Дневной (РНП)». Месячная чистая прибыль — «P&L26», строка «Чистая прибыль», с исключением подтверждённого погашения долга. «—» означает, что подтверждённых данных за весь выбранный период нет. Маржа = выручка до СПП − все расходы на продажи − налоги − реклама по начислениям. Дни без выручки также учитывают расходы. За короткий период чистая прибыль — оценка с долей месячных общих расходов; за месяц — значение P&L.';
+   if(!completeness.ready)$('ozon-note').prepend(n('strong',completeness.reason+' Итог прибыли пока не подтверждён. '));
   }
   if(view==='sales'&&period==='today')$('ozon-note').append(n('span',' Данные за сегодня предварительные: день ещё не завершён, продажи и начисления могут дополняться. Источник перечитывается каждый час.'));
   if(finance&&(finance.scope?.[0]!=='Все группы'||String(finance.scope?.[4]).toLowerCase()!=='итого'))$('ozon-note').append(n('strong',' Внимание: в исходной таблице выбран отдельный фильтр. Показатели относятся только к нему.'));
