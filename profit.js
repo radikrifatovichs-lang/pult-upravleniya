@@ -4,12 +4,12 @@ window.PultProfit=(()=>{
  const n=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
  const money=x=>Number.isFinite(x)?new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0}).format(x):'—';
  const percent=x=>new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1}).format(x);
- const labels={revenue:'Ожидаемая выручка до скидки площадки',cost:'Себестоимость с фулфилментом',commission:'Комиссия Ozon',acquiring:'Эквайринг',forward:'Доставка',reverse:'Обратная логистика и возвраты',cancelled_logistics:'Логистика уже отменённых — оценка',taxes:'НДС и УСН',advertising:'Реклама CPC по API',other:'Хранение, услуги FBO и прочие услуги — резерв',overhead:'Общие расходы и проценты — доля месяца'};
+ const labels={revenue:'Ожидаемая выручка до скидки площадки',cost:'Себестоимость с фулфилментом',commission:'Комиссия Ozon',acquiring:'Эквайринг',forward:'Доставка',reverse:'Обратная логистика и возвраты',cancelled_logistics:'Логистика уже отменённых — оценка',taxes:'НДС и УСН',advertising:'Реклама CPC по API',other:'Хранение, услуги FBO и прочие услуги — резерв',overhead:'Проценты по займам — доля месяца'};
  function calculate(inputs,orders,range,ads,history){return model?.forecastProfit(inputs,orders,range,ads,Date.now(),history)??{net:null,gaps:['Загружаем расчёт…'],rows:[],lines:{},warnings:[]};}
  function close(){if(dialog?.open)dialog.close();dialog?.replaceChildren();}
  function open(result,note){
   close();if(!dialog){dialog=n('dialog');dialog.id='profit-detail-dialog';dialog.className='order-dialog';document.body.append(dialog);dialog.addEventListener('close',()=>dialog.replaceChildren());}
-  const header=n('div');header.className='order-dialog-head';const exit=n('button','Закрыть');exit.type='button';exit.className='button button-quiet';exit.onclick=close;header.append(n('h2','Прогноз чистой прибыли · Ozon'),exit);dialog.append(header,n('p',note));
+  const header=n('div');header.className='order-dialog-head';const exit=n('button','Закрыть');exit.type='button';exit.className='button button-quiet';exit.onclick=close;header.append(n('h2','Прибыль до операционных расходов · Ozon'),exit);dialog.append(header,n('p',note));
   dialog.append(n('strong',result.net===null?'Полный прогноз пока недоступен':money(result.net)));if(result.observed_at)dialog.append(n('p','Параметры расчёта: '+new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Yekaterinburg'}).format(new Date(result.observed_at))+' · Екатеринбург'));
   for(const message of result.gaps)dialog.append(n('p',message));
   const planned=result.rows.find(r=>r.kind==='Плановый выкуп (допущение)');
@@ -21,7 +21,7 @@ window.PultProfit=(()=>{
   const scroll=n('div');scroll.className='order-table-scroll';const table=n('table');table.className='order-table';const head=n('thead'),row=n('tr');for(const label of ['Артикул','Без отмен, шт.','Выкуп','Ожидается, шт.','Источник коэффициента'])row.append(n('th',label));head.append(row);table.append(head);const tb=n('tbody');
   for(const r of result.rows){const tr=n('tr');for(const value of [r.article,String(r.quantity),Number.isFinite(r.rate)?percent(r.rate):'—',Number.isFinite(r.expected)?r.expected.toFixed(1):'—',r.missing?.join(', ')||(r.sample===null?r.kind+' · задано владельцем':r.kind+' · '+r.sample+' завершённых')])tr.append(n('td',value));tb.append(tr);}table.append(tb);scroll.append(table);dialog.append(scroll);
   for(const warning of result.warnings)dialog.append(n('p',warning));
-  dialog.append(n('p','Резерв прочих услуг: фактические начисления I/K/M за доступные дни месячного окна, в среднем на день. Логистика, реклама, комиссия и эквайринг в этот резерв повторно не входят. Общие расходы распределены по календарным дням месяца. Это предварительная оценка, окончательная прибыль — после финансового отчёта.'));
+  dialog.append(n('p','Резерв прочих услуг: фактические начисления I/K/M за доступные дни месячного окна, в среднем на день. Логистика, реклама, комиссия и эквайринг в этот резерв повторно не входят. Операционные расходы в прогноз не включены. Проценты по займам учтены отдельно по календарным дням. Это предварительная оценка; фактическая чистая прибыль — в разделе «Продажи».'));
   dialog.showModal();
  }
  window.addEventListener('pult-session',close);

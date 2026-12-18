@@ -69,9 +69,9 @@ export function forecastProfit(inputs,orders,range,ads,now=Date.now(),history=nu
  const days=Math.round((Date.parse(range.end)-Date.parse(range.start))/DAY)+1;
  if(!finite(inputs.other_daily))gaps.push('Нет истории хранения и прочих услуг Ozon');else {const coveredDays=inputs.window.available_start?Math.max(0,Math.round((Date.parse(range.end)-Date.parse(range.start>inputs.window.available_start?range.start:inputs.window.available_start))/DAY)+1):0;lines.other=inputs.other_daily*coveredDays;}
  for(let t=Date.parse(range.start);t<=Date.parse(range.end);t+=DAY){const d=day(t),m=inputs.monthly?.[d.slice(0,7)];
-  if(!m||![m.operating,m.payment,m.interest].every(finite)){gaps.push('Нет общехозяйственных расходов за '+d.slice(0,7));continue;}
-  if(m.payment&&m.payment_treatment==='unresolved')gaps.push('Нужно уточнить статью «Оплата Ozon», чтобы не учесть её дважды');
-  const amount=m.operating-(['topup','debt_repayment'].includes(m.payment_treatment)?m.payment:0)+m.interest;
+  if(!m||!finite(m.interest)){gaps.push('Нет данных по процентам за '+d.slice(0,7));continue;}
+  // Radik18Dec: operating expenses belong to actual Sales, not the order forecast.
+  const amount=m.interest;
   lines.overhead+=amount/new Date(Date.UTC(Number(d.slice(0,4)),Number(d.slice(5,7)),0)).getUTCDate();
  }
  if(inputs.window.available_start>inputs.window.start)warnings.push('В месячном окне есть данные только с '+inputs.window.available_start);

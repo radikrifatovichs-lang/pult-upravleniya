@@ -74,7 +74,7 @@ window.PultMarkets=(()=>{
  }
  function renderFinance(){
   window.PultProducts?.snapshot(chosen,snapshot);
-  window.PultProducts?.configure('ozon-products',{market:'ozon',mode:view==='overview'?'forecast':'sales',range:range()});
+  window.PultProducts?.configure('ozon-products',{market:'ozon',forecastView:view==='overview',mode:view==='overview'?'forecast':'sales',range:range()});
   const root=$('ozon-metrics');root.replaceChildren();const r=range(),actual=view==='sales'?window.PultFinanceActual?.project(snapshot?.finance,snapshot?.buyouts,r):null,f=view==='sales'?actual?.finance:snapshot?.finance;$('ozon-period-label').textContent=r.start+' — '+r.end+' · Москва';
   const finance=available()?f:null;const rows=finance?.daily??[],columns=[];
   for(let i=0;i<(rows[0]?.length??0);i++){const day=date(rows[0][i]);if(day&&r.start<=day&&day<=r.end&&!columns.some(x=>x.day===day))columns.push({i,day});}
@@ -85,9 +85,9 @@ window.PultMarkets=(()=>{
   if(view==='overview'){
    const ads=advertisingExpense(r);
    const orders=window.PultOrders.summary('ozon',period),o=orders.selection;
-   metric(root,'Заказано на сумму',o?rub(o.amount_minor===null?null:o.amount_minor/100):'—',orders.note,o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Заказы, шт.',o?num(o.quantity):'—','По артикулам · отменено: '+(o?.cancelled_quantity??'—'),o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Расходы на рекламу CPC',rub(ads.value),ads.note);const profit=window.PultProfit?.calculate(finance?.profit,o,r,ads.value,orders.history??orders.snapshot);metric(root,'Прогноз чистой прибыли',window.PultProfit?.money(profit?.net)??'—',profit?.net===null?profit.gaps[0]:profit?.rows.some(r=>r.kind==='Плановый выкуп (допущение)')?'Плановый выкуп 25% · нажми для расшифровки':'После расходов и ожидаемого выкупа · нажми для расшифровки',profit?()=>window.PultProfit.open(profit,orders.note):null);
-   metric(root,'Себестоимость ожидаемых продаж',rub(profit?.net!=null?profit.lines.cost:null),'Себестоимость из расчёта прогноза прибыли.');metric(root,'Операционные расходы',rub(operating.value),operating.note);
-   $('ozon-note').textContent='Заказы не равны продажам и выкупам. Прибыль по заказам не подменяется выручкой или маржой продаж.';
+   metric(root,'Заказано на сумму',o?rub(o.amount_minor===null?null:o.amount_minor/100):'—',orders.note,o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Заказы, шт.',o?num(o.quantity):'—','По артикулам · отменено: '+(o?.cancelled_quantity??'—'),o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Расходы на рекламу CPC',rub(ads.value),ads.note);const profit=window.PultProfit?.calculate(finance?.profit,o,r,ads.value,orders.history??orders.snapshot);metric(root,'Прибыль до операционных расходов',window.PultProfit?.money(profit?.net)??'—',profit?.net===null?profit.gaps[0]:profit?.rows.some(r=>r.kind==='Плановый выкуп (допущение)')?'Плановый выкуп 25% · нажми для расшифровки':'После расходов и ожидаемого выкупа · нажми для расшифровки',profit?()=>window.PultProfit.open(profit,orders.note):null);
+   metric(root,'Себестоимость ожидаемых продаж',rub(profit?.net!=null?profit.lines.cost:null),'Себестоимость из расчёта прогноза прибыли.');
+   $('ozon-note').textContent='Прогноз без операционных расходов. Заказы не равны продажам и выкупам; фактическая чистая прибыль с операционными расходами — в разделе «Продажи».';
   }else{
    const completeness=finance?window.PultFinanceCompleteness?.assess(finance,snapshot?.buyouts,r)??{ready:false,reason:'Полнота финансов ещё не подтверждена.'}:{ready:false,reason:actual?.reason??'Полнота финансов ещё не подтверждена.'};
    const parts=[38,104,105,106].map(sum),margin=completeness.ready&&parts.every(Number.isFinite)?parts[0]-parts[1]-parts[2]-parts[3]:null;

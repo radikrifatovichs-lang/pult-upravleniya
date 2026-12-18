@@ -13,15 +13,15 @@ test('removed legacy payment category does not hide confirmed zero overheads',()
 test('absent legacy category does not hide real overheads or missing required cells',()=>{
  const input=rows=>buildProfitInputs([],[],[46357],rows,now).monthly['2026-12'];
  assert.equal(input([['Операционные расходы',500],['(-) Займ (Выплата процентов)',30]]).operating,500);
- for(const rows of [[['Операционные расходы',0]], [['(-) Займ (Выплата процентов)',0]], [['Операционные расходы',0],['(-) Оплата Ozon'],['(-) Займ (Выплата процентов)',0]]]){
+ for(const rows of [[['Операционные расходы',0]]]){
   const f=fixture();f.monthly={'2026-12':input(rows)};assert.equal(forecastProfit(f,orders,range,100,Date.parse(now)).net,null);
  }
 });
 test('30-day weighted coefficient from completed operations',()=>{const i=fixture(),b=buyoutFor(i,'pants_42');assert.equal(b.rate,.5);assert.equal(b.sample,20);assert.equal(b.kind,'Группа без размера');assert.deepEqual(i.window,{start:'2026-11-13',end:'2026-12-12',days:30,available_start:'2026-12-12',available_end:'2026-12-12'});});
-test('all expense categories once, actual price, and correct VAT/USN base',()=>{const r=forecastProfit(fixture(),orders,range,100,Date.parse(now));assert.deepEqual(r.gaps,[]);assert.equal(r.expected,5);assert.equal(r.lines.revenue,5000);assert.equal(r.lines.cost,1000);assert.equal(r.lines.commission,1000);assert.equal(r.lines.acquiring,120);assert.equal(r.lines.forward,500);assert.equal(r.lines.reverse,250);assert.equal(r.lines.advertising,100);assert.equal(r.lines.other,100);assert.equal(r.lines.overhead,100);assert.ok(Math.abs(r.lines.taxes-(5000-5000/1.05+5000/1.05*.07))<1e-8);assert.ok(Math.abs(r.net-(5000-3170-r.lines.taxes))<1e-8);});
-test('missing sources/taxes, stale data, ambiguous top-up prevent a false net',()=>{for(const mutate of [i=>i.items.pants_42.cost=null,i=>i.items.pants_42.tax_system='unknown',i=>i.observed_at='2026-12-01T00:00:00Z',i=>Object.assign(i.monthly['2026-12'],{payment:100,payment_treatment:'unresolved'})]){const i=fixture();mutate(i);assert.equal(forecastProfit(i,orders,range,100,Date.parse(now)).net,null);}assert.equal(forecastProfit(fixture(),orders,range,null,Date.parse(now)).net,null);});
+test('all expense categories once, actual price, and correct VAT/USN base',()=>{const r=forecastProfit(fixture(),orders,range,100,Date.parse(now));assert.deepEqual(r.gaps,[]);assert.equal(r.expected,5);assert.equal(r.lines.revenue,5000);assert.equal(r.lines.cost,1000);assert.equal(r.lines.commission,1000);assert.equal(r.lines.acquiring,120);assert.equal(r.lines.forward,500);assert.equal(r.lines.reverse,250);assert.equal(r.lines.advertising,100);assert.equal(r.lines.other,100);assert.equal(r.lines.overhead,0);assert.ok(Math.abs(r.lines.taxes-(5000-5000/1.05+5000/1.05*.07))<1e-8);assert.ok(Math.abs(r.net-(5000-3070-r.lines.taxes))<1e-8);});
+test('missing sources/taxes, stale data, ambiguous top-up prevent a false net',()=>{for(const mutate of [i=>i.items.pants_42.cost=null,i=>i.items.pants_42.tax_system='unknown',i=>i.observed_at='2026-12-01T00:00:00Z',i=>i.monthly['2026-12'].interest=null]){const i=fixture();mutate(i);assert.equal(forecastProfit(i,orders,range,100,Date.parse(now)).net,null);}assert.equal(forecastProfit(fixture(),orders,range,null,Date.parse(now)).net,null);});
 test('top-up removed from overhead, actual ads retained, negative profits supported',()=>{const i=fixture();i.monthly['2026-12']={operating:31000,payment:31000,interest:0,payment_treatment:'topup'};const r=forecastProfit(i,orders,range,100000,Date.parse(now));assert.equal(r.lines.overhead,0);assert.ok(r.net<0);});
-test('known cancellations generate no expected revenue or cost of goods',()=>{const r=forecastProfit(fixture(),{rows:[{...orders.rows[0],quantity:3,cancelled_quantity:3}]},range,100,Date.parse(now),{rows:[{date:range.end,cancelled_quantity:8}]} );assert.equal(r.expected,0);assert.equal(r.lines.revenue,0);assert.equal(r.lines.cost,0);assert.equal(r.lines.cancelled_logistics,300);assert.equal(r.net,-600);});
+test('known cancellations generate no expected revenue or cost of goods',()=>{const r=forecastProfit(fixture(),{rows:[{...orders.rows[0],quantity:3,cancelled_quantity:3}]},range,100,Date.parse(now),{rows:[{date:range.end,cancelled_quantity:8}]} );assert.equal(r.expected,0);assert.equal(r.lines.revenue,0);assert.equal(r.lines.cost,0);assert.equal(r.lines.cancelled_logistics,300);assert.equal(r.net,-500);});
 
 test('temporary assumption is explicit and switches only after date AND a full historical month',()=>{
  const i=fixture();i.buyout_policy={mode:'planned_until_month',rate:.25,actual_not_before:'2027-01-13'};
@@ -38,8 +38,8 @@ test('confirmed December debt is excluded once from forecast and monthly net; ot
  const corrected=excludeConfirmedDebtRepayment(f);
  assert.equal(corrected.profit.monthly['2026-12'].payment_treatment,'debt_repayment');
  assert.deepEqual(corrected.month_net,[30000,500]);assert.deepEqual(corrected.month_net_source,[-10000,500]);
- assert.equal(forecastProfit(corrected.profit,orders,range,100,Date.parse(now)).lines.overhead,110);
- assert.equal(forecastProfit(i,orders,range,100,Date.parse(now)).lines.overhead,43410/31); // full original 43410/31
+ assert.equal(forecastProfit(corrected.profit,orders,range,100,Date.parse(now)).lines.overhead,10);
+ assert.equal(forecastProfit(i,orders,range,100,Date.parse(now)).lines.overhead,10); // full original 43410/31
  assert.deepEqual(excludeConfirmedDebtRepayment(corrected),corrected);assert.equal(f.profit.monthly['2026-12'].payment_treatment,'expense');
 });
 test('debt decision does not apply to another month or silently classify a changed payment',()=>{
@@ -48,3 +48,5 @@ test('debt decision does not apply to another month or silently classify a chang
  i.monthly['2026-12']={operating:50000,payment:50000,interest:0,payment_treatment:'expense'};
  assert.throws(()=>excludeConfirmedDebtRepayment(f),/source_changed/);
 });
+
+test("forecast ignores operating expenses and unresolved payments, retaining interest",()=>{const i=fixture();i.monthly["2026-12"]={interest:310,payment_treatment:"unresolved"};const r=forecastProfit(i,orders,range,100,Date.parse(now));assert.deepEqual(r.gaps,[]);assert.equal(r.lines.overhead,10);});
