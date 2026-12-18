@@ -146,5 +146,9 @@ def main():
   try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
   except BlockingIOError:return
   result=collect();answer=publish({'operation':'sales_publish','market':'wb','snapshot':result});assert answer.get('ok') is True
+  sys.path.insert(0,'/srv/workspace/Приложения/pult-upravleniya/ops/finance-repair')
+  from daily_finance_reports import run as reconcile_finance
+  reconciliation=reconcile_finance()
+  if reconciliation.get('state')=='needs_review':raise RuntimeError('Financial snapshot publication needs read-only review; do not replay')
   print(json.dumps({'ok':True,'date':result['date'],'sales':result['quantity'],'returns':result['returns_quantity'],'revenue_before_minor':result['fields']['revenue-before'],'net_preliminary_minor':result['fields']['net'],'gaps':result['gaps']}))
 if __name__=='__main__':main()

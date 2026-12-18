@@ -1,5 +1,6 @@
 import {applyHistoryOperations,applyMonthOperations} from '../../../wb-operations-model.mjs';
 import {readWBSalesHistory} from './wb-history.mjs';
+import {readWBNativeBundle} from '../_shared/wb-native-finance.mjs';
 const SITE_ORIGIN = "https://radikrifatovichs-lang.github.io";
 const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -85,6 +86,8 @@ export function createHandler(env, request = fetch) {
     }
     if (user.id !== owner) return json({ error: "account_denied" }, 403);
     try {
+      const native=await readWBNativeBundle(env,request);
+      if(native?.forecast&&native.month)return json({forecast:native.forecast,sales:native.history,month:native.month},200);
       const sheetId = env("GOOGLE_SHEET_ID");
       if (!/^[\w-]{1,128}$/.test(sheetId ?? "")) return json({ error: "service_unconfigured" }, 503);
       let ledger = null;
