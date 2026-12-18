@@ -1,9 +1,10 @@
 """Read only the seven owner-approved tabs. Private input, never public site assets."""
-import sys,json,re,os,hashlib
+import sys,json,re,os,hashlib,gzip,base64
 from pathlib import Path
 from datetime import datetime,timezone,date,timedelta
 from urllib.parse import urlencode
 sys.path.insert(0,'/srv/workspace/Рабочий сбор/scripts')
+sys.path.insert(0,'/srv/workspace/Приложения/pult-upravleniya/ops/orders')
 from rnp_google import GoogleSheets,access_token,COST_BOOK,request_json
 ROOT=Path.home()/'.hermes/state/pult-finance-migration'
 TABS=[('dashboard','Дашборд'),('pnl','P&L26'),('weekly','Недельная динамика'),('daily','Дневной (РНП)'),('articles','Детализация Артикулы'),('orders','Все артикулы. ЗАКАЗЫ'),('supplier','СС RANAN KGS')]
@@ -44,6 +45,10 @@ def capture(client=None,target_dir=None):
        cells[col(j)+str(r)]=cell
   groups=[{'start':x['range']['startIndex'],'end':x['range']['endIndex'],'depth':x['depth'],'collapsed':x.get('collapsed',False)} for x in sh.get('rowGroups',[])]
   report={'id':ident,'title':title,'rows':N,'cols':M,'cells':cells,'groups':groups,'merges':sh.get('merges',[]),'frozen_rows':g.get('frozenRowCount',0),'frozen_cols':g.get('frozenColumnCount',0),'observed_at':observed,'book':meta['properties']['title'],'source_kind':'initial_table_import','source_sheet_id':sh['properties']['sheetId']}
+  if ident=='daily':
+   from collect import publish
+   bundle=publish({'operation':'rnp_capture','market':'wb'},'https://zzcxyfgjkmpehuodreeu.supabase.co/functions/v1/pult-finance-reports')['inputs']
+   report=bundle.pop('template');report['rnp_inputs_gzip']=base64.b64encode(gzip.compress(json.dumps(bundle,ensure_ascii=False,separators=(',',':')).encode(),mtime=0)).decode()
   report['financial_last_date']=last_financial_day
   if ident=='daily':report['rnp_storage_by_day']=storage_by_day
   target=destination/(ident+'-source.json');target.write_text(json.dumps(report,ensure_ascii=False,separators=(',',':')));target.chmod(0o600)

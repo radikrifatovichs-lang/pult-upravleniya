@@ -1,8 +1,10 @@
 import {OZON_REPORTS,column,validateReport} from '../../../finance-reports-model.mjs';
+import {captureRnpInputs,encodeRnpInputs} from './rnp-source.mjs';
 import {googleAssertion} from '../pult-markets/finance.mjs';
 const BOOK='1Lv-g-7DlOwwWItzruuyM_TChweMwKuVgOelvX53wOVA';
 export async function captureOzonReport(id,env,request=fetch){
  const title=OZON_REPORTS.find(([key])=>key===id)?.[1];if(!title)throw Error('invalid_ozon_report');
+ if(id==='ozon_daily'){const inputs=await captureRnpInputs('ozon',env,request),report=inputs.template;delete inputs.template;report.rnp_inputs_gzip=await encodeRnpInputs(inputs);return validateReport(report);}
  const assertion=await googleAssertion(JSON.parse(env('GOOGLE_SERVICE_ACCOUNT_JSON')??''));
  const auth=await request('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion}),signal:AbortSignal.timeout(15000)});if(!auth.ok)throw Error('source_auth_unavailable');
  const token=(await auth.json()).access_token,base='https://sheets.googleapis.com/v4/spreadsheets/'+BOOK;
