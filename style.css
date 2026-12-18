@@ -390,3 +390,5 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
 .product-table-scroll table{display:table;min-width:850px}.product-table-scroll thead{display:table-header-group;position:static;width:auto;height:auto;overflow:visible;clip-path:none}.product-table-scroll tbody{display:table-row-group}.product-table-scroll tr,.product-table-scroll tbody tr{display:table-row;padding:0}.product-table-scroll th,.product-table-scroll td{display:table-cell;position:static}.product-table-scroll td::before{content:none}.product-result>p{margin:8px 0;color:#657080}.product-result>h2{margin-top:20px}.product-grid small{line-height:1.4}
 
 #overview-panel[data-product-active="true"] #wb-order-forecast-detail{display:none}
+
+@media(max-width:600px){#wb-orders-summary .order-metric-button strong{font-size:clamp(18px,5.2vw,24px);white-space:nowrap;overflow-wrap:normal}#overview-panel .metric-strip p{white-space:nowrap;overflow-wrap:normal;font-size:21px;flex-shrink:0}}
