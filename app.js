@@ -38,7 +38,7 @@ const SALES_FIRST_ROW = 9;
 const labels = {
   profit: "Прогнозируемая прибыль с учетом рекламы", revenue: "Выручка после СПП",
   "revenue-before": "Выручка до СПП",
-  costs: "Затраты", ads: "Реклама", commission: "Комиссия WB", cost: "Себестоимость",
+  costs: "Затраты", ads: "Реклама", commission: "Комиссия WB", cost: "Себестоимость", operations: "Операционные расходы",
 };
 const salesFields = {
   margin: 68, "revenue-before": 11, revenue: 12, commission: 18, ads: 27,
@@ -325,7 +325,7 @@ function renderRows(selected, useForecastDetails) {
     header.hidden = (header.dataset.forecastColumn === "detail") !== useForecastDetails;
   }
   const columns = useForecastDetails
-    ? ["profit", "revenue-before", "revenue", "commission", "cost"]
+    ? ["profit", "revenue-before", "revenue", "commission", "cost", "operations"]
     : ["profit", "revenue", "costs", "ads"];
   const rowElements = selected.map((record) => {
     const row = document.createElement("tr");
@@ -509,6 +509,9 @@ function render() {
       gaps.push(labels[field] + ": " + amounts.length + " из " + days + " дней");
     }
   }
+  const operationAmounts=selected.map(row=>row.operations);
+  byId("metric-operations").textContent=money(operationAmounts.length===(days||1)&&operationAmounts.every(Number.isSafeInteger)?operationAmounts.reduce((sum,value)=>sum+value,0):null);
+  byId("metric-operations").title="Операционные расходы, уже учтённые в показанной прибыли за выбранный период";
   byId("metric-details").textContent = gaps.join(" · ");
   byId("metric-details").hidden = gaps.length === 0;
   const through = count ? " · по " + dateFormat.format(new Date(selected[0].date)) : "";

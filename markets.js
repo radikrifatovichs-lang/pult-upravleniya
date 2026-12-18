@@ -61,6 +61,17 @@ window.PultMarkets=(()=>{
 
  }
  function metric(root,label,value,hint,click){const d=n(click?'button':'article',undefined,'ozon-metric'+(click?' order-metric-button':''));if(click){d.type='button';d.addEventListener('click',click);}d.append(n('h2',label),n('strong',value));if(hint)d.append(n('small',hint));root.append(d);}
+ function operatingExpenses(finance,range){
+  const inputs=finance?.profit,stamp=Date.parse(inputs?.observed_at??finance?.observed_at),age=Date.now()-stamp;
+  const note='Доля месячных расходов · оценка.';
+  if(!Number.isFinite(age)||age< -60000||age>26*3600000)return {value:null,note:'Нет свежих данных операционных расходов.'};
+  let value=0;
+  for(let at=Date.parse(range.start);at<=Date.parse(range.end);at+=86400000){const day=new Date(at).toISOString().slice(0,10),m=inputs?.monthly?.[day.slice(0,7)];
+   if(!m||![m.operating,m.payment].every(Number.isFinite)||!['expense','topup','debt_repayment'].includes(m.payment_treatment))return {value:null,note:'Не подтверждены операционные расходы за '+day.slice(0,7)+'.'};
+   value+=(m.operating-(['topup','debt_repayment'].includes(m.payment_treatment)?m.payment:0))/new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7)),0)).getUTCDate();
+  }
+  return {value,note};
+ }
  function renderFinance(){
   const root=$('ozon-metrics');root.replaceChildren();const r=range(),actual=view==='sales'?window.PultFinanceActual?.project(snapshot?.finance,snapshot?.buyouts,r):null,f=view==='sales'?actual?.finance:snapshot?.finance;$('ozon-period-label').textContent=r.start+' — '+r.end+' · Москва';
   const finance=available()?f:null;const rows=finance?.daily??[],columns=[];
@@ -68,10 +79,12 @@ window.PultMarkets=(()=>{
   const expected=Math.round((Date.parse(r.end)-Date.parse(r.start))/86400000)+1;
   const sum=row=>{const vs=columns.map(c=>rows[row-25]?.[c.i]);return vs.length===expected&&vs.every(x=>typeof x==='number'&&Number.isFinite(x))?vs.reduce((a,b)=>a+b,0):null;};
   const coverage=finance?'Дней в источнике: '+columns.length+' из '+expected:'Нет доступа к финансовому источнику';
+  const operating=operatingExpenses(available()?snapshot?.finance:null,r);
   if(view==='overview'){
    const ads=advertisingExpense(r);
    const orders=window.PultOrders.summary('ozon',period),o=orders.selection;
    metric(root,'Заказано на сумму',o?rub(o.amount_minor===null?null:o.amount_minor/100):'—',orders.note,o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Заказы, шт.',o?num(o.quantity):'—','По артикулам · отменено: '+(o?.cancelled_quantity??'—'),o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Расходы на рекламу CPC',rub(ads.value),ads.note);const profit=window.PultProfit?.calculate(finance?.profit,o,r,ads.value,orders.history??orders.snapshot);metric(root,'Прогноз чистой прибыли',window.PultProfit?.money(profit?.net)??'—',profit?.net===null?profit.gaps[0]:profit?.rows.some(r=>r.kind==='Плановый выкуп (допущение)')?'Плановый выкуп 25% · нажми для расшифровки':'После расходов и ожидаемого выкупа · нажми для расшифровки',profit?()=>window.PultProfit.open(profit,orders.note):null);
+   metric(root,'Себестоимость ожидаемых продаж',rub(profit?.net!=null?profit.lines.cost:null),'Себестоимость из расчёта прогноза прибыли.');metric(root,'Операционные расходы',rub(operating.value),operating.note);
    $('ozon-note').textContent='Заказы не равны продажам и выкупам. Прибыль по заказам не подменяется выручкой или маржой продаж.';
   }else{
    const completeness=finance?window.PultFinanceCompleteness?.assess(finance,snapshot?.buyouts,r)??{ready:false,reason:'Полнота финансов ещё не подтверждена.'}:{ready:false,reason:actual?.reason??'Полнота финансов ещё не подтверждена.'};
@@ -89,7 +102,7 @@ window.PultMarkets=(()=>{
    if(!completeness.ready)netNote=completeness.reason;
    if(finance?.debt_repayments?.[r.start.slice(0,7)])netNote+=' Погашение долга 40 000 ₽ исключено из расходов прибыли.';
    metric(root,'Чистая прибыль',rub(net),(completeness.ready?'Вычтены затраты продаж, налоги, реклама, общие расходы и проценты. ':'')+netNote);
-   for(const [label,row] of [['Маржа после рекламы и налогов',54],['Выручка до СПП',38],['Выручка после СПП',39],['Комиссия Ozon',98],['Логистика',96],['Реклама по начислениям',106],['Себестоимость продаж',103],['Налоги',105],['Продажи, шт.',36],['Возвраты, шт.',41]]){const value=!completeness.ready?null:row===54?margin:sum(row);metric(root,label,label.endsWith('шт.')?num(value):rub(value),label.startsWith('Маржа')?'Вычтены: себестоимость, комиссия, логистика, эквайринг, услуги Ozon, реклама и налоги.':null);}
+   for(const [label,row] of [['Маржа после рекламы и налогов',54],['Выручка до СПП',38],['Выручка после СПП',39],['Комиссия Ozon',98],['Логистика',96],['Реклама по начислениям',106],['Себестоимость продаж',103],['Налоги',105],['Продажи, шт.',36],['Возвраты, шт.',41]]){const value=!completeness.ready?null:row===54?margin:sum(row);metric(root,label,label.endsWith('шт.')?num(value):rub(value),label.startsWith('Маржа')?'Вычтены: себестоимость, комиссия, логистика, эквайринг, услуги Ozon, реклама и налоги.':null);if(row===103)metric(root,'Операционные расходы',rub(operating.value),operating.note);}
    $('ozon-note').textContent='Продажи, возвраты и начисления — Ozon Seller API. Себестоимость и ставки налогов — «РР_WBOY_OZON-3.5», вкладка «Юнит»; общие расходы — «P&L26». Прибыль предварительная: начисления могут уточняться. Для всех периодов используется один дневной расчёт, долг повторно не вычитается. «—» означает, что подтверждённых данных недостаточно.';
    if(!completeness.ready)$('ozon-note').prepend(n('strong',completeness.reason+' Итог прибыли пока не подтверждён. '));
   }
