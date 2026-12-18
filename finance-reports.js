@@ -1,6 +1,6 @@
 'use strict';
 window.PultFinanceReports=(()=>{
- const model=import('./finance-reports-model.mjs');let api,state=null,catalog=[],id='dashboard',epoch=0,visible=false,loading=false,collapsed=new Set(),search='',limit=100,version=null,pending=null,orderPeriod='today';
+ const model=import('./finance-reports-model.mjs');let market='wb',api,state=null,catalog=[],id='dashboard',epoch=0,visible=false,loading=false,collapsed=new Set(),search='',limit=100,version=null,pending=null,orderPeriod='today';
  const pendingKey='pult:finance-reports:pending:v1',root=()=>document.getElementById('finance-reports-panel');
  const origins={site_formula:'Рассчитано на сайте',owner_site:'Ввод владельца',finance_api:'Начисления WB API',site_history_formula:'Расчёт по перенесённой истории',api_missing:'Источник ещё не подтвердил данные',initial_table_import:'Контрольный срез таблицы',daily_table_fallback:'Google Таблица · исходное значение',table_input:'Вводные из «Платное хранение»'};
  const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
@@ -11,7 +11,7 @@ window.PultFinanceReports=(()=>{
  function display(c){if(!c)return '';if(state?.mode==='google_table_mirror'&&typeof c.text==='string')return c.text;if(c.error)return c.text||'нет данных';if(c.text&&c.origin!=='site_formula'&&c.origin!=='owner_site')return c.text;if(c.v==null)return '';if(typeof c.v==='boolean')return c.v?'Да':'Нет';if(typeof c.v==='number'){if(c.format==='DATE'||c.format==='DATE_TIME'){return new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC'}).format(new Date(Date.UTC(1899,11,30)+c.v*86400000));}if(c.format==='PERCENT')return new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2,style:'percent'}).format(c.v);return new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(c.v);}return c.v;}
  async function refresh(next=id,revision=null){
   if(!api?.hasSession()){state=null;render();return;}const generation=++epoch;loading=true;id=next;version=revision;render();
-  try{const {REPORTS}=await model;const result=await api.request(undefined,'?report='+id+(revision?'&revision='+revision:''));if(generation!==epoch||!api.hasSession())return;state=result;let saved;try{saved=JSON.parse(localStorage.getItem('pult:finance:groups:'+id));}catch{}collapsed=new Set(result.report.groups.map((g,i)=>(Array.isArray(saved)?saved.includes(g.start+':'+g.end+':'+g.depth):g.collapsed)?i:null).filter(i=>i!==null));limit=100;catalog=REPORTS;loading=false;await reconcilePending(generation);if(generation===epoch)render();}
+  try{const m=await model;catalog=market==='ozon'?m.OZON_REPORTS:m.REPORTS;const result=await api.request(undefined,'?report='+id+(revision?'&revision='+revision:''));if(generation!==epoch||!api.hasSession())return;state=result;let saved;try{saved=JSON.parse(localStorage.getItem('pult:finance:groups:'+id));}catch{}collapsed=new Set(result.report.groups.map((g,i)=>(Array.isArray(saved)?saved.includes(g.start+':'+g.end+':'+g.depth):g.collapsed)?i:null).filter(i=>i!==null));limit=100;loading=false;await reconcilePending(generation);if(generation===epoch)render();}
   catch(e){if(generation!==epoch)return;loading=false;render();message('Не удалось прочитать отчёт. '+(e.status===401?'Войди в аккаунт.':'Обнови раздел. Последний полученный отчёт сохранён на экране.'));}
  }
  async function reconcilePending(generation){
@@ -51,7 +51,7 @@ window.PultFinanceReports=(()=>{
  }
  function render(){
   const r=root();if(!r)return;r.replaceChildren();r.className='finance-reports';
-  const h=node('div');h.className='finance-reports-heading';h.append(node('h1','Финансы WB'),button('Обновить отчёт',()=>refresh()));r.append(h);
+  const h=node('div');h.className='finance-reports-heading';h.append(node('h1','Финансы '+(market==='ozon'?'Ozon':'WB')),button('Обновить отчёт',()=>refresh()));r.append(h);
   if(!api?.hasSession()){r.append(node('p','Войди в аккаунт, чтобы открыть финансовые отчёты.'));return;}
   const tabs=node('nav');tabs.className='finance-report-tabs';tabs.setAttribute('aria-label','Финансовые отчёты');
   for(const [key,title] of catalog){const b=button(title,()=>{search='';void refresh(key);});b.setAttribute('aria-pressed',String(id===key));tabs.append(b);}r.append(tabs);
@@ -101,5 +101,5 @@ window.PultFinanceReports=(()=>{
   }wrap.append(table);holder.append(wrap,node('p','Показано '+Math.min(limit,displayedRows.length)+' из '+displayedRows.length+' строк. «Нет данных» означает неподтверждённое значение.'));
   if(displayedRows.length>limit)holder.append(button('Показать ещё 100 строк',()=>{limit+=100;void drawTable(report);}));
  }
- return {show(value){visible=value;if(value){render();void refresh();}},refresh,mount(options){api=options;try{pending=JSON.parse(localStorage.getItem(pendingKey));}catch{pending=null;}model.then(m=>{catalog=m.REPORTS;if(visible)render();});window.addEventListener('pult-orders',()=>{if(visible&&['orders','dashboard'].includes(id))render();});window.addEventListener('pult-session',()=>{epoch++;loading=false;state=null;document.querySelectorAll('.finance-report-dialog').forEach(x=>x.remove());if(visible){render();if(api.hasSession())void refresh();}});render();}};
+ return {show(value,nextMarket=market){if(nextMarket!==market){market=nextMarket;epoch++;state=null;search='';id=market==='ozon'?'ozon_dashboard':'dashboard';model.then(m=>{catalog=market==='ozon'?m.OZON_REPORTS:m.REPORTS;if(visible)render();});}visible=value;if(value){render();void refresh();}},refresh,mount(options){api=options;try{pending=JSON.parse(localStorage.getItem(pendingKey));}catch{pending=null;}model.then(m=>{catalog=market==='ozon'?m.OZON_REPORTS:m.REPORTS;if(visible)render();});window.addEventListener('pult-orders',()=>{if(visible&&['orders','dashboard'].includes(id))render();});window.addEventListener('pult-session',()=>{epoch++;loading=false;state=null;document.querySelectorAll('.finance-report-dialog').forEach(x=>x.remove());if(visible){render();if(api.hasSession())void refresh();}});render();}};
 })();

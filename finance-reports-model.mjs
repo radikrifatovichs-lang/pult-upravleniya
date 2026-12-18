@@ -1,9 +1,11 @@
 // Source rows are one-based; groups retain the original zero-based Sheets ranges.
 export const REPORTS=[['dashboard','Дашборд'],['pnl','P&L26'],['weekly','Недельная динамика'],['daily','Дневной (РНП)'],['articles','Детализация Артикулы'],['orders','Все артикулы. ЗАКАЗЫ'],['supplier','СС RANAN KGS']];
+export const OZON_REPORTS=[['ozon_dashboard','Дашборд'],['ozon_pnl','P&L26'],['ozon_weekly','Недельная динамика'],['ozon_daily','Дневной (РНП)'],['ozon_articles','Детализация Артикулы'],['ozon_orders','Все артикулы']];
+export const ALL_REPORTS=[...REPORTS,...OZON_REPORTS];
 export const column=n=>{let s='';for(;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;};
 export const cellKey=(r,c)=>column(c)+r;
 export function validateReport(r){
- if(!REPORTS.some(([id,title])=>id===r?.id&&title===r.title)||!Number.isInteger(r.rows)||r.rows<1||r.rows>5000||!Number.isInteger(r.cols)||r.cols<1||r.cols>200||!r.cells||typeof r.cells!=='object'||Array.isArray(r.cells)||Object.keys(r.cells).length>200000)throw Error('invalid_report');
+ if(!ALL_REPORTS.some(([id,title])=>id===r?.id&&title===r.title)||!Number.isInteger(r.rows)||r.rows<1||r.rows>5000||!Number.isInteger(r.cols)||r.cols<1||r.cols>200||!r.cells||typeof r.cells!=='object'||Array.isArray(r.cells)||Object.keys(r.cells).length>200000)throw Error('invalid_report');
  for(const [a,c] of Object.entries(r.cells)){if(!/^[A-Z]{1,3}[1-9]\d{0,3}$/.test(a)||!c||typeof c!=='object'||(c.v!=null&&!['string','number','boolean'].includes(typeof c.v))||(typeof c.v==='number'&&!Number.isFinite(c.v))||typeof(c.text??'')!=='string'||(c.text??'').length>20000||typeof(c.formula??'')!=='string'||(c.formula??'').length>30000)throw Error('invalid_cell');}
  for(const g of r.groups??[]){if(!Number.isInteger(g.start)||!Number.isInteger(g.end)||g.start<0||g.end<=g.start||g.end>r.rows||!Number.isInteger(g.depth)||g.depth<1||g.depth>8)throw Error('invalid_group');}
  return r;

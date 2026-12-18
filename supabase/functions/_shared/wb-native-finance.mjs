@@ -13,5 +13,7 @@ export async function readWBNativeBundle(env,request=fetch){
  if(pnl){const report=overlayFinancialReport(pnl.payload,days,ledger,finance.parameters),starts=[],profits=[];for(let c=3;c<=report.cols;c++){let n=c,col='';for(;n;n=Math.floor((n-1)/26))col=String.fromCharCode(65+(n-1)%26)+col;const start=report.cells[col+'3']?.v;if(typeof start==='number'){starts.push(start);profits.push(report.cells[col+'175']?.v??null);}}month={valueRanges:[{values:[starts]},{values:[profits]}],notices:report.notices??[]};}
  const forecast=finance.inputs?calculateWB(withLedger(finance.parameters,ledger),finance.inputs,ad):null;
  const ranges=forecast?[{values:[forecast.records.map(d=>d.date)]},...['revenue','net','ads','costs','revenue-before','commission','cost'].map(k=>({values:[forecast.records.map(d=>d.fields[k]===null?null:d.fields[k]/100)]}))]:null;
- return {history,forecast:forecast?{valueRanges:ranges,source:forecast.source,observed_at:forecast.observed_at}:null,month};
+ const rate=k=>finance.parameters.settings.filter(r=>r.key===k).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]?.value,vat=rate('vat'),usn=rate('usn');
+ const articleDays=days.slice(-63).map(d=>({...d,articles:d.articles.map(a=>({...a,tax:Number.isSafeInteger(a.buyer)&&Number.isFinite(vat)&&Number.isFinite(usn)?Math.round(a.buyer/(1+vat)*usn+(d.date>'2026-09-01'?a.buyer/(1+vat)*vat:0)):null}))}));
+ return {history,article_finance:{version:1,observed_at:facts.observed_at,products:finance.parameters.products,days:articleDays},article_forecast:forecast,forecast:forecast?{valueRanges:ranges,source:forecast.source,observed_at:forecast.observed_at}:null,month};
 }

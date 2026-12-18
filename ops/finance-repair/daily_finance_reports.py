@@ -54,6 +54,11 @@ def run(now=None):
  # The seven source tabs update independently of the separate existing API financial feed.
  from mirror_finance_reports import run as mirror
  result=mirror(now)
+ from mirror_ozon_reports import run as ozon_mirror
+ ozon=ozon_mirror(now)
  native=run_native(now)
- return {'state':result['state'],'mirror':result,'native_finance_feed':native}
+ from reconcile_wb_sales import run as check_sales
+ comparison=check_sales(now) if result['state'] in ['verified','already_verified'] and native['state'] in ['verified','already_verified'] else {'state':'pending_source'}
+ status='needs_review' if any(x.get('state')=='needs_review' for x in [result,native,comparison]) else comparison['state']
+ return {'state':status if ozon.get('state') in ['verified','already_verified','before_daily_time'] else ozon.get('state','pending_source'),'mirror':result,'ozon_mirror':ozon,'native_finance_feed':native,'sales_table_comparison':comparison}
 if __name__=='__main__':print(json.dumps(run(),ensure_ascii=False))

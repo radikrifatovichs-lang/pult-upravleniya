@@ -73,6 +73,8 @@ window.PultMarkets=(()=>{
   return {value,note};
  }
  function renderFinance(){
+  window.PultProducts?.snapshot(chosen,snapshot);
+  window.PultProducts?.configure('ozon-products',{market:'ozon',mode:view==='overview'?'forecast':'sales',range:range()});
   const root=$('ozon-metrics');root.replaceChildren();const r=range(),actual=view==='sales'?window.PultFinanceActual?.project(snapshot?.finance,snapshot?.buyouts,r):null,f=view==='sales'?actual?.finance:snapshot?.finance;$('ozon-period-label').textContent=r.start+' — '+r.end+' · Москва';
   const finance=available()?f:null;const rows=finance?.daily??[],columns=[];
   for(let i=0;i<(rows[0]?.length??0);i++){const day=date(rows[0][i]);if(day&&r.start<=day&&day<=r.end&&!columns.some(x=>x.day===day))columns.push({i,day});}
@@ -170,6 +172,7 @@ window.PultMarkets=(()=>{
  }
 
  function render(){
+  if(chosen==='wb')window.PultProducts?.snapshot('wb',snapshot);
   document.documentElement.dataset.marketTheme=chosen;
   const ozon=chosen==='ozon';for(const b of document.querySelectorAll('[data-market]'))b.setAttribute('aria-pressed',String(chosen===b.dataset.market));
   renderControls();if(!ozon||view==='controls')return;

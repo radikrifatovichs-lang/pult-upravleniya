@@ -1,4 +1,5 @@
-import {REPORTS,validateReport,compareReports} from '../../../finance-reports-model.mjs';
+import {ALL_REPORTS as REPORTS,validateReport,compareReports} from '../../../finance-reports-model.mjs';
+import {captureOzonReport} from './ozon-source.mjs';
 import {validateFacts} from '../../../wb-financial-facts.mjs';
 const ORIGIN='https://radikrifatovichs-lang.github.io';
 export function createHandler(env,request=fetch){return async req=>{
@@ -23,6 +24,7 @@ export function createHandler(env,request=fetch){return async req=>{
   if(id&&!REPORTS.some(([key])=>key===id))return out({error:'invalid_report'},400);
   if(req.method==='POST'){
    const text=await req.text();if(text.length>16000000)return out({error:'too_large'},413);const b=JSON.parse(text);
+   if(worker&&b.operation==='ozon_capture_report')return out({report:await captureOzonReport(b.id,env,request)});
    if(worker&&b.operation==='initial_import'){
     let p;try{p=validateReport(b.report);}catch{return out({error:'invalid_report'},400);}
     const existing=(await rest('pult_finance_reports?id=eq.'+p.id+'&select=id,source_audit'))[0];

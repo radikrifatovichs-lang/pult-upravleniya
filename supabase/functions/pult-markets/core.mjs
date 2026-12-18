@@ -1,7 +1,10 @@
+import {wbSalesBasis,wbSalesHistory} from './wb-sales.mjs';
+import {readWBNativeBundle} from '../_shared/wb-native-finance.mjs';
 import {ozonOwnerAction,ozonWorkerAction,ozonHash} from './actions.mjs';
 import {readFinance} from './finance.mjs';
+import {requestControls,workerControls,mergeControls} from './controls.mjs';
 const ORIGIN='https://radikrifatovichs-lang.github.io';
-const FINANCE_REFRESH_INTERVAL_MS=24*60*60*1000;
+const FINANCE_REFRESH_INTERVAL_MS=60*60*1000;
 async function digest(value){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value))))].map(x=>x.toString(16).padStart(2,'0')).join('');}
 export function createHandler(env,request=fetch){return async req=>{
  const headers={'Cache-Control':'no-store','Vary':'Origin','Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, apikey, Content-Type'};
@@ -18,6 +21,20 @@ export function createHandler(env,request=fetch){return async req=>{
    if(!expected||await digest(worker)!==expected)return out({error:'denied'},403);
    const raw=await req.text();if(raw.length>4000000)return out({error:'too_large'},413);
    const data=JSON.parse(raw);
+   if(data.operation?.startsWith('controls_'))return out(await workerControls(data,rest));
+   if(data.operation==='wb_sales_history')return out(await wbSalesHistory(env,request));
+   if(data.operation==='product_snapshot'&&data.market==='wb'){const native=await readWBNativeBundle(env,request);return out({article_finance:native?.article_finance??null,article_forecast:native?.article_forecast??null});}
+   if(data.operation==='wb_sales_basis')return out(await wbSalesBasis(env,request));
+   if(data.operation==='profit_snapshot'){
+    const s=(await rest('pult_market_snapshot?market=eq.ozon&select=payload'))[0]?.payload;
+    return out({finance:{profit:s?.finance?.profit??null},period:s?.period,campaigns:(s?.campaigns??[]).map(c=>({id:c.id,advObjectType:c.advObjectType,PaymentType:c.PaymentType,statistics_available:c.statistics_available,daily:c.daily})),advertising_today:s?.advertising_today});
+   }
+   if(data.operation==='refresh_finance'){
+    const previous=(await rest('pult_market_snapshot?market=eq.ozon&select=payload'))[0]?.payload;
+    if(!previous)return out({error:'no_snapshot'},409);
+    const finance=await readFinance(env,request);await rest('rpc/pult_market_write','POST',{p_market:'ozon',p_payload:{...previous,finance,finance_error:null}});
+    return out({ok:true,observed_at:finance.observed_at});
+   }
    if(data.operation?.startsWith('ozon_'))return out(await ozonWorkerAction(data,rest));
    if(data.operation==='stock_scope'){const payload=(await rest('pult_campaign_snapshot?id=eq.1&select=payload'))[0]?.payload;return out({observed_at:payload?.observed_at,campaigns:(payload?.items??[]).filter(c=>[9,11].includes(c.status)).map(c=>({id:c.id,name:c.name,products:c.products.filter(p=>p.advertised!==false).map(p=>({nm_id:p.nm_id}))}))});}
    if(!['wb','ozon'].includes(data.market)||!Array.isArray(data.snapshot?.controls)||data.snapshot.controls.length>100)return out({error:'invalid_snapshot'},400);
@@ -38,7 +55,7 @@ export function createHandler(env,request=fetch){return async req=>{
     // Preserve the previous good financial copy when Google is unavailable.
     s.finance=previous?.finance??null;
     if(data.finance_import && Array.isArray(data.finance_import.daily) && data.finance_import.source==='РР_WBOY_OZON-3.5' && Math.abs(Date.now()-Date.parse(data.finance_import.observed_at))<300000)s.finance=data.finance_import;s.finance_error=previous?.finance_error??null;
-    if(data.refresh_finance===true||!s.finance||Date.now()-Date.parse(s.finance.observed_at)>FINANCE_REFRESH_INTERVAL_MS){try{s.finance=await readFinance(env,request);s.finance_error=null;}catch(e){s.finance_error=/^sheet_http_\d+$/.test(e.message)?e.message:'finance_unavailable';}}
+    if(data.refresh_finance===true||!s.finance||!s.finance.profit||!Number.isFinite(Date.parse(s.finance.observed_at))||Math.floor(Date.now()/FINANCE_REFRESH_INTERVAL_MS)>Math.floor(Date.parse(s.finance.observed_at)/FINANCE_REFRESH_INTERVAL_MS)){try{s.finance=await readFinance(env,request);s.finance_error=null;}catch(e){s.finance_error=/^sheet_http_\d+$/.test(e.message)?e.message:'finance_unavailable';}}
    }
    if(s.selfcheck&&data.market==='ozon'){s.selfcheck.checks.finance=!!s.finance&&!s.finance_error;s.selfcheck.passed=Object.values(s.selfcheck.checks).every(x=>x===true);if(!s.selfcheck.checks.finance)s.selfcheck.issues.push('Автоматическое чтение финансов Ozon недоступно');}
    await rest('rpc/pult_market_write','POST',{p_market:data.market,p_payload:s});
@@ -50,9 +67,11 @@ export function createHandler(env,request=fetch){return async req=>{
   const r=await request(base+'/auth/v1/user',{headers:{Authorization:auth,apikey:env('SUPABASE_ANON_KEY')},signal:AbortSignal.timeout(10000)});
   if([401,403].includes(r.status))return out({error:'sign_in_required'},401);if(!r.ok)return out({error:'auth_unavailable'},503);
   if((await r.json()).id!==env('PULT_OWNER_ID'))return out({error:'account_denied'},403);
-  if(req.method==='POST'){const raw=await req.text();if(raw.length>100000)return out({error:'too_large'},413);let b;try{b=JSON.parse(raw);}catch{return out({error:'invalid_json'},400);}return out(await ozonOwnerAction(b,rest));}
+  if(req.method==='POST'){const raw=await req.text();if(raw.length>100000)return out({error:'too_large'},413);let b;try{b=JSON.parse(raw);}catch{return out({error:'invalid_json'},400);}if(b.operation==='controls_refresh')return out(await requestControls(b,rest));return out(await ozonOwnerAction(b,rest));}
   const market=new URL(req.url).searchParams.get('market');if(!['wb','ozon'].includes(market))return out({error:'invalid_market'},400);
-  const snapshot=(await rest('pult_market_snapshot?market=eq.'+market+'&select=payload'))[0]?.payload??null;
+  const previousSnapshot=(await rest('pult_market_snapshot?market=eq.'+market+'&select=payload'))[0]?.payload??null;
+  let snapshot=await mergeControls(previousSnapshot?{...previousSnapshot,__market:market}:null,rest);
+  if(market==='wb'){try{const native=await readWBNativeBundle(env,request);if(native)snapshot={...snapshot,article_finance:native.article_finance,article_forecast:native.article_forecast};}catch{snapshot={...snapshot,article_finance_error:'Детализация финансов по товарам временно недоступна.'};}}
   const commands=market==='ozon'?(await rest('pult_ozon_commands?order=created_at.desc&limit=50')).map(({claim_id,...c})=>c):[];return out({market,snapshot,commands});
  }catch(e){return out({error:e.code??'service_unavailable'},e.status??503);}
 };}

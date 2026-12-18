@@ -359,11 +359,10 @@ function showSales(show) {
 }
 
 function showView(view) {
-  if(view==='financials'&&window.PultMarkets?.market()==='ozon')view='overview';
   byId('finance-reports-panel').hidden=view!=='financials';
-  byId('show-financials').hidden=window.PultMarkets?.market()==='ozon';
+  byId('show-financials').hidden=false;
   byId('show-financials').setAttribute('aria-pressed',String(view==='financials'));
-  window.PultFinanceReports?.show(view==='financials');
+  window.PultFinanceReports?.show(view==='financials',window.PultMarkets?.market()??'wb');
   if (view === "parameters" && window.PultMarkets?.market() === "ozon") view = "overview";
   byId("wb-parameters-panel").hidden = view !== "parameters";
   byId("show-parameters").hidden = window.PultMarkets?.market() === "ozon";
@@ -380,7 +379,7 @@ function showView(view) {
     byId(name + "-panel").hidden = ozon || name !== view;
     byId("show-" + name).setAttribute("aria-pressed", String(name === view));
   }
-  byId("ozon-panel").hidden = !ozon || view === "approvals" || view === "controls";
+  byId("ozon-panel").hidden = !ozon || ['approvals','controls','financials'].includes(view);
   byId("market-controls").hidden = view !== "controls";
   byId("update-app").hidden = view === "controls";
   byId("show-controls").setAttribute("aria-pressed",String(view === "controls"));
@@ -415,6 +414,8 @@ function renderTodaySales() {
 }
 
 function renderSales() {
+  const productEnd=salesPeriod==='today'?dateKey():yesterday();
+  window.PultProducts?.configure('wb-sales-products',{market:'wb',mode:salesPeriod==='today'?'forecast':'sales',range:{start:salesPeriod==='month'?currentMonthStart():shiftDate(productEnd,1-(Number(salesPeriod)||1)),end:productEnd}});
   const end = yesterday();
   if (salesPeriod === "today") return renderTodaySales();
   byId("sales-net-title").textContent = "Чистая прибыль";
@@ -478,6 +479,7 @@ function renderSales() {
 function render() {
   const end = days === 0 ? dateKey() : yesterday();
   const start = days === 0 ? end : shiftDate(end, 1 - days);
+  window.PultProducts?.configure('wb-overview-products',{market:'wb',mode:days===0?'forecast':'sales',range:{start,end}});
   window.PultOrders?.renderWB(days === 0 ? 'today' : String(days));
   const apiReport = readOwnerSession() ? window.PultWBFinance?.state()?.calculation : null;
   const apiRows = apiReport?.records?.filter(r=>r.date>=start&&r.date<=end);

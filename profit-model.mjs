@@ -1,3 +1,4 @@
+import {ledgerArticleFinance} from './article-finance.mjs';
 // Ozon order forecast. No credentials or customer records; expenses are estimates, not settlements.
 const DAY=86400000;
 const day=n=>new Date(n).toISOString().slice(0,10);
@@ -23,10 +24,12 @@ export function buildProfitInputs(units,ledger,months,overheads,observedAt,payme
  }
  const monthly={};
  for(let i=0;i<months.length;i++){const date=serial(months[i]);if(!date)continue;const key=date.slice(0,7);const value=label=>overheads.find(r=>r[0]===label)?.[i+1];
-  const operating=value('Операционные расходы'),payment=value('(-) Оплата Ozon'),interest=value('(-) Займ (Выплата процентов)');
+  // The legacy payment category may be removed from P&L after debt is moved to DDS.
+  // Only an absent category means zero; missing cells and required totals stay unknown.
+  const operating=value('Операционные расходы'),payment=overheads.some(r=>r[0]==='(-) Оплата Ozon')?value('(-) Оплата Ozon'):0,interest=value('(-) Займ (Выплата процентов)');
   monthly[key]={operating,payment,interest,payment_treatment:paymentTreatment};
  }
- return {version:1,observed_at:observedAt,history_start:historyStart,buyout_policy:buyoutPolicy,window:{start,end,days:30,available_start:first,available_end:last},items,articles,groups,shop,other_daily:first?Math.max(0,fees)/(Math.round((Date.parse(end)-Date.parse(first))/DAY)+1):null,monthly,source:'РР_WBOY_OZON-3.5 · Юнит / НачисленияЛК / P&L26'};
+ return {version:1,observed_at:observedAt,article_finance:ledgerArticleFinance(ledger,items,observedAt),history_start:historyStart,buyout_policy:buyoutPolicy,window:{start,end,days:30,available_start:first,available_end:last},items,articles,groups,shop,other_daily:first?Math.max(0,fees)/(Math.round((Date.parse(end)-Date.parse(first))/DAY)+1):null,monthly,source:'РР_WBOY_OZON-3.5 · Юнит / НачисленияЛК / P&L26'};
 }
 function coefficient(c){const n=(c?.sales??0)+(c?.refusals??0);if(!n||c.returns>c.sales)return null;return {rate:(c.sales-c.returns)/n,return_rate:c.returns/n,sample:n,...c};}
 export function buyoutFor(inputs,article){
