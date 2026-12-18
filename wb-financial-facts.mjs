@@ -4,17 +4,17 @@ const minor=n=>Math.round(Number(n)*100),DAY=86400000;
 const K=['before','buyer','payout','logistics','acquiring','storage','acceptance','fines','supplements','other','cost','loss'];
 export function validateFacts(p){
  if(!p||!Array.isArray(p.records)||p.records.length>100000||!Number.isFinite(Date.parse(p.observed_at)))throw Error('invalid_facts');const seen=new Set();
- for(const r of p.records){if(!/^20\d\d-\d\d-\d\d$/.test(r.date)||!/^\d{1,20}$/.test(r.product_id)||seen.has(r.date+'/'+r.product_id))throw Error('invalid_fact_identity');seen.add(r.date+'/'+r.product_id);for(const k of K)if(r[k]!==null&&!Number.isSafeInteger(r[k]))throw Error('invalid_fact_amount');for(const k of ['sales','returns'])if(!Number.isInteger(r[k])||r[k]<0)throw Error('invalid_fact_quantity');}
+ for(const r of p.records){if(!/^20\d\d-\d\d-\d\d$/.test(r.date)||!/^\d{1,20}$/.test(r.product_id)||seen.has(r.date+'/'+r.product_id))throw Error('invalid_fact_identity');seen.add(r.date+'/'+r.product_id);for(const k of K)if(r[k]!==null&&!Number.isSafeInteger(r[k]))throw Error('invalid_fact_amount');if('loyalty' in r&&r.loyalty!==null&&!Number.isSafeInteger(r.loyalty))throw Error('invalid_fact_loyalty');for(const k of ['sales','returns'])if(!Number.isInteger(r[k])||r[k]<0)throw Error('invalid_fact_quantity');}
  return p;
 }
 export function calculateFacts(p,parameters,ledger,advertising){
  validateFacts(p);const days=new Map(),operations=ledger?.active?operatingByDay(ledger.operations):null;
- for(const r of p.records){let d=days.get(r.date);if(!d){d={date:r.date,sales:0,returns:0,articles:[],gaps:[],fields:Object.fromEntries(K.map(k=>[k,0]))};days.set(r.date,d);}
-  const row=structuredClone(r),cost=monthlyCost(parameters.costs,r.product_id,r.date.slice(0,7));row.article=parameters.products.find(p=>p.product_id===r.product_id)?.article??r.product_id;
+ for(const r of p.records){let d=days.get(r.date);if(!d){d={date:r.date,sales:0,returns:0,articles:[],gaps:[],fields:Object.fromEntries([...K,'loyalty'].map(k=>[k,0]))};days.set(r.date,d);}
+  const row={...structuredClone(r),loyalty:r.loyalty===undefined?0:r.loyalty},cost=monthlyCost(parameters.costs,r.product_id,r.date.slice(0,7));row.article=parameters.products.find(p=>p.product_id===r.product_id)?.article??r.product_id;
   // Fees with nmID=0 are real unallocated charges; no fictitious product cost is required.
   if(r.sales||r.returns){if(cost){row.cost=cost.value*(r.sales-r.returns);row.cost_month=cost.month;}else if(r.origin==='initial_table_financial_history'&&r.cost!==null&&r.cost!==0){row.cost_origin='initial_table_cost';}else d.gaps.push('Нет себестоимости: '+r.product_id);}
   d.sales+=r.sales;d.returns+=r.returns;d.articles.push(row);
-  for(const k of K)if(row[k]===null)d.fields[k]=null;else if(d.fields[k]!==null)d.fields[k]+=row[k];
+  for(const k of [...K,'loyalty'])if(row[k]===null)d.fields[k]=null;else if(d.fields[k]!==null)d.fields[k]+=row[k];
  }
  for(const d of days.values()){
   const f=d.fields,adReady=advertising?.complete===true&&advertising.period.start<=d.date&&advertising.period.end>=d.date;
@@ -28,7 +28,7 @@ export function calculateFacts(p,parameters,ledger,advertising){
   f.commission_ex_acquiring=f.commission!==null&&f.acquiring!==null?f.commission-f.acquiring:null;
   f.reward=f.buyer!==null&&f.payout!==null?f.buyer-f.payout:null;
   f.spp=f.before!==null&&f.buyer!==null?f.before-f.buyer:null;
-  const expenses=['logistics','storage','acceptance','fines','ads','cost','loss','operations','tax'];
+  const expenses=['logistics','storage','acceptance','fines','ads','cost','loss','loyalty','operations','tax'];
   for(const k of expenses)if(f[k]===null)d.gaps.push('Нет данных: '+k);
   f.net=!d.gaps.length&&f.payout!==null&&f.supplements!==null?f.payout-expenses.reduce((s,k)=>s+f[k],0)+f.supplements:null;
   d.source=d.articles.every(a=>a.origin==='wb_finance_api')?'WB Finance API':'Перенесённая финансовая история';d.preliminary=true;

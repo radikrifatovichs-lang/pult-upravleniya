@@ -34,6 +34,16 @@ def compare(report,history,facts,end):
  cells=report['cells'];value=lambda a:cells.get(a,{}).get('v')
  if value('A6') not in [None,'']:return {'state':'pending_source','reason':'source_article_filter_active'}
  if history.get('timezone')!='Europe/Moscow' or history.get('native_finance') is not True:return {'state':'pending_source','reason':'financial_day_basis_not_confirmed'}
+ labels={str(v.get('v','')).strip().casefold():int(k[1:]) for k,v in cells.items() if k.startswith('A') and k[1:].isdigit()}
+ history_rows=dict(HISTORY);fact_rows=dict(FACTS)
+ for label,key in [('Выручка до СПП','revenue-before'),('Выручка после СПП','revenue'),('Продажи','quantity'),('Возвраты','returns_quantity'),('Комиссия WB','commission'),('Штрафы','penalties'),('Реклама API','ads'),('Себестоимость','cost'),('Операционные расходы','operations'),('Маржа','margin'),('Чистая прибыль','net')]:
+  row=labels.get(label.casefold())
+  if row is not None:history_rows={n:k for n,k in history_rows.items() if k!=key};history_rows[row]=key
+ for label,key in [('К перечислению от WB','payout'),('Эквайринг','acquiring'),('Логистика','logistics'),('Платное хранение','storage'),('Платная приемка','acceptance'),('Доплаты','supplements'),('Себестоимость брака','loss')]:
+  row=labels.get(label.casefold())
+  if row is not None:fact_rows={n:k for n,k in fact_rows.items() if k!=key};fact_rows[row]=key
+ margin_row=next(n for n,k in history_rows.items() if k=='margin');net_row=next(n for n,k in history_rows.items() if k=='net')
+ tax_rows=(labels.get('налоги 1 %',90),labels.get('ндс 5 %',91))
  byday={r['date']:r for r in history['records']};byfact={}
  for r in facts.get('records',[]):byfact.setdefault(r['date'],[]).append(r)
  start=(date.fromisoformat(end)-timedelta(days=6)).isoformat();periods=[];checks=[];missing=[]
@@ -50,17 +60,17 @@ def compare(report,history,facts,end):
   # not a confirmed zero or a reason to overwrite the sheet.
   if value(col+'11') in [0,None,''] and any(byday[d].get('revenue-before') for d in dates):missing.append(col+': table realization pending');continue
   actual={}
-  for row,key in HISTORY.items():
+  for row,key in history_rows.items():
    amounts=[byday[d].get(key) for d in dates]
    actual[row]=sum(amounts) if all(isinstance(v,int) and not isinstance(v,bool) for v in amounts) else None
-  for row,key in FACTS.items():
+  for row,key in fact_rows.items():
    amounts=[r.get(key) for d in dates for r in byfact[d]]
    actual[row]=sum(amounts) if all(isinstance(v,int) and not isinstance(v,bool) for v in amounts) else None
   actual[19]=actual[12]-actual[13] if actual[12] is not None and actual[13] is not None else None
   actual[20]=actual[11]-actual[12] if actual[11] is not None and actual[12] is not None else None
-  actual['90+91']=actual[68]-actual[94] if actual[68] is not None and actual[94] is not None else None
+  actual['taxes']=actual[margin_row]-actual[net_row] if actual[margin_row] is not None and actual[net_row] is not None else None
   for row,amount in actual.items():
-   source=(value(col+'90'),value(col+'91')) if row=='90+91' else (value(col+str(row)),)
+   source=tuple(value(col+str(n)) for n in tax_rows) if row=='taxes' else (value(col+str(row)),)
    if amount is None or not all(isinstance(v,(int,float)) and not isinstance(v,bool) for v in source):missing.append(col+str(row)+': amount unavailable');continue
    units=1 if row in [15,16] else 100
    sheet=sum(Decimal(str(v)) for v in source)*units
@@ -87,7 +97,7 @@ def run(now=None):
    if previous.get('state') in ['verified','source_difference']:return {'state':'already_verified' if previous['state']=='verified' else 'source_difference','proof':str(path),'differences':len(previous.get('differences',[]))}
   history=publish({'operation':'wb_sales_history'},BASE+'pult-markets')
   facts=publish({'operation':'facts_state'},BASE+'pult-finance-reports')['facts']
-  raw=GoogleSheets(access_token()).values(COST_BOOK,"'Недельная динамика'!A6:AZ94").get('values',[])
+  raw=GoogleSheets(access_token()).values(COST_BOOK,"'Недельная динамика'!A6:AZ160").get('values',[])
   report={'cols':52,'observed_at':datetime.now(timezone.utc).isoformat(),'cells':{column(c)+str(r):{'v':v} for r,row in enumerate(raw,6) for c,v in enumerate(row,1)}}
   result=compare(report,history,facts,(local.date()-timedelta(days=1)).isoformat())
   result.update(checked_at=datetime.now(timezone.utc).isoformat(),book='РР_WBOY_РНП+ФинУчет_6.0',tab='Недельная динамика',sheet_id=867854665,marketplace_writes=0,spreadsheet_writes=0)

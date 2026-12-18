@@ -30,14 +30,19 @@ def normalize_api(rows,params):
 def supplement_losses(records,client=None):
  """Loss quantities are not yet mapped in the API. Keep this explicit table input."""
  c=client or GoogleSheets(access_token());meta=c.metadata(COST_BOOK);n=next(s['properties']['gridProperties']['rowCount'] for s in meta['sheets'] if s['properties']['title']=='Реализация_дейли')
- grids=c.values_many(COST_BOOK,[f"'Реализация_дейли'!C2:G{n}",f"'Реализация_дейли'!AB2:AB{n}"])['valueRanges'];identities=grids[0].get('values',[]);amounts=grids[1].get('values',[]);losses={};dates=set()
+ grids=c.values_many(COST_BOOK,[f"'Реализация_дейли'!C2:G{n}",f"'Реализация_дейли'!AB2:AB{n}",f"'Реализация_дейли'!AE2:AE{n}"])['valueRanges'];identities=grids[0].get('values',[]);amounts=grids[1].get('values',[]);loyalty_rows=grids[2].get('values',[]);loyalty={};losses={};dates=set()
  for i,r in enumerate(identities):
   if len(r)<5 or not isinstance(r[4],(int,float)):continue
   day=serial_day(r[4]);dates.add(day);key=(day,str(int(r[0] or 0)));v=amounts[i][0] if i<len(amounts) and amounts[i] else None
+  lv=loyalty_rows[i][0] if i<len(loyalty_rows) and loyalty_rows[i] else 0
+  if lv in ['',None]:lv=0
+  if not isinstance(lv,(int,float)):raise ValueError('loyalty_source_not_numeric')
+  loyalty[key]=loyalty.get(key,0)+minor(lv)
   if not isinstance(v,(int,float)):losses[key]=None
   elif losses.get(key,0) is not None:losses[key]=losses.get(key,0)+minor(v)
  for key,r in records.items():
   r['loss']=losses.get(key,0) if r['date'] in dates else None;r['loss_origin']='table_input'
+  r['loyalty']=loyalty.get(key,0) if r['date'] in dates else None;r['loyalty_origin']='Реализация_дейли AE'
  return records
 def prepare():
  c=GoogleSheets(access_token());m=c.metadata(COST_BOOK);tabs={s['properties']['title']:s['properties']['gridProperties'] for s in m['sheets']};records={}

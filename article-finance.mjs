@@ -27,15 +27,15 @@ export function ledgerArticleFinance(ledger,items,observed_at){
 export function wbArticleFinance(days,products,advertising){
  const names=new Map(products.map(p=>[String(p.product_id),p.article]));
  return days.map(d=>{
-  const rows=new Map(),rowFor=a=>{if(!rows.has(a))rows.set(a,{date:d.date,article:a,sales:0,returns:0,fields:Object.fromEntries(['before','buyer','payout','commission','logistics','acquiring','storage','acceptance','fines','supplements','cost','loss','tax','ads'].map(k=>[k,0]))});return rows.get(a);};
+  const rows=new Map(),rowFor=a=>{if(!rows.has(a))rows.set(a,{date:d.date,article:a,sales:0,returns:0,fields:Object.fromEntries(['before','buyer','payout','commission','logistics','acquiring','storage','acceptance','fines','supplements','cost','loss','loyalty','tax','ads'].map(k=>[k,0]))});return rows.get(a);};
   for(const a of d.articles??[]){const name=names.get(String(a.product_id))??a.article;if(!name||String(a.product_id)==='0')continue;const row=rowFor(name),f=row.fields;row.sales+=a.sales;row.returns+=a.returns;
-   for(const k of ['before','buyer','payout','logistics','acquiring','storage','acceptance','fines','supplements','cost','loss','tax']){const v=a[k];f[k]=f[k]!==null&&Number.isSafeInteger(v)?f[k]+v:null;}
+   for(const k of ['before','buyer','payout','logistics','acquiring','storage','acceptance','fines','supplements','cost','loss','loyalty','tax']){const v=k==='loyalty'&&a[k]===undefined?0:a[k];f[k]=f[k]!==null&&Number.isSafeInteger(v)?f[k]+v:null;}
   }
   const ad=advertising,ready=ad?.complete===true&&ad.period?.start<=d.date&&ad.period?.end>=d.date;
   if(ready)for(const a of ad.rows??[]){if(a.date!==d.date)continue;const name=names.get(String(a.product_id));if(!name)continue;const f=rowFor(name).fields;f.ads=f.ads!==null&&Number.isSafeInteger(a.spend_minor)?f.ads+a.spend_minor:null;}
   for(const row of rows.values()){
    const f=row.fields;f.commission=f.before!==null&&f.payout!==null?f.before-f.payout:null;
-   if(!ready)f.ads=null;const expenses=['logistics','storage','acceptance','fines','ads','cost','loss','tax'];f.net=[...expenses,'payout','supplements'].every(k=>Number.isSafeInteger(f[k]))?f.payout-expenses.reduce((s,k)=>s+f[k],0)+f.supplements:null;
+   if(!ready)f.ads=null;const expenses=['logistics','storage','acceptance','fines','ads','cost','loss','loyalty','tax'];f.net=[...expenses,'payout','supplements'].every(k=>Number.isSafeInteger(f[k]))?f.payout-expenses.reduce((s,k)=>s+f[k],0)+f.supplements:null;
   }
   return {date:d.date,rows:[...rows.values()],fields:d.fields,complete:!d.gaps?.length};
  });
