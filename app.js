@@ -320,7 +320,7 @@ function updateChart(records, end) {
   byId("chart-labels").replaceChildren(...captions);
 }
 
-function renderRows(selected, useForecastDetails) {
+function renderRows(selected, useForecastDetails, financial = false) {
   for (const header of document.querySelectorAll("#records-table [data-forecast-column]")) {
     header.hidden = (header.dataset.forecastColumn === "detail") !== useForecastDetails;
   }
@@ -334,7 +334,7 @@ function renderRows(selected, useForecastDetails) {
     for (const field of columns) {
       const cell = row.insertCell();
       cell.textContent = money(record[field] ?? null);
-      cell.dataset.label = labels[field];
+      cell.dataset.label = financial && field === 'profit' ? 'Чистая прибыль по отчёту реализации' : labels[field];
     }
     const actions = row.insertCell();
     actions.className = "row-actions";
@@ -481,12 +481,15 @@ function render() {
   window.PultOrders?.renderWB(days === 0 ? 'today' : String(days));
   const apiReport = readOwnerSession() ? window.PultWBFinance?.state()?.calculation : null;
   const apiRows = apiReport?.records?.filter(r=>r.date>=start&&r.date<=end);
-  const useApi = apiRows?.length === (days || 1) && (days === 0 || apiRows.every(r=>!r.gaps?.length));
-  const records = useApi ? apiReport.records.map(r=>({date:r.date,...r.fields,gaps:r.gaps,operations_basis:r.operations_basis})) : mode === "demo" ? rows : googleRows;
+  // Closed days use the same financial history as Sales. Never replace a missing
+  // financial day with sales API quantities and rolling expense estimates.
+  const useFinancial = Boolean(readOwnerSession()) && days > 0;
+  const useApi = !useFinancial && apiRows?.length === (days || 1) && (days === 0 || apiRows.every(r=>!r.gaps?.length));
+  const records = useFinancial ? salesRows.map(r=>({...r,profit:r.gaps?.length?null:r.net})) : useApi ? apiReport.records.map(r=>({date:r.date,...r.fields,gaps:r.gaps,operations_basis:r.operations_basis})) : mode === "demo" ? rows : googleRows;
   const selected = records.filter(({ date }) => date >= start && date <= end)
     .sort((left, right) => right.date.localeCompare(left.date));
   const count = selected.length;
-  const useForecastDetails = useApi || mode === "google" && source?.format === RNP_FORMAT;
+  const useForecastDetails = useFinancial || useApi || mode === "google" && source?.format === RNP_FORMAT;
 
   byId("period-label").textContent = periodLabel(start, end);
   for (const toggle of document.querySelectorAll("[data-days]")) {
@@ -500,11 +503,11 @@ function render() {
 
   const gaps = [];
   const apiGaps = useApi ? [...new Set(selected.flatMap(r=>r.gaps??[]))] : [];
-  const costIncomplete = useApi ? selected.some(r=>r.cost===null) : useForecastDetails && selected.some(missingForecastCost);
+  const costIncomplete = useFinancial ? selected.some(r=>!Number.isSafeInteger(r.cost)) : useApi ? selected.some(r=>r.cost===null) : useForecastDetails && selected.some(missingForecastCost);
   if (costIncomplete) gaps.push("Себестоимость продаж не подтверждена. Прибыль пока не рассчитана.");
   for (const field of ["profit", "revenue", ...forecastDetails]) {
     const amounts = costIncomplete && ["profit", "cost"].includes(field) ? [] : selected.map((row) => row[field]).filter(Number.isInteger);
-    byId("metric-" + field).textContent = money(amounts.length ? amounts.reduce((total, value) => total + value, 0) : null);
+    byId("metric-" + field).textContent = money(amounts.length && (!useFinancial || amounts.length===days) ? amounts.reduce((total, value) => total + value, 0) : null);
     if (useForecastDetails && count && forecastDetails.includes(field) && amounts.length < days) {
       gaps.push(labels[field] + ": " + amounts.length + " из " + days + " дней");
     }
@@ -527,6 +530,14 @@ function render() {
     byId("metric-details").textContent = "Выкупы: " + apiRows.reduce((a,r)=>a+r.quantity,0) + " · возвраты: " + apiRows.reduce((a,r)=>a+r.returns_quantity,0) + ". Себестоимость — по месяцам. Комиссия, логистика и эквайринг — нормативы по артикулам; реклама — день Москвы. Окончательная прибыль уточняется по отчётам реализации WB." + (apiRows.every(r=>r.operations_basis==='payment_date')?' Операционные расходы — по датам операций журнала.':'');
     if (apiGaps.length) byId("metric-profit").textContent = "—";
   } else document.querySelector("#overview-panel .profit h2").textContent = "Прогнозируемая прибыль с учетом рекламы";
+  if (useFinancial) {
+    document.querySelector('#overview-panel .profit h2').textContent = 'Чистая прибыль по отчёту реализации';
+    byId('source-status').textContent = 'Дневные отчёты реализации WB · день Москвы' + (salesReadAt ? ' · источник обновлён ' + rateUpdateFormat.format(salesReadAt) + ' (Екатеринбург)' : ' · ожидаем источник');
+    byId('coverage').textContent = count===days ? 'Расходы по отчёту реализации · без повторного вычитания комиссии и эквайринга' : 'Отчёт получен за ' + count + ' из ' + days + ' дней. Полный итог пока не рассчитан.';
+    byId('metric-details').hidden = false;
+    byId('metric-details').textContent = 'Выкупы: ' + selected.reduce((s,r)=>s+(r.quantity??0),0) + ' · возвраты: ' + selected.reduce((s,r)=>s+(r.returns_quantity??0),0) + '. Выручка и себестоимость — за вычетом возвратов. Комиссия включает эквайринг: он уже удержан из суммы к перечислению. Операционные расходы уже учтены один раз, по датам журнала. Начисления WB могут уточняться.';
+  }
+  document.querySelector('#records-table thead th:nth-child(2)').textContent = useFinancial ? 'Чистая прибыль по отчёту реализации' : 'Прогнозируемая прибыль с учетом рекламы';
   updateChart(records, end);
 
   byId("journal-note").textContent = mode === "demo" ? "Пробные данные хранятся в этом браузере."
@@ -541,7 +552,8 @@ function render() {
     : "Проверьте выбранный период и состояние подключения.";
   byId("records-table").hidden = count === 0;
   if (useApi) byId("journal-note").textContent = "WB API — продажи и возвраты. Сверка с таблицей доступна в «Параметры WB».";
-  renderRows(selected, useForecastDetails);
+  if (useFinancial) byId('journal-note').textContent = 'Тот же расчёт, что в разделе «Продажи»: отчёт реализации WB, месячная себестоимость и журнал операций. Период — Москва.';
+  renderRows(selected, useForecastDetails, useFinancial);
   renderSales();
 }
 
@@ -1051,7 +1063,7 @@ function applyOwnerDashboard(data) {
   googleRows = overview.records;
   if (!data.sales.error) {
     salesRows = sales;
-    salesReadAt = data.sales.observed_at ? new Date(data.sales.observed_at) : loadedAt;
+    salesReadAt = data.sales.source_observed_at || data.sales.observed_at ? new Date(data.sales.source_observed_at || data.sales.observed_at) : loadedAt;
   }
   lastRead = loadedAt;
   monthlySales = { date: monthStart, net, loadedAt };
