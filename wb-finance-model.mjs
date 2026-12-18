@@ -34,7 +34,11 @@ export function calculateWB(params,inputs,advertising){
  }
  for(const d of days.values()){
   const storage=effective(params.settings,'daily_storage',d.date),operations=effective(params.settings,'monthly_operations',d.date);
-  d.fields.storage=storage?.value??null;d.fields.operations=operations?round(operations.value/new Date(Date.UTC(Number(d.date.slice(0,4)),Number(d.date.slice(5,7)),0)).getUTCDate()):null;
+  d.fields.storage=storage?.value??null;
+  const dailyOperations=operations?.source?.kind==='operations_ledger'&&operations.daily_values;
+  d.operations_basis=dailyOperations?'payment_date':'monthly_allocation';
+  const dayAmount=dailyOperations?(Object.hasOwn(dailyOperations,d.date)?dailyOperations[d.date]:0):null;
+  d.fields.operations=dailyOperations?(Number.isSafeInteger(dayAmount)?dayAmount:null):operations?round(operations.value/new Date(Date.UTC(Number(d.date.slice(0,4)),Number(d.date.slice(5,7)),0)).getUTCDate()):null;
   const adReady=advertising?.complete===true&&advertising.period?.start<=d.date&&advertising.period?.end>=d.date&&Number.isFinite(Date.parse(advertising.observed_at))&&Math.abs(Date.parse(inputs.observed_at)-Date.parse(advertising.observed_at))<=4500000;
   if(adReady)d.fields.ads=advertising.rows.filter(x=>x.date===d.date).reduce((a,r)=>a+r.spend_minor,0);
   for(const k of ['storage','operations','ads'])if(d.fields[k]===null)d.gaps.push('Нет данных: '+k);

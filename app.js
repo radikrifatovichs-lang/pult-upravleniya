@@ -482,7 +482,7 @@ function render() {
   const apiReport = readOwnerSession() ? window.PultWBFinance?.state()?.calculation : null;
   const apiRows = apiReport?.records?.filter(r=>r.date>=start&&r.date<=end);
   const useApi = apiRows?.length === (days || 1) && (days === 0 || apiRows.every(r=>!r.gaps?.length));
-  const records = useApi ? apiReport.records.map(r=>({date:r.date,...r.fields,gaps:r.gaps})) : mode === "demo" ? rows : googleRows;
+  const records = useApi ? apiReport.records.map(r=>({date:r.date,...r.fields,gaps:r.gaps,operations_basis:r.operations_basis})) : mode === "demo" ? rows : googleRows;
   const selected = records.filter(({ date }) => date >= start && date <= end)
     .sort((left, right) => right.date.localeCompare(left.date));
   const count = selected.length;
@@ -524,7 +524,7 @@ function render() {
     document.querySelector("#overview-panel .profit h2").textContent = "Предварительная прибыль по продажам";
     byId("coverage").textContent = apiGaps.length ? "Расчёт неполный: " + apiGaps.slice(0,3).join("; ") : "По нормативам расходов · не итог отчёта реализации";
     byId("metric-details").hidden = false;
-    byId("metric-details").textContent = "Выкупы: " + apiRows.reduce((a,r)=>a+r.quantity,0) + " · возвраты: " + apiRows.reduce((a,r)=>a+r.returns_quantity,0) + ". Себестоимость — по месяцам. Комиссия, логистика и эквайринг — нормативы по артикулам; реклама — день Москвы. Окончательная прибыль уточняется по отчётам реализации WB.";
+    byId("metric-details").textContent = "Выкупы: " + apiRows.reduce((a,r)=>a+r.quantity,0) + " · возвраты: " + apiRows.reduce((a,r)=>a+r.returns_quantity,0) + ". Себестоимость — по месяцам. Комиссия, логистика и эквайринг — нормативы по артикулам; реклама — день Москвы. Окончательная прибыль уточняется по отчётам реализации WB." + (apiRows.every(r=>r.operations_basis==='payment_date')?' Операционные расходы — по датам операций журнала.':'');
     if (apiGaps.length) byId("metric-profit").textContent = "—";
   } else document.querySelector("#overview-panel .profit h2").textContent = "Прогнозируемая прибыль с учетом рекламы";
   updateChart(records, end);

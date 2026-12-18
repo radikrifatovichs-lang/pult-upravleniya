@@ -23,7 +23,8 @@ export function operatingByDay(rows){const sums=new Map();for(const r of rows)if
 function coveredYears(ledger){return new Set([String(ledger.import_year),...ledger.operations.flatMap(r=>[r.pnl_month.slice(0,4),r.payment_date.slice(0,4)]).filter(y=>Number(y)>=ledger.import_year)]);}
 export function withLedger(params,ledger){
  if(!ledger?.active)return params;validateLedger(ledger.operations);const years=coveredYears(ledger);const settings=params.settings.filter(x=>x.key!=='monthly_operations'||!years.has(x.effective_from.slice(0,4)));
- for(const year of years)for(const month of yearTotals(ledger.operations,year))settings.push({key:'monthly_operations',effective_from:month.month+'-01',value:month.operating_minor,source:{kind:'operations_ledger',revision:ledger.revision}});
+ const daily=operatingByDay(ledger.operations);
+ for(const year of years)for(const month of yearTotals(ledger.operations,year))settings.push({key:'monthly_operations',effective_from:month.month+'-01',value:month.operating_minor,daily_values:Object.fromEntries([...daily].filter(([day])=>day.slice(0,7)===month.month)),source:{kind:'operations_ledger',revision:ledger.revision}});
  return {...params,settings};
 }
 export function ledgerSummary(state,year){
