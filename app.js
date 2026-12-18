@@ -334,7 +334,7 @@ function renderRows(selected, useForecastDetails, financial = false) {
     for (const field of columns) {
       const cell = row.insertCell();
       cell.textContent = money(record[field] ?? null);
-      cell.dataset.label = financial && field === 'profit' ? 'Прибыль до операционных расходов' : labels[field];
+      cell.dataset.label = financial && field === 'profit' ? 'Прибыль по продажам до операционных расходов' : labels[field];
     }
     const actions = row.insertCell();
     actions.className = "row-actions";
@@ -527,20 +527,20 @@ function render() {
   if (useApi) {
     const stale = Date.now() - Date.parse(apiReport.observed_at) > 75*60000;
     byId("source-status").textContent = "WB API · продажи и возвраты · обновлено " + rateUpdateFormat.format(new Date(apiReport.observed_at)) + " (Екатеринбург)" + (stale ? " · данные устарели" : "");
-    document.querySelector("#overview-panel .profit h2").textContent = "Прибыль до операционных расходов";
-    byId("coverage").textContent = apiGaps.length ? "Расчёт неполный: " + apiGaps.slice(0,3).join("; ") : "По нормативам расходов · не итог отчёта реализации";
+    document.querySelector("#overview-panel .profit h2").textContent = "Оценка по продажам до операционных расходов";
+    byId("coverage").textContent = apiGaps.length ? "Расчёт неполный: " + apiGaps.slice(0,3).join("; ") : "Оценка текущих продаж по нормативам · не прогноз по заказам и не итог реализации";
     byId("metric-details").hidden = false;
     byId("metric-details").textContent = "Выкупы: " + apiRows.reduce((a,r)=>a+r.quantity,0) + " · возвраты: " + apiRows.reduce((a,r)=>a+r.returns_quantity,0) + ". Себестоимость — по месяцам. Комиссия, логистика и эквайринг — нормативы по артикулам; реклама — день Москвы. Окончательная прибыль уточняется по отчётам реализации WB." + ' Операционные расходы здесь не вычитаются.';
     if (apiGaps.length) byId("metric-profit").textContent = "—";
-  } else document.querySelector("#overview-panel .profit h2").textContent = "Прибыль до операционных расходов";
+  } else document.querySelector("#overview-panel .profit h2").textContent = "Оценка по продажам до операционных расходов";
   if (useFinancial) {
-    document.querySelector('#overview-panel .profit h2').textContent = 'Прибыль до операционных расходов';
+    document.querySelector('#overview-panel .profit h2').textContent = 'Прибыль по продажам до операционных расходов';
     byId('source-status').textContent = 'Дневные отчёты реализации WB · день Москвы' + (salesReadAt ? ' · источник обновлён ' + rateUpdateFormat.format(salesReadAt) + ' (Екатеринбург)' : ' · ожидаем источник');
-    byId('coverage').textContent = count===days ? 'Расходы по отчёту реализации · без повторного вычитания комиссии и эквайринга' : 'Отчёт получен за ' + count + ' из ' + days + ' дней. Полный итог пока не рассчитан.';
+    byId('coverage').textContent = count===days ? 'Продажи по отчёту реализации · не прогноз заказов · без повторного вычитания комиссии и эквайринга' : 'Отчёт получен за ' + count + ' из ' + days + ' дней. Полный итог пока не рассчитан.';
     byId('metric-details').hidden = false;
     byId('metric-details').textContent = 'Выкупы: ' + selected.reduce((s,r)=>s+(r.quantity??0),0) + ' · возвраты: ' + selected.reduce((s,r)=>s+(r.returns_quantity??0),0) + '. Выручка и себестоимость — за вычетом возвратов. Комиссия включает эквайринг: он уже удержан из суммы к перечислению. Операционные расходы здесь не вычитаются. Фактическая чистая прибыль с ними — в разделе «Продажи». Начисления WB могут уточняться.';
   }
-  document.querySelector('#records-table thead th:nth-child(2)').textContent = 'Прибыль до операционных расходов';
+  document.querySelector('#records-table thead th:nth-child(2)').textContent = 'Прибыль по продажам до операционных расходов';
   for(const cell of document.querySelectorAll('#records-table [data-forecast-column="detail"]'))if(cell.textContent==='Операционные расходы')cell.hidden=true;
   updateChart(records, end);
 
@@ -555,8 +555,12 @@ function render() {
     ? "Загрузите выдуманный пример или добавьте пробную запись."
     : "Проверьте выбранный период и состояние подключения.";
   byId("records-table").hidden = count === 0;
-  if (useApi) byId("journal-note").textContent = "WB API — продажи и возвраты. Сверка с таблицей доступна в «Параметры WB».";
+  if (useApi) byId("journal-note").textContent = "Оценка по текущим продажам и возвратам. Это не прогноз по заказам. Прогноз прибыли по заказам этим экраном не рассчитывается.";
   if (useFinancial) byId('journal-note').textContent = 'Отчёт реализации WB и месячная себестоимость. Операционные расходы исключены; чистая прибыль с ними — в разделе «Продажи». Период — Москва.';
+  if(readOwnerSession()){
+    byId('metric-details').hidden=false;
+    byId('metric-details').textContent+=' Этот экран показывает результат продаж. Прогноз прибыли по заказам WB здесь не рассчитывается; показатели заказов выше приведены отдельно.';
+  }
   renderRows(selected, useForecastDetails, useFinancial);
   for(const cell of document.querySelectorAll('#records-table th'))if(cell.textContent==='Операционные расходы')cell.hidden=true;
   for(const cell of document.querySelectorAll('#records td[data-label="Операционные расходы"]'))cell.hidden=true;
