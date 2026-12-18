@@ -1,3 +1,4 @@
+import {forecastWBOrders} from './wb-order-forecast.mjs';
 import {modelArticle,wbArticleFinance} from './article-finance.mjs';
 import {forecastProfit} from './profit-model.mjs';
 const int=Number.isSafeInteger,DAY=86400000;
@@ -69,4 +70,10 @@ export function productWBForecast(snapshot,orders,article,range,now=Date.now()){
  if(rows.length===1){rows[0].fields.ads=ad;rows[0].fields.net=totals.net;}
  const shared=days.every(d=>int(d.fields.storage)&&int(d.fields.operations))?days.reduce((s,d)=>s+d.fields.storage+d.fields.operations,0):null;
  return {rows,totals,sales:sum(rows,'sales'),returns:sum(rows,'returns'),shared,reason:totals.net===null?'Не подтверждены параметры или реклама товара.':null};
+}
+
+export function productWBOrderForecast(state,orders,article,range,now=Date.now()){
+ const r=forecastWBOrders(state?.parameters,state?.order_forecast_source,orders?.campaign_orders?{...orders.campaign_orders,advertising:orders.advertising}:null,range,orders?.advertising,now,article);
+ const lines=Object.fromEntries(Object.entries(r.lines).map(([k,v])=>[k,v/100]));Object.assign(lines,{forward:lines.logistics,reverse:0,cancelled_logistics:0,taxes:lines.tax});
+ return {net:r.net,cost:r.net===null?null:r.lines.cost,ads:r.net===null?null:r.lines.ads,lines,reason:r.gaps.join('; '),expected:r.expected,basis:'wb_orders'};
 }

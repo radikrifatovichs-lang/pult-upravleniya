@@ -174,7 +174,7 @@ window.PultMarkets=(()=>{
  function render(){
   if(chosen==='wb')window.PultProducts?.snapshot('wb',snapshot);
   document.documentElement.dataset.marketTheme=chosen;
-  const ozon=chosen==='ozon';$('show-overview').textContent=ozon?'Прогноз по заказам':'Сводка продаж WB';for(const b of document.querySelectorAll('[data-market]'))b.setAttribute('aria-pressed',String(chosen===b.dataset.market));
+  const ozon=chosen==='ozon';$('show-overview').textContent='Прогноз по заказам';for(const b of document.querySelectorAll('[data-market]'))b.setAttribute('aria-pressed',String(chosen===b.dataset.market));
   renderControls();if(!ozon||view==='controls')return;
   $('ozon-title').textContent=({overview:'Прогноз по заказам',sales:'Продажи',campaigns:'Кампании',approvals:'Согласования'}[view]??'Сводка')+' Ozon';
   $('ozon-subtitle').textContent=view==='campaigns'?'Результаты рекламы и действующий контроль кампаний.':'Показатели Ozon из отдельного источника.';

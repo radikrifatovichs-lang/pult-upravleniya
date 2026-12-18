@@ -51,7 +51,9 @@ def comparison(client):
  for d in days:
   matches=[a for a in articles.values() if a['date']==d['date']]
   d['returns']=sum(a['returns'] for a in matches) if matches else None
- return {'articles':list(articles.values()),'observed_at':datetime.now(timezone.utc).isoformat(),'source':'РР_WBOY_РНП+ФинУчет_6.0 / Дневной (РНП)','days':days}
+ from wb_order_source import read_source
+ forecast_source=read_source(client)
+ return {'order_forecast_source':forecast_source,'articles':list(articles.values()),'observed_at':datetime.now(timezone.utc).isoformat(),'source':'РР_WBOY_РНП+ФинУчет_6.0 / Дневной (РНП)','days':days}
 def publish_inputs(raw,start,end,asof,publish):
  from collect import save
  cached=STATE/'wb-finance-comparison.json';comp=json.loads(cached.read_text()) if cached.exists() else None
@@ -62,7 +64,7 @@ def publish_inputs(raw,start,end,asof,publish):
    comp=comparison(GoogleSheets(access_token()));save(cached,comp)
   except Exception:
    pass
- inputs={'period':{'start':start,'end':end},'timezone':'Asia/Yekaterinburg','complete':True,'observed_at':asof,'rows':aggregate_sales(raw,start,end),'comparison':comp}
+ inputs={'period':{'start':start,'end':end},'timezone':'Asia/Yekaterinburg','complete':True,'observed_at':asof,'rows':aggregate_sales(raw,start,end),'comparison':comp,'order_forecast_source':comp.get('order_forecast_source') if comp else None}
  save(STATE/'wb-finance-api-inputs.json',inputs)
  answer=publish({'operation':'inputs_publish','inputs':inputs},URL)
  if not answer.get('ok'):raise ValueError('finance_publish_not_confirmed')

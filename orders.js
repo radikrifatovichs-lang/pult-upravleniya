@@ -1,6 +1,6 @@
 'use strict';
 window.PultOrders=(()=>{
- const model=import('./orders-model.mjs'),funnelModel=import('./funnel-model.mjs').catch(()=>null);let funnelContract,contract,api,epoch=0,dialog,wbPeriod='1';
+ const model=import('./orders-model.mjs'),funnelModel=import('./funnel-model.mjs').catch(()=>null);let funnelContract,contract,api,epoch=0,dialog,wbPeriod='1',wbZone='Asia/Yekaterinburg';
  const reports={wb:null,ozon:null},pending={wb:null,ozon:null},fault={wb:null,ozon:null};
  const n=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
  const money=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2}).format(v/100):'—';
@@ -8,9 +8,9 @@ window.PultOrders=(()=>{
  const today=(zone='Asia/Yekaterinburg')=>new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:zone}).format(new Date());
  function summary(market,period){
   const report=reports[market];if(!contract||!report?.snapshot)return {selection:null,note:api?.hasSession()?(pending[market]?'Загружаем заказы…':fault[market]||'Данные заказов ещё не получены.'):'Войди в Пульт для просмотра заказов.'};
-  const timezone=market==='ozon'?'Europe/Moscow':'Asia/Yekaterinburg',range=contract.orderRange(period,today(timezone));let selection,history;try{history=contract.orderView(report.snapshot,timezone);selection=contract.selectOrders(report.snapshot,range,timezone);}catch{return {selection:null,note:'Проверка данных заказов не пройдена.'};}
+  const timezone=market==='ozon'?'Europe/Moscow':wbZone,range=contract.orderRange(period,today(timezone));let selection,history;try{history=contract.orderView(report.snapshot,timezone);selection=contract.selectOrders(report.snapshot,range,timezone);}catch{return {selection:null,note:'Проверка данных заказов не пройдена.'};}
   const age=Date.now()-Date.parse(report.snapshot.observed_at),stale=age>40*60000||age< -60000;
-  const notes=['Обновлено '+when(report.snapshot.observed_at)+' · каждые 30 минут'];if(market==='ozon')notes.push('День Ozon — Москва');
+  const notes=['Обновлено '+when(report.snapshot.observed_at)+' · каждые 30 минут'];if(market==='ozon')notes.push('День Ozon — Москва');else if(wbZone==='Europe/Moscow')notes.push('День WB — Москва');
   if(!navigator.onLine)notes.push('нет сети — показан сохранённый на экране срез');if(stale)notes.push('данные устарели');if(fault[market]||report.last_error)notes.push('последнее обновление не удалось');
   if(!selection){const clock=new Intl.DateTimeFormat('en-GB',{timeZone:timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()).split(':').map(Number),yesterday=new Date(Date.parse(range.start)-86400000).toISOString().slice(0,10);const rollover=period==='today'&&!stale&&history?.period.end===yesterday&&clock[0]===0&&clock[1]<40;notes.push(rollover?'Данные за сегодня появятся после ближайшего обновления (каждые 30 минут).':'источник не покрывает выбранный период');}
   return {selection,range,timezone,history,snapshot:report.snapshot,stale,note:notes.join(' · ')};
@@ -46,7 +46,7 @@ window.PultOrders=(()=>{
   const bottom=n('button','Закрыть','button button-outline');bottom.type='button';bottom.addEventListener('click',close);dialog.append(bottom);dialog.showModal();
  }
  function card(market,period,label,value,hint){const b=n('button',undefined,'ozon-metric order-metric-button');b.type='button';b.append(n('h2',label),n('strong',value),n('small',hint));b.disabled=!summary(market,period).selection;b.addEventListener('click',()=>open(market,period));return b;}
- function renderWB(period){wbPeriod=period;const root=document.getElementById('wb-orders-summary');if(!root)return;root.replaceChildren();const data=summary('wb',period),s=data.selection;root.append(card('wb',period,'Заказано на сумму',money(s?.amount_minor),data.note),card('wb',period,'Заказы, шт.',s?String(s.quantity):'—','Нажми, чтобы посмотреть артикулы · отменено: '+(s?.cancelled_quantity??'—')));}
+ function renderWB(period,zone=wbZone){wbPeriod=period;wbZone=zone;const root=document.getElementById('wb-orders-summary');if(!root)return;root.replaceChildren();const data=summary('wb',period),s=data.selection;root.append(card('wb',period,'Заказано на сумму',money(s?.amount_minor),data.note),card('wb',period,'Заказы, шт.',s?String(s.quantity):'—','Нажми, чтобы посмотреть артикулы · отменено: '+(s?.cancelled_quantity??'—')));}
  function reset(){epoch++;reports.wb=reports.ozon=null;pending.wb=pending.ozon=null;fault.wb=fault.ozon=null;close();changed();if(api?.hasSession())void refresh();}
  async function refresh(){const result=await Promise.all(['wb','ozon'].map(load));return result.every(Boolean);}
  model.then(m=>{contract=m;changed();});
