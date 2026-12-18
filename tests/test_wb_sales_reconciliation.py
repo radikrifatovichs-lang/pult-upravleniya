@@ -14,6 +14,12 @@ class Reconciliation(unittest.TestCase):
  def test_all_line_items_and_no_percentage_columns(self):
   r,h,f=fixture();r['cells'].update({'W9':{'v':46373},'W10':{'v':46373},'W11':{'v':.7}})
   result=audit.compare(r,h,f,'2026-12-17');self.assertEqual(result['state'],'verified');self.assertEqual(len(result['checks']),21);self.assertFalse(result['differences'])
+ def test_inserted_loyalty_row_follows_labels_instead_of_old_positions(self):
+  r,h,f=fixture();moves={27:28,28:29,29:30,32:33,68:69,90:92,91:93,94:96}
+  r['cells']={(key[0]+str(moves.get(int(key[1:]),int(key[1:])))):v for key,v in r['cells'].items()}
+  for label,row in [('Реклама API',28),('Себестоимость',29),('Себестоимость брака',30),('Операционные расходы',33),('Маржа',69),('Чистая прибыль',96),('Налоги 1 %',92),('НДС 5 %',93)]:r['cells']['A'+str(row)]={'v':label}
+  r['cells']['A84']={'v':'Себестоимость'};r['cells']['D84']={'v':.15}
+  out=audit.compare(r,h,f,'2026-12-17');self.assertEqual(out['state'],'verified');self.assertFalse(out['differences'])
  def test_double_operating_expense_is_detected(self):
   r,h,f=fixture();h['records'][0]['net']-=500;self.assertEqual(audit.compare(r,h,f,'2026-12-17')['state'],'source_difference')
  def test_missing_day_or_not_yet_loaded_table_never_become_zero(self):

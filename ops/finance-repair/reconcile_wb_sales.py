@@ -34,7 +34,10 @@ def compare(report,history,facts,end):
  cells=report['cells'];value=lambda a:cells.get(a,{}).get('v')
  if value('A6') not in [None,'']:return {'state':'pending_source','reason':'source_article_filter_active'}
  if history.get('timezone')!='Europe/Moscow' or history.get('native_finance') is not True:return {'state':'pending_source','reason':'financial_day_basis_not_confirmed'}
- labels={str(v.get('v','')).strip().casefold():int(k[1:]) for k,v in cells.items() if k.startswith('A') and k[1:].isdigit()}
+ labels={}
+ for k,v in cells.items():
+  if k.startswith('A') and k[1:].isdigit():
+   label=str(v.get('v','')).strip().casefold();row=int(k[1:]);labels[label]=min(row,labels.get(label,row))
  history_rows=dict(HISTORY);fact_rows=dict(FACTS)
  for label,key in [('Выручка до СПП','revenue-before'),('Выручка после СПП','revenue'),('Продажи','quantity'),('Возвраты','returns_quantity'),('Комиссия WB','commission'),('Штрафы','penalties'),('Реклама API','ads'),('Себестоимость','cost'),('Операционные расходы','operations'),('Маржа','margin'),('Чистая прибыль','net')]:
   row=labels.get(label.casefold())
