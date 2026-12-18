@@ -14,7 +14,7 @@ ROOT=Path.home()/'.hermes/state/pult-finance-migration';URL='https://zzcxyfgjkmp
 def save(p,v):
  t=p.with_suffix('.tmp');t.write_text(json.dumps(v,ensure_ascii=False,indent=2,default=str));t.chmod(0o600);t.replace(p)
 def digest(v):return hashlib.sha256(json.dumps(v,sort_keys=True,separators=(',',':')).encode()).hexdigest()
-def run(now=None):
+def run_native(now=None):
  now=now or datetime.now(timezone.utc);local=now.astimezone(ZoneInfo('Asia/Yekaterinburg'));day=str(local.date())
  if local.hour<9:return {'state':'before_daily_time'}
  ROOT.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -48,32 +48,12 @@ def run(now=None):
    except Exception:pass # Read-only confirmation decides, not the transport exception.
    if digest(publish({'operation':'facts_state'},URL)['facts'])!=state['facts_sha256']:return {'state':'needs_review','reason':'publication_not_confirmed_no_repeat'}
    state['phase']='facts_verified';save(journal,state)
-  destination=ROOT/'daily'/day
-  if state['phase']=='facts_verified':
-   try:capture(target_dir=destination)
-   except ValueError as e:
-    if str(e)!='source_moved_during_capture':raise
-    state.update(capture_pending='source_moved_during_capture',checked_at=datetime.now(timezone.utc).isoformat());save(journal,state);return {'state':'pending_source_capture','reason':'source_moved_during_capture'}
-   state.update(phase='reconciling',verified_reports=[]);save(journal,state)
-  for ident in ['dashboard','pnl','weekly','daily','articles','orders','supplier']:
-   if ident in state['verified_reports']:continue
-   report=json.loads((destination/(ident+'-source.json')).read_text());sha=digest(report)
-   prior=state.get('reconcile_intent')
-   if prior:
-    check=publish({'operation':'report','id':prior['id']},URL).get('comparison')
-    if check and check.get('source_sha256')==prior['sha256']:
-     state['verified_reports'].append(prior['id']);state.pop('reconcile_intent',None);save(journal,state)
-     if prior['id']==ident:continue
-    else:return {'state':'needs_review','reason':'prior_reconciliation_unknown_no_repeat'}
-   state['reconcile_intent']={'id':ident,'sha256':sha};save(journal,state)
-   try:result=publish({'operation':'reconcile','report':report,'report_sha256':sha},URL)
-   except Exception:
-    comparison=publish({'operation':'report','id':ident},URL).get('comparison')
-    if not comparison or comparison.get('source_sha256')!=sha:return {'state':'needs_review','reason':'reconciliation_unknown_no_repeat'}
-    result={'ok':True,'comparison':comparison}
-   if not result.get('ok'):raise RuntimeError('reconciliation_not_confirmed:'+ident)
-   state.pop('reconcile_intent',None)
-   save(destination/(ident+'-comparison.json'),result['comparison']);state['verified_reports'].append(ident);save(journal,state)
   state.update(phase='verified',verified_at=datetime.now(timezone.utc).isoformat());save(journal,state)
-  return {'state':'verified','date':day,'reports':state['verified_reports'],'verified_at':state['verified_at']}
+  return {'state':'verified','date':day,'verified_at':state['verified_at']}
+def run(now=None):
+ # The seven source tabs update independently of the separate existing API financial feed.
+ from mirror_finance_reports import run as mirror
+ result=mirror(now)
+ native=run_native(now)
+ return {'state':result['state'],'mirror':result,'native_finance_feed':native}
 if __name__=='__main__':print(json.dumps(run(),ensure_ascii=False))
