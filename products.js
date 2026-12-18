@@ -12,6 +12,7 @@ window.PultProducts=(()=>{
   const summary=window.PultOrders?.summary(market,'1'),orders=summary?.snapshot,isForecast=mode==='forecast',o=model.selectArticleOrders(market,orders,article,range,market==='wb'&&isForecast?'Asia/Yekaterinburg':'Europe/Moscow'),ads=model.articleAds(market,orders,article,range);
   const sales=isForecast&&market==='wb'?model.productWBForecast(snapshot,orders,article,range):model.productSales(market,snapshot,orders,article,range),forecast=isForecast&&market==='ozon'?model.productForecast(snapshot,orders,article,range):null;
   root.append(node('h2',article),node('p',range.start+' — '+range.end+' · '+(market==='wb'&&isForecast?'Екатеринбург · расходы рекламы — Москва':'Москва')));
+  root.append(node('p',summary?.note??'Заказы ещё не получены.'));
   const grid=node('div');grid.className='product-grid';const card=(title,value,note)=>{const a=node('article');a.append(node('h3',title),node('strong',value));if(note)a.append(node('small',note));grid.append(a);};
   card('Заказано на сумму',rub(o.amount));card('Заказы, шт.',qty(o.quantity),o.cancelled===null?'Нет полного источника':'Отменено: '+o.cancelled);
   const profit=forecast?forecast.net:sales.totals?.net??null;card(isForecast&&market==='ozon'?'Прогноз прибыли товара':'Прибыль товара до общих расходов',rub(profit),'Общие расходы магазина не распределяются на товар.');

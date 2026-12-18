@@ -25,6 +25,9 @@ test('WB acquiring already in payout, shared fees are reconciled separately',()=
 test('Missing costs, advertising or financial days cannot turn into a zero profit',()=>{
  const s={article_finance:{observed_at:stamp,products:[{product_id:'1',article:'A'}],days:[{date:range.start,gaps:[],fields:{net:null},articles:[{product_id:'1',sales:1,returns:0,cost:null}]}]}};
  assert.equal(productSales('wb',s,null,'A',range,now).totals.net,null);assert.equal(productSales('wb',s,null,'A',{start:'2026-12-16',end:'2026-12-17'},now).totals.net,null);
+ const noSales={article_finance:{observed_at:stamp,products:[{product_id:'1',article:'A'}],days:[{date:range.start,gaps:[],fields:{net:0},articles:[]}]}};
+ assert.equal(productSales('wb',noSales,null,'A',range,now).totals.net,null);
+ assert.equal(productSales('wb',noSales,{advertising:{complete:true,observed_at:stamp,period:range,rows:[]}},'A',range,now).totals.net,0);
 });
 test('Orders and advertising use exact model scope, currencies and periods',()=>{
  const rows=[{date:range.start,article:'pants_42',product_id:'1',quantity:2,cancelled_quantity:1,price_minor:100000},{date:range.start,article:'pants_44',product_id:'2',quantity:1,cancelled_quantity:0,price_minor:120000},{date:range.start,article:'other_42',product_id:'3',quantity:5,cancelled_quantity:0,price_minor:100000}];

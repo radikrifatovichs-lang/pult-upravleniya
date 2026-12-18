@@ -32,6 +32,7 @@ export function productSales(market,snapshot,orders,article,range,now=Date.now()
   const days=wbArticleFinance(source.days,source.products,freshAd);
   for(const date of wanted){const d=days.find(d=>d.date===date);if(!d?.complete){reason='Не все финансовые дни подтверждены.';continue;}
    const rows=d.rows.filter(r=>r.article===article),f=Object.fromEntries(fields.map(k=>[k,rows.length?sum(rows.map(r=>r.fields),k):0]));
+   if(!freshAd?.complete||freshAd.period?.start>date||freshAd.period?.end<date){f.ads=null;f.net=null;}
    // Services aren't a separate WB field in this source.
    f.services=0;output.push({date,sales:sum(rows,'sales'),returns:sum(rows,'returns'),fields:f});
    const total=sum(d.rows.map(r=>r.fields),'net');shared=shared!==null&&total!==null&&int(d.fields.net)?shared+total-d.fields.net:null;
