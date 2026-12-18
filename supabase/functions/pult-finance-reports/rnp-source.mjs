@@ -30,7 +30,7 @@ export function packRnpInputs(market,sheets,observedAt,rates={}){
    }
   }
  }
- const articles=new Map(result.catalog.map(p=>[p.article,p]));for(const key of ['unit','orders','sales','finance','ads','funnel'])for(const r of result[key])if(r.article&&!articles.has(r.article))articles.set(r.article,{article:r.article,id:r.id,group:r.group});result.catalog=[...articles.values()];
+ const articleKey=p=>p.article.toLocaleLowerCase('ru');const articles=new Map(result.catalog.map(p=>[articleKey(p),p]));for(const key of ['unit','orders','sales','finance','ads','funnel'])for(const r of result[key])if(r.article&&!articles.has(articleKey(r)))articles.set(articleKey(r),{article:r.article,id:r.id,group:r.group});result.catalog=[...articles.values()];
  return result;
 }
 export async function captureRnpInputs(market,env,request=fetch){
