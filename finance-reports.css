@@ -6,3 +6,7 @@
 @media(max-width:600px){.rnp-table th:nth-child(3),.rnp-table td:nth-child(3){display:none!important}.rnp-table .finance-report-label{min-width:130px;max-width:150px}}
 
 .rnp-row-formula{border:0;border-radius:5px;background:#eee8f8;color:#5c3198;cursor:pointer;font:inherit;font-weight:700;padding:2px 8px;margin-left:6px}
+
+.rnp-unit-norm{display:block;color:#606a7b;font-size:11px;margin-top:4px;cursor:pointer}
+
+.rnp-source-issue{display:block;font-size:11px;font-weight:400;color:#86580b;margin-top:5px}

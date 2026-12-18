@@ -4,33 +4,36 @@ import {column} from '../../../finance-reports-model.mjs';
 const BOOKS={wb:'1-xnHxUyAnkRzkqzA9MLZJZsgpkAHDJxsp4Nx0Ph6qAM',ozon:'1Lv-g-7DlOwwWItzruuyM_TChweMwKuVgOelvX53wOVA'};
 // Fixed business tabs only. Never read Настройки, credentials, customer/order addresses.
 export const RNP_SOURCES={
- wb:{catalog:['Порядок',2,5],unit:['ЮнитТехничкаРНП',1,20],orders:['ЗаказыWB',1,16],sales:['ПродажиWB',1,17],ads:['СтатистикаРК',1,29],funnel:['Воронка_продаж_api',1,20],finance:['Реализация_дейли',1,35],stock:['История_Остатков',18,97],comments:['Блокнотик',1,58]},
- ozon:{catalog:['Порядок',2,4],orders:['Аналитика',1,18],ads:['РекламаЛК',1,24],finance:['НачисленияЛК',1,27],comments:['Блокнотик',1,62],stock:['История_Остатков',18,97]}
+ wb:{stock_now:['Остатки  на складах',1,14],ratings:['РейтингSKU',1,4],catalog:['Порядок',2,5],unit:['ЮнитТехничкаРНП',1,20],orders:['ЗаказыWB',1,16],sales:['ПродажиWB',1,17],ads:['СтатистикаРК',1,29],funnel:['Воронка_продаж_api',1,20],finance:['Реализация_дейли',1,35],stock:['История_Остатков',18,97],comments:['Блокнотик',1,58]},
+ ozon:{stock_now:['Остатки',1,8],ratings:['Товары',1,26],catalog:['Порядок',2,15],unit:['Юнит',2,74],orders:['Аналитика',1,18],ads:['РекламаЛК',1,24],finance:['НачисленияЛК',1,27],comments:['Блокнотик',1,62],stock:['История_Остатков',18,97]}
 };
 const val=(r,i)=>r[i]??null,id=v=>v==null?'':String(v),num=v=>typeof v==='number'&&Number.isFinite(v),date=v=>num(v)?Math.floor(v):null;
 export function packRnpInputs(market,sheets,observedAt,rates={}){
- if(!BOOKS[market])throw Error('invalid_rnp_market');const result={version:1,market,observed_at:observedAt,rates,sources:{},catalog:[],unit:[],orders:[],sales:[],ads:[],funnel:[],finance:[],stock:[],comments:[]};
+ if(!BOOKS[market])throw Error('invalid_rnp_market');const result={version:1,market,observed_at:observedAt,rates,sources:{},catalog:[],unit:[],orders:[],sales:[],ads:[],funnel:[],finance:[],stock:[],comments:[],stock_now:[],ratings:[]};
  const record=(key,row)=>result[key].push(row);for(const [key,spec]of Object.entries(RNP_SOURCES[market])){
   const table=sheets[key];result.sources[key]={sheet:spec[0],available:Array.isArray(table),rows:table?.length??0};if(!Array.isArray(table))continue;
-  if(key==='catalog'){for(const r of table.slice(1))if(r[1]&&r[2])record(key,{id:id(r[1]),article:id(r[2]),group:id(r[3])});continue;}
+  if(key==='catalog'){for(const r of table.slice(1))if(r[1]&&r[2]||market==='ozon'&&num(r[14]))record(key,{id:id(r[1]),article:id(r[2]),group:id(r[3]),commission:market==='ozon'?val(r,14):null});continue;}
+  if(key==='ratings'){for(const r of table.slice(1))if(r[0])record(key,{article:id(r[0]),rating:val(r,market==='wb'?2:5),group:id(r[market==='wb'?3:25])});continue;}
+  if(key==='stock_now'){for(const r of table.slice(1)){if(market==='wb'&&(r[1]||[r[4],r[10],r[11]].some(v=>num(v)&&v!==0)))record(key,{article:id(r[1]),quantity:val(r,4),in_transit:val(r,10),back_transit:val(r,11),group:id(r[12])});if(market==='ozon'&&r[2])record(key,{article:id(r[2]),quantity:val(r,4),schema:id(r[3]),group:id(r[7])});}continue;}
   if(key==='stock'){const dates=table[0]??[];for(const r of table.slice(2))if(r[2])for(let c=5;c<dates.length;c++)if(date(dates[c])&&num(r[c]))record(key,{article:id(r[2]),date:date(dates[c]),quantity:r[c]});continue;}
   if(key==='comments'){const dates=table[0]??[];for(const r of table.slice(1))if(r[1])for(let c=3;c<dates.length;c++)if(date(dates[c])&&r[c])record(key,{article:id(r[1]),date:date(dates[c]),text:String(r[c])});continue;}
   for(const r of table.slice(1)){
    if(market==='wb'){
     if(key==='unit'&&r[0]&&r[1])record(key,{id:id(r[0]),article:id(r[1]),group:id(r[19]),price:val(r,6),cost:val(r,7),commission:val(r,8),buyout:val(r,9),forward:val(r,10),logistics:val(r,11),acquiring:val(r,13),profit:val(r,3),margin:val(r,4)});
-    if(key==='orders'&&date(r[7]))record(key,{article:id(r[1]),id:id(r[5]),cancelled:r[6]===true,date:date(r[7]),amount:val(r,8),spp:val(r,9),group:id(r[14])});
+    if(key==='orders'&&date(r[7]))record(key,{article:id(r[1]),id:id(r[5]),cancelled:r[6]===true,date:date(r[7]),amount:val(r,8),spp:val(r,9),local:val(r,15),group:id(r[14])});
     if(key==='sales'&&date(r[8]))record(key,{article:id(r[1]),id:id(r[7]),date:date(r[8]),buyer:val(r,5),before:val(r,6),cost:val(r,11),group:id(r[14])});
     if(key==='ads'&&date(r[20]))record(key,{article:id(r[24]),id:id(r[5]),date:date(r[20]),kind:id(r[2]),views:val(r,7),clicks:val(r,8),spend:val(r,13),cart:val(r,14),orders:val(r,15),amount:val(r,18),group:id(r[27])});
     if(key==='funnel'&&date(r[17]))record(key,{article:id(r[1]),id:id(r[0]),date:date(r[17]),clicks:val(r,4),cart:val(r,5),orders:val(r,6),amount:val(r,7),buyouts:val(r,8),buyout_amount:val(r,9),cancelled:val(r,10),cancel_amount:val(r,11),local:val(r,16),group:id(r[19])});
     if(key==='finance'&&date(r[6]))record(key,{article:id(r[3]),id:id(r[2]),date:date(r[6]),group:id(r[7]),before:val(r,8),buyer:val(r,9),payout:val(r,10),refund:val(r,11),logistics:val(r,12),acquiring:val(r,14),fines:val(r,15),storage:val(r,17),other:val(r,19),sales:val(r,20),returns:val(r,21),orders:val(r,22),cost:val(r,25),cost_return:val(r,26),loyalty:val(r,30)});
    }else{
+    if(key==='unit'&&(typeof r[1]==='string'&&r[1].trim()||[r[5],r[6],r[21]].some(num)))record(key,{article:typeof r[1]==='string'&&r[1].trim()?r[1]:'',id:'',profit:val(r,5),margin:val(r,6),price:val(r,21),price_group:id(r[73]),group:id(r[67])});
     if(key==='orders'&&date(r[2]))record(key,{article:id(r[0]),id:id(r[1]),date:date(r[2]),views:val(r,3),clicks:val(r,5),cart:val(r,6),quantity:val(r,7),cancelled:val(r,8),returns:val(r,9),amount:val(r,10),group:id(r[16])});
     if(key==='ads'&&date(r[19]))record(key,{article:id(r[20]),id:id(r[0]),date:date(r[19]),views:val(r,12),clicks:val(r,13),spend:val(r,5),cart:val(r,14),orders:val(r,8),amount:val(r,7),cost_per_order:val(r,17),group:id(r[21])});
     if(key==='finance'&&date(r[17]))record(key,{article:id(r[2]),id:id(r[3]),date:date(r[17]),before:val(r,4),buyer:val(r,5),payout:val(r,6),logistics:val(r,7),services:val(r,8),ads:val(r,9),fbo:val(r,10),acquiring:val(r,11),other:val(r,12),sales:val(r,13),returns:val(r,14),orders:val(r,15),cancelled:val(r,16),cost:val(r,18),refund:val(r,22),group:id(r[24])});
    }
   }
  }
- const articleKey=p=>p.article.toLocaleLowerCase('ru');const articles=new Map(result.catalog.map(p=>[articleKey(p),p]));for(const key of ['unit','orders','sales','finance','ads','funnel'])for(const r of result[key])if(r.article&&!articles.has(articleKey(r)))articles.set(articleKey(r),{article:r.article,id:r.id,group:r.group});result.catalog=[...articles.values()];
+ const articleKey=p=>p.article.toLocaleLowerCase('ru');const articles=new Map(result.catalog.map((p,i)=>[p.article?articleKey(p):'@empty:'+i,p]));for(const key of ['unit','orders','sales','finance','ads','funnel'])for(const r of result[key])if(r.article&&!articles.has(articleKey(r)))articles.set(articleKey(r),{article:r.article,id:r.id,group:r.group});result.catalog=[...articles.values()];
  return result;
 }
 export async function captureRnpInputs(market,env,request=fetch){
