@@ -57,7 +57,7 @@ export function createRestStore(env, request=fetch) {
   }
   return {
     async gate() {
-      const select='id,status,expires_at,started_at';
+      const select='id,status,expires_at,started_at,details:content->details';
       const selection='pult_approvals?select='+select+'&status=in.('+GATE_STATUSES.join(',')
         +')&order=created_at.desc,id.asc&limit='+GATE_LIMIT;
       const response=await request(base+selection,{headers:{apikey:key,Authorization:'Bearer '+key,
@@ -70,7 +70,13 @@ export function createRestStore(env, request=fetch) {
       if (total>GATE_LIMIT) fail(503,'queue_limit');
       const covered=range[1]==='*'?0:Number(range[2])+1;
       if (rows.length!==total || covered!==total) fail(503,'queue_incomplete');
-      return rows.map(({id,status,expires_at,started_at})=>({id,status,expires_at,started_at}));
+      return rows.map(({id,status,expires_at,started_at,details})=>{
+        // A missing projection must never silently turn a Codex card into Hermes work.
+        if (details!==null && (!Array.isArray(details) ||
+            details.some(d=>typeof d?.label!=='string' || !d.label.trim()))) fail(503,'invalid_owner');
+        const owner=details?.some(d=>d.label==='Codex thread')?'codex':'hermes';
+        return {id,status,expires_at,started_at,owner};
+      });
     },
     async list(work=false) {
       if (work) return rest('pult_approvals?status=in.(approved,changes_requested)&order=created_at.asc&limit=1000');

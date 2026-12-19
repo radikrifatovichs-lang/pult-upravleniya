@@ -32,10 +32,15 @@ def read_config(path=CONFIG):
         raise ValueError('Invalid queue configuration')
     return config
 
+def is_codex(row):
+    return any(d['label']=='Codex thread' for d in row['content'].get('details',[]))
+
 def work_state(items,now=None):
     now=now or datetime.now(timezone.utc)
     available=[];stale=[];expired=[]
     for row in items:
+        if row.get('owner')=='codex' or ('content' in row and is_codex(row)):
+            continue
         if row['status']=='changes_requested' or (row['status']=='approved' and datetime.fromisoformat(row['expires_at'].replace('Z','+00:00'))>now):
             available.append(row['id'])
         if row['status'] in ('executing','revising') and row.get('started_at'):
@@ -83,6 +88,8 @@ class Client:
     def list(self,work=False):
         result=self.request(work=work)
         if not isinstance(result.get('items'),list):raise ValueError('Queue listing not confirmed')
+        if work:
+            result['items']=[row for row in result['items'] if not is_codex(row)]
         return result
 
     def gate(self,now=None):
@@ -99,12 +106,16 @@ class Client:
             identifier=row.get('id')
             status=row.get('status')
             if (not isinstance(identifier,str) or not ID.fullmatch(identifier) or identifier in seen
+                or row.get('owner') not in ('hermes','codex')
                 or status not in GATE_STATUSES or not isinstance(row.get('expires_at'),str)
                 or 'started_at' not in row or
                 (row['started_at'] is not None and not isinstance(row['started_at'],str))):
                 raise ValueError('Invalid compact queue item')
             if status in ('executing','revising') and not row['started_at']:
                 raise ValueError('Compact queue claim time not confirmed')
+            for stamp in (row['expires_at'],row['started_at']):
+                if stamp is not None and datetime.fromisoformat(stamp.replace('Z','+00:00')).tzinfo is None:
+                    raise ValueError('Time zone required')
             seen.add(identifier)
         return work_state(rows,now)
 
@@ -116,8 +127,14 @@ class Client:
             raise ValueError('Exact card not confirmed')
         return result
 
-    def claim(self,identifier,content_hash):
+    def claim(self,identifier,content_hash,allow_codex=False):
         if not ID.fullmatch(identifier) or not re.fullmatch(r'[a-f0-9]{64}',content_hash):raise ValueError('Invalid exact version')
+        if allow_codex is not True:
+            row=self.get(identifier)['item']
+            if is_codex(row):
+                raise ValueError('Codex approval is owned by the Telegram gateway')
+            if row.get('content_hash')!=content_hash:
+                raise ValueError('Approval version changed')
         self.state.mkdir(mode=0o700,parents=True,exist_ok=True)
         journal=self.state/(identifier+'.json')
         record={'id':identifier,'content_hash':content_hash,'claim_id':str(uuid.uuid4()),'outcome':'unknown',

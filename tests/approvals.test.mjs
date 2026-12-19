@@ -117,6 +117,7 @@ test('closed queue unavailable is an error, never a successful empty queue',asyn
 const compactPath = 'https://example.supabase.co/functions/v1/pult-approvals';
 const compactStatuses = ['pending','approved','changes_requested','executing','revising'];
 const gateRow = {
+  details:null,
   id:'00000000-0000-4000-8000-000000000001', status:'pending',
   expires_at:'2027-01-01T00:00:00Z', started_at:null,
 };
@@ -135,10 +136,10 @@ test('gate-v1 requests only the wake fields and statuses; no history or card dat
   const fixture=compactFixture(rows,'0-4/5');
   const answer=await fixture.worker('?mode=gate-v1');
   assert.equal(answer.status,200);
-  assert.deepEqual(await answer.json(),{mode:'gate-v1',complete:true,total:5,items:rows});
+  assert.deepEqual(await answer.json(),{mode:'gate-v1',complete:true,total:5,items:rows.map(({details,...r})=>({...r,owner:"hermes"}))});
   assert.equal(fixture.calls.length,1);
   const {url,headers}=fixture.calls[0];
-  assert.equal(url.searchParams.get('select'),'id,status,expires_at,started_at');
+  assert.equal(url.searchParams.get('select'),'id,status,expires_at,started_at,details:content->details');
   assert.equal(url.searchParams.get('status'),'in.('+compactStatuses.join(',')+')');
   assert.equal(headers.get('prefer'),'count=exact');
 });
@@ -168,4 +169,22 @@ test('gate and exact-card modes are worker-only; owner default is unchanged',asy
   assert.deepEqual(await receipt.json(),{item:visible});
   assert.equal(calls.length,1);
   assert.equal(calls[0].url.searchParams.get('id'),'eq.'+gateRow.id);
+});
+
+test('ownership uses the exact details label anywhere and omits private fields',async()=>{
+  const details=[{label:'Approval chat',value:'not an origin'},{label:'Codex thread',value:'private'}];
+  const rows=[{...gateRow,details,claim_id:'secret',content:{action:'private'}},
+    {...gateRow,id:gateRow.id.slice(0,-1)+'2',details:details.slice(0,1)}];
+  const {worker}=compactFixture(rows,'0-1/2');
+  const result=await (await worker('?mode=gate-v1')).json();
+  assert.deepEqual(result.items.map(r=>r.owner),['codex','hermes']);
+  for (const row of result.items)
+    assert.deepEqual(Object.keys(row).sort(),['expires_at','id','owner','started_at','status']);
+});
+test('missing ownership projection, invalid details and database errors fail closed',async()=>{
+  for (const details of [undefined,{},[null],[{}]]) {
+    const {worker}=compactFixture([{...gateRow,details}],'0-0/1');
+    assert.equal((await worker('?mode=gate-v1')).status,503);
+  }
+  assert.equal((await compactFixture([], '*/0',500).worker('?mode=gate-v1')).status,503);
 });
