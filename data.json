@@ -1,21 +1,21 @@
 {
   "version": 1,
-  "updated_at": "2026-12-18T02:17:48+00:00",
+  "updated_at": "2026-12-19T02:25:14+00:00",
   "source_status": {
     "cbr": {
       "status": "ok",
-      "checked_at": "2026-12-18T02:17:48+00:00",
-      "last_success_at": "2026-12-18T02:17:48+00:00"
+      "checked_at": "2026-12-19T02:25:14+00:00",
+      "last_success_at": "2026-12-19T02:25:14+00:00"
     },
     "mbank": {
       "status": "ok",
-      "checked_at": "2026-12-18T02:17:48+00:00",
-      "last_success_at": "2026-12-18T02:17:48+00:00"
+      "checked_at": "2026-12-19T02:25:14+00:00",
+      "last_success_at": "2026-12-19T02:25:14+00:00"
     }
   },
   "cbr": {
-    "effective_on": "2026-12-18",
-    "rate": 0.952388,
+    "effective_on": "2026-12-19",
+    "rate": 0.954219,
     "url": "https://www.cbr.ru/scripts/XML_daily.asp"
   },
   "mbank": {
