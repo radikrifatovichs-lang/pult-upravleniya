@@ -1,6 +1,9 @@
 const ORIGIN = 'https://radikrifatovichs-lang.github.io';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const HASH = /^[a-f0-9]{64}$/;
+const GATE_MODE = 'gate-v1';
+const GATE_LIMIT = 1000;
+const GATE_STATUSES = ['pending','approved','changes_requested','executing','revising'];
 const fail = (status, error) => { throw Object.assign(new Error(error), {status, code:error}); };
 function text(value, max, required = true) {
   if (typeof value !== 'string' || value.length > max || (required && !value.trim())) fail(400,'invalid_content');
@@ -53,6 +56,22 @@ export function createRestStore(env, request=fetch) {
     return response.json();
   }
   return {
+    async gate() {
+      const select='id,status,expires_at,started_at';
+      const selection='pult_approvals?select='+select+'&status=in.('+GATE_STATUSES.join(',')
+        +')&order=created_at.desc,id.asc&limit='+GATE_LIMIT;
+      const response=await request(base+selection,{headers:{apikey:key,Authorization:'Bearer '+key,
+        Prefer:'count=exact'},signal:AbortSignal.timeout(20000)});
+      if (!response.ok) fail(503,'queue_unavailable');
+      const rows=await response.json();
+      const range=response.headers.get('content-range')?.match(/^(\*|0-([0-9]+))\/([0-9]+)$/);
+      if (!Array.isArray(rows) || !range) fail(503,'queue_incomplete');
+      const total=Number(range[3]);
+      if (total>GATE_LIMIT) fail(503,'queue_limit');
+      const covered=range[1]==='*'?0:Number(range[2])+1;
+      if (rows.length!==total || covered!==total) fail(503,'queue_incomplete');
+      return rows.map(({id,status,expires_at,started_at})=>({id,status,expires_at,started_at}));
+    },
     async list(work=false) {
       if (work) return rest('pult_approvals?status=in.(approved,changes_requested)&order=created_at.asc&limit=1000');
       const active=await rest('pult_approvals?status=not.in.(completed,rejected,superseded)&order=created_at.desc&limit=1001');
@@ -105,7 +124,22 @@ export function createHandler(env, request=fetch, suppliedStore) {
       if (!suppliedStore && !env('SUPABASE_SERVICE_ROLE_KEY')) fail(503,'service_unconfigured');
       const store=suppliedStore??createRestStore(env,request);
       if (req.method==='GET') {
-        const work=worker && new URL(req.url).searchParams.get('work')==='1';
+        const query=new URL(req.url).searchParams;
+        const compact=query.get('mode')===GATE_MODE;
+        if (compact || query.has('item')) {
+          if (!worker) fail(403,'worker_denied');
+          if (compact) {
+            if (query.has('item') || query.has('work')) fail(400,'invalid_read_mode');
+            const items=await store.gate();
+            return json({mode:GATE_MODE,complete:true,total:items.length,items});
+          }
+          const id=query.get('item');
+          if (!UUID.test(id) || query.has('work')) fail(400,'invalid_read_mode');
+          const item=await store.get(id);
+          if (!item || item.id!==id) fail(404,'item_not_found');
+          return json({item:visible(item)});
+        }
+        const work=worker && query.get('work')==='1';
         return json({items:(await store.list(work)).map(visible),history_limit:200});
       }
       const raw=await req.text();

@@ -64,6 +64,36 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(result['stale_claims'],['executing'])
         self.assertTrue(result['wakeAgent'])
 
+    def test_gate_transport_is_versioned_and_preserves_existing_wake_rules(self):
+        now=datetime(2026,12,19,tzinfo=timezone.utc)
+        cases=[('pending',-1,0),('pending',1,0),('approved',1,0),
+            ('approved',-1,0),('changes_requested',-1,0),('executing',1,31),('revising',1,31),('revising',1,30)]
+        rows=[{'id':str(queue.uuid.UUID(int=i+1,version=4)),'status':status,
+            'expires_at':(now+timedelta(hours=expires)).isoformat(),
+            'started_at':(now-timedelta(minutes=started)).isoformat()} for i,(status,expires,started) in enumerate(cases)]
+        client=queue.Client({'url':queue.API_URL,'token':'x'*40})
+        result={'mode':'gate-v1','complete':True,'total':len(rows),'items':rows}
+        with patch.object(client,'request',return_value=result) as request:
+            self.assertEqual(client.gate(now),queue.work_state(rows,now))
+            request.assert_called_once_with(query='mode=gate-v1')
+
+    def test_old_or_incomplete_gate_response_is_not_an_empty_work_queue(self):
+        client=queue.Client({'url':queue.API_URL,'token':'x'*40})
+        for result in ({'history_limit':200,'items':[]},
+                {'mode':'gate-v1','complete':False,'total':0,'items':[]},
+                {'mode':'gate-v1','complete':True,'total':1,'items':[]},
+                {'mode':'gate-v1','complete':True,'total':False,'items':[]}):
+            with patch.object(client,'request',return_value=result), self.assertRaises(ValueError):
+                client.gate()
+
+    def test_card_get_loads_only_exact_id_without_claiming(self):
+        client=queue.Client({'url':queue.API_URL,'token':'x'*40})
+        identifier='00000000-0000-4000-8000-000000000001'
+        response={'item':{'id':identifier,'status':'approved'}}
+        with patch.object(client,'request',return_value=response) as request:
+            self.assertEqual(client.get(identifier),response)
+            request.assert_called_once_with(query='item='+identifier)
+
     def test_publish_requires_exact_scope_and_builds_stable_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             calls=[]

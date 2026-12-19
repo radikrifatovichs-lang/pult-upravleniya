@@ -17,6 +17,9 @@ CONFIG=Path.home()/'.hermes/secrets/pult-approvals.json'
 STATE=Path.home()/'.hermes/state/pult-approvals'
 ID=re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',re.I)
 
+GATE_MODE='gate-v1'
+GATE_STATUSES={'pending','approved','changes_requested','executing','revising'}
+
 class NoRedirects(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
@@ -46,12 +49,14 @@ class Client:
     def __init__(self,config,state=STATE,transport=None):
         self.config=config;self.state=state;self.transport=transport
 
-    def request(self,body=None,work=False):
+    def request(self,body=None,work=False,query=None):
         if self.transport:return self.transport(body)
+        query=query or ('work=1' if work else '')
         opener=build_opener(ProxyHandler({}),NoRedirects())
-        request=Request(self.config['url']+('?work=1' if work else ''),
-            data=None if body is None else json.dumps(body,ensure_ascii=False).encode(),
-            headers={'x-worker-token':self.config['token'],'Content-Type':'application/json'})
+        headers={'x-worker-token':self.config['token'],'Content-Type':'application/json'}
+        if query=='mode='+GATE_MODE:headers['User-Agent']='Pult-Hermes-Approvals-Gate/1'
+        request=Request(self.config['url']+('?' + query if query else ''),
+            data=None if body is None else json.dumps(body,ensure_ascii=False).encode(),headers=headers)
         try:
             with opener.open(request,timeout=35) as response:
                 result=json.load(response)
@@ -78,6 +83,37 @@ class Client:
     def list(self,work=False):
         result=self.request(work=work)
         if not isinstance(result.get('items'),list):raise ValueError('Queue listing not confirmed')
+        return result
+
+    def gate(self,now=None):
+        result=self.request(query='mode='+GATE_MODE)
+        rows=result.get('items')
+        total=result.get('total')
+        if (result.get('mode')!=GATE_MODE or result.get('complete') is not True
+            or not isinstance(rows,list) or type(total) is not int or total!=len(rows) or total>1000):
+            raise ValueError('Compact queue response not confirmed')
+        seen=set()
+        for row in rows:
+            if not isinstance(row,dict):
+                raise ValueError('Invalid compact queue item')
+            identifier=row.get('id')
+            status=row.get('status')
+            if (not isinstance(identifier,str) or not ID.fullmatch(identifier) or identifier in seen
+                or status not in GATE_STATUSES or not isinstance(row.get('expires_at'),str)
+                or 'started_at' not in row or
+                (row['started_at'] is not None and not isinstance(row['started_at'],str))):
+                raise ValueError('Invalid compact queue item')
+            if status in ('executing','revising') and not row['started_at']:
+                raise ValueError('Compact queue claim time not confirmed')
+            seen.add(identifier)
+        return work_state(rows,now)
+
+    def get(self,identifier):
+        if not ID.fullmatch(identifier):raise ValueError('Invalid exact card id')
+        result=self.request(query='item='+identifier)
+        item=result.get('item')
+        if not isinstance(item,dict) or item.get('id')!=identifier:
+            raise ValueError('Exact card not confirmed')
         return result
 
     def claim(self,identifier,content_hash):
@@ -125,13 +161,15 @@ def main(argv=None):
     listing=commands.add_parser('list');listing.add_argument('--work',action='store_true')
     claim=commands.add_parser('claim');claim.add_argument('id');claim.add_argument('content_hash')
     finish=commands.add_parser('finish');finish.add_argument('id');finish.add_argument('--status',choices=['completed','failed','needs_review'],required=True);finish.add_argument('--result-file',type=Path,required=True)
+    detail=commands.add_parser('get');detail.add_argument('id')
     commands.add_parser('gate')
     args=parser.parse_args(argv);client=Client(read_config())
     if args.command=='publish':result=client.publish(json.loads(args.file.read_text()))
     elif args.command=='list':result=client.list(args.work)
     elif args.command=='claim':result=client.claim(args.id,args.content_hash)
     elif args.command=='finish':result=client.finish(args.id,args.status,args.result_file.read_text())
-    else:result=work_state(client.list()['items'])
+    elif args.command=='get':result=client.get(args.id)
+    else:result=client.gate()
     print(json.dumps(result,ensure_ascii=False,indent=2))
 
 if __name__=='__main__':

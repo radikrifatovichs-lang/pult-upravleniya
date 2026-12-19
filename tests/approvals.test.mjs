@@ -113,3 +113,59 @@ test('closed queue unavailable is an error, never a successful empty queue',asyn
   const {call,store}=setup();store.list=async()=>{throw new Error('test-db-down');};
   assert.equal((await call()).status,503);
 });
+
+const compactPath = 'https://example.supabase.co/functions/v1/pult-approvals';
+const compactStatuses = ['pending','approved','changes_requested','executing','revising'];
+const gateRow = {
+  id:'00000000-0000-4000-8000-000000000001', status:'pending',
+  expires_at:'2027-01-01T00:00:00Z', started_at:null,
+};
+function compactFixture(rows, range, status=200) {
+  const calls=[];
+  const handler=createHandler(env,async (url,opts)=>{
+    calls.push({url:new URL(url),headers:new Headers(opts.headers)});
+    if (url.endsWith('/auth/v1/user')) return Response.json({id:'owner'});
+    return Response.json(rows,{status,headers:range===null?{}:{'Content-Range':range}});
+  });
+  const worker=path=>handler(new Request(compactPath+path,{headers:{'x-worker-token':env('PULT_APPROVALS_WORKER_TOKEN')}}));
+  return {calls, handler, worker};
+}
+test('gate-v1 requests only the wake fields and statuses; no history or card data',async()=>{
+  const rows=compactStatuses.map((status,i)=>({...gateRow,id:gateRow.id.slice(0,-1)+(i+1),status}));
+  const fixture=compactFixture(rows,'0-4/5');
+  const answer=await fixture.worker('?mode=gate-v1');
+  assert.equal(answer.status,200);
+  assert.deepEqual(await answer.json(),{mode:'gate-v1',complete:true,total:5,items:rows});
+  assert.equal(fixture.calls.length,1);
+  const {url,headers}=fixture.calls[0];
+  assert.equal(url.searchParams.get('select'),'id,status,expires_at,started_at');
+  assert.equal(url.searchParams.get('status'),'in.('+compactStatuses.join(',')+')');
+  assert.equal(headers.get('prefer'),'count=exact');
+});
+test('gate-v1 accepts a verified empty list, rejects absent counts and truncation',async()=>{
+  for (const [n,range,expected] of [[0,'*/0',200],[0,null,503],[0,'*/*',503],[1,'0-0/2',503],
+    [999,'0-998/999',200],[1000,'0-999/1000',200],[1000,'0-999/1001',503],[1001,'0-1000/1001',503]]) {
+    const rows=Array.from({length:n},(_,i)=>({...gateRow,id:'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0')}));
+    const {worker}=compactFixture(rows,range);
+    const answer=await worker('?mode=gate-v1');
+    assert.equal(answer.status,expected,'range '+range);
+  }
+});
+test('gate and exact-card modes are worker-only; owner default is unchanged',async()=>{
+  const full={...gateRow,content:draft,claim_id:'hidden'};
+  const {handler,calls,worker}=compactFixture([full]);
+  for(const query of ['?mode=gate-v1','?item='+gateRow.id]){
+    assert.equal((await handler(new Request(compactPath+query))).status,401);
+    assert.equal((await handler(new Request(compactPath+query,{headers:{Authorization:'Bearer owner-token'}}))).status,403);
+  }
+  assert.ok(calls.every(({url})=>url.pathname==='/auth/v1/user'));
+  calls.length=0;
+  const owner=await handler(new Request(compactPath,{headers:{Authorization:'Bearer owner-token'}}));
+  assert.equal((await owner.json()).history_limit,200);
+  calls.length=0;
+  const receipt=await worker('?item='+gateRow.id);
+  const {claim_id,...visible}=full;
+  assert.deepEqual(await receipt.json(),{item:visible});
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].url.searchParams.get('id'),'eq.'+gateRow.id);
+});
