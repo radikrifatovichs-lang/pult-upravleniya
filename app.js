@@ -1058,7 +1058,7 @@ async function fetchOwnerDashboard(session) {
   return response.json();
 }
 
-async function requestOwnerQueue(body, isCurrent = () => true, endpoint = "pult-approvals") {
+async function requestOwnerQueue(body, isCurrent = () => true, endpoint = "pult-approvals", snapshotTag = null) {
   if (!navigator.onLine) throw Object.assign(new Error("offline"), { status: 0 });
   let session = readOwnerSession();
   if (!session) throw Object.assign(new Error("sign_in_required"), { status: 401 });
@@ -1072,7 +1072,7 @@ async function requestOwnerQueue(body, isCurrent = () => true, endpoint = "pult-
     const response = await fetch(PULT_SUPABASE_URL + "/functions/v1/" + endpoint, {
       method: body ? "POST" : "GET", cache: "no-store", signal: AbortSignal.timeout(25000),
       headers: { apikey: PULT_SUPABASE_PUBLIC_KEY, Authorization: "Bearer " + session.access_token,
-        "Content-Type": "application/json" },
+        "Content-Type": "application/json", ...(snapshotTag ? {"If-None-Match":snapshotTag} : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     if (response.status === 401 && retry === 0) {
@@ -1080,8 +1080,13 @@ async function requestOwnerQueue(body, isCurrent = () => true, endpoint = "pult-
       session = await renewOwnerSession(session, attempt);
       if (session) continue;
     }
+    const view = endpoint === "pult-approvals?mode=view-v1";
+    const etag = view ? (response.headers.get("ETag") || "").replace(/^W\//,"") : "";
+    if (view && response.status === 304 && snapshotTag && etag === snapshotTag) return {unchanged:true};
     if (!response.ok) throw Object.assign(new Error("queue_request_failed"), { status: response.status });
-    return response.json();
+    const payload = await response.json();
+    if (view && payload.mode !== "view-v1") throw new Error("invalid_approval_snapshot");
+    return view ? {...payload,etag:/^"[a-f0-9]{64}"$/.test(etag) ? etag : ""} : payload;
   }
   throw Object.assign(new Error("sign_in_required"), { status: 401 });
 }
@@ -1620,7 +1625,7 @@ if(location.hash.startsWith("#campaigns")) showView("campaigns");
 if(location.hash.startsWith("#controls")) showView("controls");
 window.addEventListener("hashchange", () => {if(location.hash.startsWith("#controls")) showView("controls");if(location.hash.startsWith("#campaigns")) showView("campaigns");
 if(location.hash.startsWith("#controls")) showView("controls");});
-window.PultApprovals.mount({ request: requestOwnerQueue, hasSession: () => Boolean(readOwnerSession()), signIn: openOwnerDialog });
+window.PultApprovals.mount({ request: requestOwnerQueue, snapshot:(tag,current)=>requestOwnerQueue(undefined,current,"pult-approvals?mode=view-v1",tag), hasSession: () => Boolean(readOwnerSession()), signIn: openOwnerDialog });
 if (location.hash.startsWith("#approvals")) showView("approvals");
 window.addEventListener("hashchange", () => {
   if (location.hash.startsWith("#approvals")) showView("approvals");

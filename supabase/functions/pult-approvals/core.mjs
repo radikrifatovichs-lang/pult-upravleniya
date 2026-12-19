@@ -122,7 +122,8 @@ export function createHandler(env, request=fetch, suppliedStore) {
   return async req=>{
     const headers={'Cache-Control':'no-store','Vary':'Origin','Access-Control-Allow-Origin':ORIGIN,
       'Access-Control-Allow-Methods':'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers':'Authorization, apikey, Content-Type'};
+      'Access-Control-Allow-Headers':'Authorization, apikey, Content-Type, If-None-Match',
+      'Access-Control-Expose-Headers':'ETag'};
     const json=(body,status=200)=>Response.json(body,{status,headers});
     try {
       const origin=req.headers.get('origin');
@@ -151,9 +152,11 @@ export function createHandler(env, request=fetch, suppliedStore) {
       const store=suppliedStore??createRestStore(env,request);
       if (req.method==='GET') {
         const query=new URL(req.url).searchParams;
-        if (query.get('mode')==='sync-v1') {
-          if (!worker) fail(403,'worker_denied');
-          const previous=req.headers.get('If-None-Match');
+        const mode=query.get('mode');
+        if (mode==='sync-v1' || mode==='view-v1') {
+          if (mode==='sync-v1' && !worker) fail(403,'worker_denied');
+          if (mode==='view-v1' && worker) fail(403,'owner_required');
+          const previous=req.headers.get('If-None-Match')?.replace(/^W\//,'');
           if (previous && /^"[a-f0-9]{64}"$/.test(previous)) {
             const rows=await store.syncRows();
             if (rows && previous==='"'+await snapshotTag(rows)+'"')
@@ -161,7 +164,7 @@ export function createHandler(env, request=fetch, suppliedStore) {
           }
           const items=(await store.list(false)).map(visible);
           const tag='"'+await snapshotTag(items)+'"';
-          return Response.json({mode:'sync-v1',items,history_limit:200},{headers:{...headers,ETag:tag}});
+          return Response.json({mode,items,history_limit:200},{headers:{...headers,ETag:tag}});
         }
         const compact=query.get('mode')===GATE_MODE;
         if (compact || query.has('item')) {

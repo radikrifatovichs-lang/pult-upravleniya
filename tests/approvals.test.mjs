@@ -210,3 +210,21 @@ test('authenticated sync honours conditional reads, changed results and incomple
   const changed=await read(tag);assert.equal(changed.status,200);assert.notEqual(changed.headers.get('etag'),tag);
   range='0-0/12';assert.equal((await read(changed.headers.get('etag'))).status,200);
 });
+
+test('owner view checks account before 304 and exposes ETag through CORS',async()=>{
+  let authId='owner';
+  const row={...gateRow,status:'pending',content_hash:'b'.repeat(64),content:draft};
+  const handler=createHandler(env,async url=>{
+    if(url.endsWith('/auth/v1/user'))return Response.json({id:authId});
+    return Response.json(url.includes('not.in')||url.includes('select=')?[row]:[],{headers:{'Content-Range':'0-0/1'}});
+  });
+  const req=(headers={},method='GET')=>handler(new Request(compactPath+'?mode=view-v1',{method,headers:{Origin:origin,Authorization:'Bearer fixture',...headers}}));
+  const full=await req(),tag=full.headers.get('ETag');
+  assert.equal((await full.json()).items[0].id,row.id);
+  assert.match(full.headers.get('Access-Control-Expose-Headers'),/ETag/i);
+  assert.match((await req({},'OPTIONS')).headers.get('Access-Control-Allow-Headers'),/if-none-match/i);
+  const again=await req({'If-None-Match':'W/'+tag});assert.equal(again.status,304);assert.equal(await again.text(),'');
+  row.status='approved';assert.equal((await req({'If-None-Match':tag})).status,200);
+  authId='foreign';assert.equal((await req({'If-None-Match':tag})).status,403);
+  assert.equal((await handler(new Request(compactPath+'?mode=view-v1',{headers:{'x-worker-token':env('PULT_APPROVALS_WORKER_TOKEN')}}))).status,403);
+});
