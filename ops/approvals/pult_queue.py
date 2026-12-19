@@ -92,6 +92,27 @@ class Client:
             result['items']=[row for row in result['items'] if not is_codex(row)]
         return result
 
+    def sync(self):
+        """Reuse the verified full snapshot in this process. Delivery still runs on every tick."""
+        import time
+        cache=getattr(self,'_sync_cache',None)
+        headers={'x-worker-token':self.config['token'],'User-Agent':'Pult-Codex-Sync/1'}
+        if cache and time.monotonic()-cache[0]<3600:
+            headers['If-None-Match']=cache[1]
+        req=Request(self.config['url']+'?mode=sync-v1',headers=headers)
+        try:
+            with build_opener(ProxyHandler({}),NoRedirects()).open(req,timeout=35) as response:
+                result=json.load(response)
+                tag=response.headers.get('ETag','').removeprefix('W/')
+            if result.get('mode')!='sync-v1' or not isinstance(result.get('items'),list) or not re.fullmatch(r'"[a-f0-9]{64}"',tag):
+                raise ValueError('Queue snapshot unconfirmed')
+            self._sync_cache=(time.monotonic(),tag,result)
+            return result
+        except HTTPError as error:
+            if error.code==304 and cache and headers.get('If-None-Match')==cache[1] and error.headers.get('ETag','').removeprefix('W/')==cache[1]:
+                return cache[2]
+            raise RuntimeError('Queue sync HTTP '+str(error.code)) from None
+
     def gate(self,now=None):
         result=self.request(query='mode='+GATE_MODE)
         rows=result.get('items')

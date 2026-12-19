@@ -42,6 +42,14 @@ export async function contentHash(content) {
 function visible(row) { const {claim_id,...item}=row; return item; }
 function fresh(row) { return Date.parse(row.expires_at)>Date.now(); }
 
+// Fields that can change under the queue API, plus immutable identity and content version.
+const syncFields=['id','status','content_hash','revision','expires_at','created_at','decided_at','started_at','finished_at','decision','comment','result','source_key'];
+const historyStates=new Set(['completed','rejected','superseded']);
+async function snapshotTag(rows){
+  const ordered=rows.slice().sort((a,b)=>a.id.localeCompare(b.id));
+  return contentHash(ordered.map(row=>syncFields.map(field=>row[field])));
+}
+
 export function createRestStore(env, request=fetch) {
   const base=env('SUPABASE_URL')+'/rest/v1/';
   const key=env('SUPABASE_SERVICE_ROLE_KEY');
@@ -77,6 +85,18 @@ export function createRestStore(env, request=fetch) {
         const owner=details?.some(d=>d.label==='Codex thread')?'codex':'hermes';
         return {id,status,expires_at,started_at,owner};
       });
+    },
+    async syncRows() {
+      const path='pult_approvals?select='+syncFields.join(',')+'&order=created_at.desc,id.asc&limit=1000';
+      const response=await request(base+path,{headers:{apikey:key,Authorization:'Bearer '+key,
+        Prefer:'count=exact'},signal:AbortSignal.timeout(20000)});
+      if (!response.ok) fail(503,'queue_unavailable');
+      const rows=await response.json();
+      const range=response.headers.get('content-range');
+      if (!Array.isArray(rows)) fail(503,'queue_incomplete');
+      if (range!==(rows.length?'0-'+(rows.length-1)+'/'+rows.length:'*/0')) return null;
+      let history=0;
+      return rows.filter(row=>!historyStates.has(row.status)||++history<=200);
     },
     async list(work=false) {
       if (work) return rest('pult_approvals?status=in.(approved,changes_requested)&order=created_at.asc&limit=1000');
@@ -131,6 +151,18 @@ export function createHandler(env, request=fetch, suppliedStore) {
       const store=suppliedStore??createRestStore(env,request);
       if (req.method==='GET') {
         const query=new URL(req.url).searchParams;
+        if (query.get('mode')==='sync-v1') {
+          if (!worker) fail(403,'worker_denied');
+          const previous=req.headers.get('If-None-Match');
+          if (previous && /^"[a-f0-9]{64}"$/.test(previous)) {
+            const rows=await store.syncRows();
+            if (rows && previous==='"'+await snapshotTag(rows)+'"')
+              return new Response(null,{status:304,headers:{...headers,ETag:previous}});
+          }
+          const items=(await store.list(false)).map(visible);
+          const tag='"'+await snapshotTag(items)+'"';
+          return Response.json({mode:'sync-v1',items,history_limit:200},{headers:{...headers,ETag:tag}});
+        }
         const compact=query.get('mode')===GATE_MODE;
         if (compact || query.has('item')) {
           if (!worker) fail(403,'worker_denied');

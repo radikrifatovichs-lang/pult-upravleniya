@@ -188,3 +188,25 @@ test('missing ownership projection, invalid details and database errors fail clo
   }
   assert.equal((await compactFixture([], '*/0',500).worker('?mode=gate-v1')).status,503);
 });
+
+test('authenticated sync honours conditional reads, changed results and incomplete ranges',async()=>{
+  const row={...gateRow,status:'needs_review',result:'old',content_hash:'a'.repeat(64)};
+  let range='0-0/1', calls=0;
+  const handler=createHandler(env,async(url,opts)=>{
+    calls++;
+    if (url.endsWith('/auth/v1/user')) return Response.json({id:'owner'});
+    if (url.includes('select=')) return Response.json([row],{headers:{'Content-Range':range}});
+    return Response.json(url.includes('not.in')?[row]:[]);
+  });
+  const read=(tag,headers={'x-worker-token':env('PULT_APPROVALS_WORKER_TOKEN')})=>handler(new Request(compactPath+'?mode=sync-v1',
+    {headers:{...headers,...(tag?{'If-None-Match':tag}:{})}}));
+  const full=await read(),tag=full.headers.get('etag');
+  assert.equal((await full.json()).items[0].result,'old');
+  const before=calls;
+  const same=await read(tag);
+  assert.equal(same.status,304);assert.equal(await same.text(),'');assert.equal(calls,before+1);
+  assert.equal((await read(tag,{Authorization:'Bearer owner-token'})).status,403);
+  row.result='new';
+  const changed=await read(tag);assert.equal(changed.status,200);assert.notEqual(changed.headers.get('etag'),tag);
+  range='0-0/12';assert.equal((await read(changed.headers.get('etag'))).status,200);
+});
