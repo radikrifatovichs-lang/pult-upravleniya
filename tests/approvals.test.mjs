@@ -113,3 +113,118 @@ test('closed queue unavailable is an error, never a successful empty queue',asyn
   const {call,store}=setup();store.list=async()=>{throw new Error('test-db-down');};
   assert.equal((await call()).status,503);
 });
+
+const compactPath = 'https://example.supabase.co/functions/v1/pult-approvals';
+const compactStatuses = ['pending','approved','changes_requested','executing','revising'];
+const gateRow = {
+  details:null,
+  id:'00000000-0000-4000-8000-000000000001', status:'pending',
+  expires_at:'2027-01-01T00:00:00Z', started_at:null,
+};
+function compactFixture(rows, range, status=200) {
+  const calls=[];
+  const handler=createHandler(env,async (url,opts)=>{
+    calls.push({url:new URL(url),headers:new Headers(opts.headers)});
+    if (url.endsWith('/auth/v1/user')) return Response.json({id:'owner'});
+    return Response.json(rows,{status,headers:range===null?{}:{'Content-Range':range}});
+  });
+  const worker=path=>handler(new Request(compactPath+path,{headers:{'x-worker-token':env('PULT_APPROVALS_WORKER_TOKEN')}}));
+  return {calls, handler, worker};
+}
+test('gate-v1 requests only the wake fields and statuses; no history or card data',async()=>{
+  const rows=compactStatuses.map((status,i)=>({...gateRow,id:gateRow.id.slice(0,-1)+(i+1),status}));
+  const fixture=compactFixture(rows,'0-4/5');
+  const answer=await fixture.worker('?mode=gate-v1');
+  assert.equal(answer.status,200);
+  assert.deepEqual(await answer.json(),{mode:'gate-v1',complete:true,total:5,items:rows.map(({details,...r})=>({...r,owner:"hermes"}))});
+  assert.equal(fixture.calls.length,1);
+  const {url,headers}=fixture.calls[0];
+  assert.equal(url.searchParams.get('select'),'id,status,expires_at,started_at,details:content->details');
+  assert.equal(url.searchParams.get('status'),'in.('+compactStatuses.join(',')+')');
+  assert.equal(headers.get('prefer'),'count=exact');
+});
+test('gate-v1 accepts a verified empty list, rejects absent counts and truncation',async()=>{
+  for (const [n,range,expected] of [[0,'*/0',200],[0,null,503],[0,'*/*',503],[1,'0-0/2',503],
+    [999,'0-998/999',200],[1000,'0-999/1000',200],[1000,'0-999/1001',503],[1001,'0-1000/1001',503]]) {
+    const rows=Array.from({length:n},(_,i)=>({...gateRow,id:'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0')}));
+    const {worker}=compactFixture(rows,range);
+    const answer=await worker('?mode=gate-v1');
+    assert.equal(answer.status,expected,'range '+range);
+  }
+});
+test('gate and exact-card modes are worker-only; owner default is unchanged',async()=>{
+  const full={...gateRow,content:draft,claim_id:'hidden'};
+  const {handler,calls,worker}=compactFixture([full]);
+  for(const query of ['?mode=gate-v1','?item='+gateRow.id]){
+    assert.equal((await handler(new Request(compactPath+query))).status,401);
+    assert.equal((await handler(new Request(compactPath+query,{headers:{Authorization:'Bearer owner-token'}}))).status,403);
+  }
+  assert.ok(calls.every(({url})=>url.pathname==='/auth/v1/user'));
+  calls.length=0;
+  const owner=await handler(new Request(compactPath,{headers:{Authorization:'Bearer owner-token'}}));
+  assert.equal((await owner.json()).history_limit,200);
+  calls.length=0;
+  const receipt=await worker('?item='+gateRow.id);
+  const {claim_id,...visible}=full;
+  assert.deepEqual(await receipt.json(),{item:visible});
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].url.searchParams.get('id'),'eq.'+gateRow.id);
+});
+
+test('ownership uses the exact details label anywhere and omits private fields',async()=>{
+  const details=[{label:'Approval chat',value:'not an origin'},{label:'Codex thread',value:'private'}];
+  const rows=[{...gateRow,details,claim_id:'secret',content:{action:'private'}},
+    {...gateRow,id:gateRow.id.slice(0,-1)+'2',details:details.slice(0,1)}];
+  const {worker}=compactFixture(rows,'0-1/2');
+  const result=await (await worker('?mode=gate-v1')).json();
+  assert.deepEqual(result.items.map(r=>r.owner),['codex','hermes']);
+  for (const row of result.items)
+    assert.deepEqual(Object.keys(row).sort(),['expires_at','id','owner','started_at','status']);
+});
+test('missing ownership projection, invalid details and database errors fail closed',async()=>{
+  for (const details of [undefined,{},[null],[{}]]) {
+    const {worker}=compactFixture([{...gateRow,details}],'0-0/1');
+    assert.equal((await worker('?mode=gate-v1')).status,503);
+  }
+  assert.equal((await compactFixture([], '*/0',500).worker('?mode=gate-v1')).status,503);
+});
+
+test('authenticated sync honours conditional reads, changed results and incomplete ranges',async()=>{
+  const row={...gateRow,status:'needs_review',result:'old',content_hash:'a'.repeat(64)};
+  let range='0-0/1', calls=0;
+  const handler=createHandler(env,async(url,opts)=>{
+    calls++;
+    if (url.endsWith('/auth/v1/user')) return Response.json({id:'owner'});
+    if (url.includes('select=')) return Response.json([row],{headers:{'Content-Range':range}});
+    return Response.json(url.includes('not.in')?[row]:[]);
+  });
+  const read=(tag,headers={'x-worker-token':env('PULT_APPROVALS_WORKER_TOKEN')})=>handler(new Request(compactPath+'?mode=sync-v1',
+    {headers:{...headers,...(tag?{'If-None-Match':tag}:{})}}));
+  const full=await read(),tag=full.headers.get('etag');
+  assert.equal((await full.json()).items[0].result,'old');
+  const before=calls;
+  const same=await read(tag);
+  assert.equal(same.status,304);assert.equal(await same.text(),'');assert.equal(calls,before+1);
+  assert.equal((await read(tag,{Authorization:'Bearer owner-token'})).status,403);
+  row.result='new';
+  const changed=await read(tag);assert.equal(changed.status,200);assert.notEqual(changed.headers.get('etag'),tag);
+  range='0-0/12';assert.equal((await read(changed.headers.get('etag'))).status,200);
+});
+
+test('owner view checks account before 304 and exposes ETag through CORS',async()=>{
+  let authId='owner';
+  const row={...gateRow,status:'pending',content_hash:'b'.repeat(64),content:draft};
+  const handler=createHandler(env,async url=>{
+    if(url.endsWith('/auth/v1/user'))return Response.json({id:authId});
+    return Response.json(url.includes('not.in')||url.includes('select=')?[row]:[],{headers:{'Content-Range':'0-0/1'}});
+  });
+  const req=(headers={},method='GET')=>handler(new Request(compactPath+'?mode=view-v1',{method,headers:{Origin:origin,Authorization:'Bearer fixture',...headers}}));
+  const full=await req(),tag=full.headers.get('ETag');
+  assert.equal((await full.json()).items[0].id,row.id);
+  assert.match(full.headers.get('Access-Control-Expose-Headers'),/ETag/i);
+  assert.match((await req({},'OPTIONS')).headers.get('Access-Control-Allow-Headers'),/if-none-match/i);
+  const again=await req({'If-None-Match':'W/'+tag});assert.equal(again.status,304);assert.equal(await again.text(),'');
+  row.status='approved';assert.equal((await req({'If-None-Match':tag})).status,200);
+  authId='foreign';assert.equal((await req({'If-None-Match':tag})).status,403);
+  assert.equal((await handler(new Request(compactPath+'?mode=view-v1',{headers:{'x-worker-token':env('PULT_APPROVALS_WORKER_TOKEN')}}))).status,403);
+});

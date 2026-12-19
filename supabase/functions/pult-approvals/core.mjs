@@ -1,6 +1,9 @@
 const ORIGIN = 'https://radikrifatovichs-lang.github.io';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const HASH = /^[a-f0-9]{64}$/;
+const GATE_MODE = 'gate-v1';
+const GATE_LIMIT = 1000;
+const GATE_STATUSES = ['pending','approved','changes_requested','executing','revising'];
 const fail = (status, error) => { throw Object.assign(new Error(error), {status, code:error}); };
 function text(value, max, required = true) {
   if (typeof value !== 'string' || value.length > max || (required && !value.trim())) fail(400,'invalid_content');
@@ -39,6 +42,14 @@ export async function contentHash(content) {
 function visible(row) { const {claim_id,...item}=row; return item; }
 function fresh(row) { return Date.parse(row.expires_at)>Date.now(); }
 
+// Fields that can change under the queue API, plus immutable identity and content version.
+const syncFields=['id','status','content_hash','revision','expires_at','created_at','decided_at','started_at','finished_at','decision','comment','result','source_key'];
+const historyStates=new Set(['completed','rejected','superseded']);
+async function snapshotTag(rows){
+  const ordered=rows.slice().sort((a,b)=>a.id.localeCompare(b.id));
+  return contentHash(ordered.map(row=>syncFields.map(field=>row[field])));
+}
+
 export function createRestStore(env, request=fetch) {
   const base=env('SUPABASE_URL')+'/rest/v1/';
   const key=env('SUPABASE_SERVICE_ROLE_KEY');
@@ -53,6 +64,40 @@ export function createRestStore(env, request=fetch) {
     return response.json();
   }
   return {
+    async gate() {
+      const select='id,status,expires_at,started_at,details:content->details';
+      const selection='pult_approvals?select='+select+'&status=in.('+GATE_STATUSES.join(',')
+        +')&order=created_at.desc,id.asc&limit='+GATE_LIMIT;
+      const response=await request(base+selection,{headers:{apikey:key,Authorization:'Bearer '+key,
+        Prefer:'count=exact'},signal:AbortSignal.timeout(20000)});
+      if (!response.ok) fail(503,'queue_unavailable');
+      const rows=await response.json();
+      const range=response.headers.get('content-range')?.match(/^(\*|0-([0-9]+))\/([0-9]+)$/);
+      if (!Array.isArray(rows) || !range) fail(503,'queue_incomplete');
+      const total=Number(range[3]);
+      if (total>GATE_LIMIT) fail(503,'queue_limit');
+      const covered=range[1]==='*'?0:Number(range[2])+1;
+      if (rows.length!==total || covered!==total) fail(503,'queue_incomplete');
+      return rows.map(({id,status,expires_at,started_at,details})=>{
+        // A missing projection must never silently turn a Codex card into Hermes work.
+        if (details!==null && (!Array.isArray(details) ||
+            details.some(d=>typeof d?.label!=='string' || !d.label.trim()))) fail(503,'invalid_owner');
+        const owner=details?.some(d=>d.label==='Codex thread')?'codex':'hermes';
+        return {id,status,expires_at,started_at,owner};
+      });
+    },
+    async syncRows() {
+      const path='pult_approvals?select='+syncFields.join(',')+'&order=created_at.desc,id.asc&limit=1000';
+      const response=await request(base+path,{headers:{apikey:key,Authorization:'Bearer '+key,
+        Prefer:'count=exact'},signal:AbortSignal.timeout(20000)});
+      if (!response.ok) fail(503,'queue_unavailable');
+      const rows=await response.json();
+      const range=response.headers.get('content-range');
+      if (!Array.isArray(rows)) fail(503,'queue_incomplete');
+      if (range!==(rows.length?'0-'+(rows.length-1)+'/'+rows.length:'*/0')) return null;
+      let history=0;
+      return rows.filter(row=>!historyStates.has(row.status)||++history<=200);
+    },
     async list(work=false) {
       if (work) return rest('pult_approvals?status=in.(approved,changes_requested)&order=created_at.asc&limit=1000');
       const active=await rest('pult_approvals?status=not.in.(completed,rejected,superseded)&order=created_at.desc&limit=1001');
@@ -77,7 +122,8 @@ export function createHandler(env, request=fetch, suppliedStore) {
   return async req=>{
     const headers={'Cache-Control':'no-store','Vary':'Origin','Access-Control-Allow-Origin':ORIGIN,
       'Access-Control-Allow-Methods':'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers':'Authorization, apikey, Content-Type'};
+      'Access-Control-Allow-Headers':'Authorization, apikey, Content-Type, If-None-Match',
+      'Access-Control-Expose-Headers':'ETag'};
     const json=(body,status=200)=>Response.json(body,{status,headers});
     try {
       const origin=req.headers.get('origin');
@@ -105,7 +151,36 @@ export function createHandler(env, request=fetch, suppliedStore) {
       if (!suppliedStore && !env('SUPABASE_SERVICE_ROLE_KEY')) fail(503,'service_unconfigured');
       const store=suppliedStore??createRestStore(env,request);
       if (req.method==='GET') {
-        const work=worker && new URL(req.url).searchParams.get('work')==='1';
+        const query=new URL(req.url).searchParams;
+        const mode=query.get('mode');
+        if (mode==='sync-v1' || mode==='view-v1') {
+          if (mode==='sync-v1' && !worker) fail(403,'worker_denied');
+          if (mode==='view-v1' && worker) fail(403,'owner_required');
+          const previous=req.headers.get('If-None-Match')?.replace(/^W\//,'');
+          if (previous && /^"[a-f0-9]{64}"$/.test(previous)) {
+            const rows=await store.syncRows();
+            if (rows && previous==='"'+await snapshotTag(rows)+'"')
+              return new Response(null,{status:304,headers:{...headers,ETag:previous}});
+          }
+          const items=(await store.list(false)).map(visible);
+          const tag='"'+await snapshotTag(items)+'"';
+          return Response.json({mode,items,history_limit:200},{headers:{...headers,ETag:tag}});
+        }
+        const compact=query.get('mode')===GATE_MODE;
+        if (compact || query.has('item')) {
+          if (!worker) fail(403,'worker_denied');
+          if (compact) {
+            if (query.has('item') || query.has('work')) fail(400,'invalid_read_mode');
+            const items=await store.gate();
+            return json({mode:GATE_MODE,complete:true,total:items.length,items});
+          }
+          const id=query.get('item');
+          if (!UUID.test(id) || query.has('work')) fail(400,'invalid_read_mode');
+          const item=await store.get(id);
+          if (!item || item.id!==id) fail(404,'item_not_found');
+          return json({item:visible(item)});
+        }
+        const work=worker && query.get('work')==='1';
         return json({items:(await store.list(work)).map(visible),history_limit:200});
       }
       const raw=await req.text();

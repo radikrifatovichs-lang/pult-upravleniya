@@ -9,6 +9,7 @@ window.PultApprovals = (() => {
   const closed = new Set(["completed", "rejected", "superseded"]);
   const dates = new Intl.DateTimeFormat("ru-RU", {dateStyle:"short", timeStyle:"short", timeZone:"Asia/Yekaterinburg"});
   let api, active=false, items=[], category="promotions", filter="current", ready=false, busy=false, loading=false;
+  let snapshotTag="", snapshotTime=0;
   let generation=0, message="", loadedAt=null, needsSignIn=false;
   let marketplace=null;
   const drafts=new Map();
@@ -93,7 +94,7 @@ window.PultApprovals = (() => {
   function render() {
     if(!api)return;
     const signed=api.hasSession() && !needsSignIn;
-    if(!signed){items=[];drafts.clear();ready=false;}
+    if(!signed){snapshotTag="";items=[];drafts.clear();ready=false;}
     $("approvals-refresh").disabled=loading||busy||!navigator.onLine||!signed;
     $("approvals-status").textContent=!signed?"Для просмотра согласований войди через кнопку в шапке сайта.":
       !navigator.onLine?"Нет интернета. Решения недоступны до подключения и обновления.":message;
@@ -118,15 +119,18 @@ window.PultApprovals = (() => {
     if(!active||busy||loading||!api.hasSession()||!navigator.onLine)return render();
     const attempt=++generation;loading=true;ready=false;message="Загружаем согласования…";render();
     try {
-      const data=await api.request(undefined,()=>attempt===generation);
+      const tag=Date.now()-snapshotTime<3600000?snapshotTag:"";
+      const data=await api.snapshot(tag,()=>attempt===generation);
       if(attempt!==generation||!api.hasSession())return;
-      if(!Array.isArray(data.items))throw new Error("invalid_queue");
-      items=data.items.filter(belongs);needsSignIn=false;ready=true;loadedAt=new Date();
+      if(!data.unchanged){
+        if(!Array.isArray(data.items))throw new Error("invalid_queue");
+        items=data.items.filter(belongs);snapshotTag=data.etag;snapshotTime=Date.now();
+      }needsSignIn=false;ready=true;loadedAt=new Date();
       message=keepMessage??"Обновлено "+time(loadedAt)+" · Екатеринбург";
       return true;
     }catch(error){
       if(attempt!==generation)return;
-      if([400,401,403].includes(error.status)){needsSignIn=true;items=[];message="Войди в Пульт заново.";}
+      if([400,401,403].includes(error.status)){needsSignIn=true;snapshotTag="";items=[];message="Войди в Пульт заново.";}
       else message="Не удалось загрузить согласования. Нажми «Обновить». Ответы пока недоступны.";
       return false;
     }finally{if(attempt===generation){loading=false;render();focusLinkedCard();}}
@@ -137,7 +141,7 @@ window.PultApprovals = (() => {
     try{
       const data=await api.request({operation:"decide",id:item.id,content_hash:item.content_hash,decision,comment},()=>attempt===generation);
       if(attempt!==generation||!api.hasSession())return;
-      items=items.map(i=>i.id===item.id?data.item:i);drafts.delete(item.id);
+      snapshotTag="";items=items.map(i=>i.id===item.id?data.item:i);drafts.delete(item.id);
       message=decision==="approve"?"Решение сохранено. Ожидаем выполнения Гермесом.":decision==="reject"?"Решение сохранено. Предложение отклонено и перенесено в историю.":"Твой вариант сохранён. Ожидаем нового предложения.";
     }catch(error){
       if(attempt!==generation)return;
@@ -154,7 +158,7 @@ window.PultApprovals = (() => {
       category=item.content.category;filter=closed.has(item.status)?"history":"current";render();
     }
   }
-  function clear() {generation++;items=[];drafts.clear();busy=false;loading=false;ready=false;render();}
+  function clear() {snapshotTag="";generation++;items=[];drafts.clear();busy=false;loading=false;ready=false;render();}
   return {
     refresh:()=>load(),
     mount(options){
