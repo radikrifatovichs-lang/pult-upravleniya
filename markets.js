@@ -72,6 +72,40 @@ window.PultMarkets=(()=>{
   }
   return {value,note};
  }
+ function salesProfit(finance,completeness,r,sum){
+   const parts=[38,104,105,106].map(sum),margin=completeness.ready&&parts.every(Number.isFinite)?parts[0]-parts[1]-parts[2]-parts[3]:null;
+   let net=null,overhead=0,netNote='Не получены выручка или расходы за весь выбранный период.';
+   if(period==='month'&&finance&&finance.daily_source!=='ozon_accrual_api_v1'&&completeness.ready){const index=finance.month_dates.findIndex(v=>date(v)===r.start);const value=finance.month_net[index];if(typeof value==='number')net=value;netNote='P&L26 · строка «Чистая прибыль», весь календарный месяц';}
+   else if(Number.isFinite(margin)){
+    const gaps=new Set();for(let at=Date.parse(r.start);at<=Date.parse(r.end);at+=86400000){const day=new Date(at).toISOString().slice(0,10),m=finance?.profit?.monthly?.[day.slice(0,7)];
+     if(!m||![m.operating,m.payment,m.interest].every(Number.isFinite)||!['expense','topup','debt_repayment'].includes(m.payment_treatment)){gaps.add(day.slice(0,7));continue;}
+     overhead+=(m.operating-(['topup','debt_repayment'].includes(m.payment_treatment)?m.payment:0)+m.interest)/new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7)),0)).getUTCDate();
+    }
+    if(!gaps.size){net=margin-overhead;netNote='Общие расходы и проценты: '+rub(overhead)+' — доля месяца (оценка).';}
+    else netNote='Не получены общие расходы P&L за '+[...gaps].join(', ')+'.';
+   }
+   if(!completeness.ready)netNote=completeness.reason;
+   if(finance?.debt_repayments?.[r.start.slice(0,7)])netNote+=' Погашение долга 40 000 ₽ исключено из расходов прибыли.';
+   return {margin,net,netNote};
+ }
+ // Historical reference only. Never mark the live source as current.
+ function archivedSales(snapshot,r,now=Date.now()){
+  const b=snapshot?.buyouts,base=snapshot?.finance;
+  if(!['1','7'].includes(period)||snapshot?.buyouts_error||snapshot?.finance_error||b?.complete!==true)return null;
+  const received=Date.parse(snapshot.observed_at),accrued=Date.parse(b.observed_at),parameters=Date.parse(base?.observed_at);
+  const closed=Date.parse(r.end+'T00:00:00+03:00')+86400000;
+  if(![received,accrued,parameters,closed].every(Number.isFinite)||received>now||accrued>received||
+     accrued<closed||now-accrued<=90*60000||now-accrued>26*3600000||
+     parameters>now||now-parameters>26*3600000)return null;
+  const asOf=Math.max(received,parameters);
+  const past=window.PultFinanceActual?.project(base,b,r,asOf)?.finance;
+  if(!past)return null;
+  const check=window.PultFinanceCompleteness?.assess(past,b,r,asOf);
+  if(!check?.ready)return null;
+  const total=row=>past.daily[row-25].reduce((a,v)=>a+v,0);
+  const {net}=salesProfit(past,check,r,total);
+  return Number.isFinite(net)?{net,stamp:b.observed_at}:null;
+ }
  function renderFinance(){
   window.PultProducts?.snapshot(chosen,snapshot);
   window.PultProducts?.configure('ozon-products',{market:'ozon',forecastView:view==='overview',mode:view==='overview'?'forecast':'sales',range:range()});
@@ -90,20 +124,12 @@ window.PultMarkets=(()=>{
    $('ozon-note').textContent='Прогноз по заказам рассчитывается моделью сайта и не подменяет строку прибыли «Дневной (РНП)». Операционные расходы исключены. Фактическая прибыль по продажам с операционными расходами — в разделе «Продажи».';
   }else{
    const completeness=finance?window.PultFinanceCompleteness?.assess(finance,snapshot?.buyouts,r)??{ready:false,reason:'Полнота финансов ещё не подтверждена.'}:{ready:false,reason:actual?.reason??'Полнота финансов ещё не подтверждена.'};
-   const parts=[38,104,105,106].map(sum),margin=completeness.ready&&parts.every(Number.isFinite)?parts[0]-parts[1]-parts[2]-parts[3]:null;
-   let net=null,overhead=0,netNote='Не получены выручка или расходы за весь выбранный период.';
-   if(period==='month'&&finance&&finance.daily_source!=='ozon_accrual_api_v1'&&completeness.ready){const index=finance.month_dates.findIndex(v=>date(v)===r.start);const value=finance.month_net[index];if(typeof value==='number')net=value;netNote='P&L26 · строка «Чистая прибыль», весь календарный месяц';}
-   else if(Number.isFinite(margin)){
-    const gaps=new Set();for(let at=Date.parse(r.start);at<=Date.parse(r.end);at+=86400000){const day=new Date(at).toISOString().slice(0,10),m=finance?.profit?.monthly?.[day.slice(0,7)];
-     if(!m||![m.operating,m.payment,m.interest].every(Number.isFinite)||!['expense','topup','debt_repayment'].includes(m.payment_treatment)){gaps.add(day.slice(0,7));continue;}
-     overhead+=(m.operating-(['topup','debt_repayment'].includes(m.payment_treatment)?m.payment:0)+m.interest)/new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7)),0)).getUTCDate();
-    }
-    if(!gaps.size){net=margin-overhead;netNote='Общие расходы и проценты: '+rub(overhead)+' — доля месяца (оценка).';}
-    else netNote='Не получены общие расходы P&L за '+[...gaps].join(', ')+'.';
-   }
-   if(!completeness.ready)netNote=completeness.reason;
-   if(finance?.debt_repayments?.[r.start.slice(0,7)])netNote+=' Погашение долга 40 000 ₽ исключено из расходов прибыли.';
+   const {margin,net,netNote}=salesProfit(finance,completeness,r,sum);
    metric(root,'Чистая прибыль',rub(net),(completeness.ready?'Вычтены затраты продаж, налоги, реклама, общие расходы и проценты. ':'')+netNote);
+   if(!finance&&available()){
+    const archive=archivedSales(snapshot,r);
+    if(archive)metric(root,'Чистая прибыль · архив',rub(archive.net),'Данные устарели. Начисления на '+when(archive.stamp)+' ЕКБ. Сумма может измениться.');
+   }
    for(const [label,row] of [['Маржа после рекламы и налогов',54],['Выручка до СПП',38],['Выручка после СПП',39],['Комиссия Ozon',98],['Логистика',96],['Реклама по начислениям',106],['Себестоимость продаж',103],['Налоги',105],['Продажи, шт.',36],['Возвраты, шт.',41]]){const value=!completeness.ready?null:row===54?margin:sum(row);metric(root,label,label.endsWith('шт.')?num(value):rub(value),label.startsWith('Маржа')?'Вычтены: себестоимость, комиссия, логистика, эквайринг, услуги Ozon, реклама и налоги.':null);if(row===103)metric(root,'Операционные расходы',rub(operating.value),operating.note);}
    $('ozon-note').textContent='Продажи, возвраты и начисления — Ozon Seller API. Себестоимость и ставки налогов — «РР_WBOY_OZON-3.5», вкладка «Юнит»; общие расходы — «P&L26». Прибыль предварительная: начисления могут уточняться. Для всех периодов используется один дневной расчёт, долг повторно не вычитается. «—» означает, что подтверждённых данных недостаточно.';
    if(!completeness.ready)$('ozon-note').prepend(n('strong',completeness.reason+' Итог прибыли пока не подтверждён. '));
