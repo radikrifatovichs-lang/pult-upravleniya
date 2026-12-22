@@ -1,7 +1,7 @@
 "use strict";
 
 // Increase VERSION with every publication so updated files replace the offline copy.
-const VERSION = 115;
+const VERSION = 116;
 const CACHE_PREFIX = "pult-upravleniya-v";
 const CACHE_NAME = CACHE_PREFIX + VERSION;
 const scope = new URL(self.registration.scope);
@@ -24,6 +24,7 @@ const assets = [
   "rnp-model.mjs",
   "finance-reports-model.mjs",
   "markets.js",
+  "ozon-reserve.mjs",
   "finance-completeness.js",
   "finance-actual.js",
   "orders.js",
