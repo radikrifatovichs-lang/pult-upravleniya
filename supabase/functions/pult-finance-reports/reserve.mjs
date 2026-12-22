@@ -1,5 +1,5 @@
 // Strict allowlist for the private, single-row cache. No Sheet credentials in the caller.
-const table='pult_ozon_reserve_v2';
+const legacy='pult_ozon_reserve_v2', sheets='pult_ozon_sheet_v21';
 const fields={orders:['amount','quantity'],ads:['spend'],finance:['sales','returns','before','buyer','commission','shipping','acquiring','promotion','cost','accrual']};
 const keys=(v,names)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===names.length&&names.every(k=>Object.hasOwn(v,k));
 function valid(data){
@@ -25,14 +25,16 @@ function valid(data){
  }
  return true;
 }
-export async function publishReserve(payload,rest,out){
+export async function publishReserve(payload,rest,out,sheetOnly=false){
+ const table=sheetOnly?sheets:legacy;
  if(!valid(payload)||JSON.stringify(payload).length>3000000)return out({error:'invalid_reserve'},400);
  const observed_at=new Date(payload.observed_at).toISOString();
  const result=await rest(table+'?id=eq.1&observed_at=lt.'+encodeURIComponent(observed_at)+'&select=observed_at','PATCH',{payload,observed_at});
  if(result?.length!==1||Date.parse(result[0].observed_at)!==Date.parse(observed_at))return out({error:'reserve_conflict'},409);
  return out({ok:true,observed_at:payload.observed_at});
 }
-export async function getReserve(rest,out){
+export async function getReserve(rest,out,sheetOnly=false){
+ const table=sheetOnly?sheets:legacy;
  const r=await rest(table+'?id=eq.1&select=payload');
- return out({reserve:r[0]?.payload??null});
+ return out({reserve:r[0]?.payload??null,...(sheetOnly?{source:'google_sheets_v21'}:{})});
 }

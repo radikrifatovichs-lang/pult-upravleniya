@@ -27,7 +27,7 @@ export function reserveLoader(read){
    pending=Promise.resolve().then(read).then(result=>{
     if(ticket!==generation)return;
     const item=result?.reserve;
-    if(item?.version!==2||!fresh(item.observed_at,now,26*60*minute))throw Error('reserve_unavailable');
+    if(result?.source!=='google_sheets_v21'||item?.version!==2||!fresh(item.observed_at,now,26*60*minute))throw Error('reserve_unavailable');
     if(!data||Date.parse(item.observed_at)>=Date.parse(data.observed_at))data=item;
     failed=false;
    }).catch(()=>{if(ticket===generation){failed=true;next=now+5*minute;}})
@@ -72,7 +72,7 @@ export function selectReserve(data,range,article='',history=null,now=Date.now())
  }
  return {expected,observed_at:data.observed_at,articles:[...new Set([...map.values()].filter(Boolean))],
   orders:select(data.orders,['quantity','amount']),ads:select(data.ads,['spend']),
-  finance:select(data.finance,['sales','returns','before','buyer','commission','shipping','promotion','accrual','cost'])};
+  finance:select(data.finance,['sales','returns','before','buyer','commission','shipping','acquiring','promotion','accrual','cost'])};
 }
 
 const when=value=>new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yekaterinburg',dateStyle:'short',timeStyle:'short'}).format(new Date(value));
@@ -101,26 +101,33 @@ export function reservePanel(cache,range,history,view,needs,live){
  }
  if(!any&&!differences.length)return null;
  return {
+  needs,
   articles:any?base?.articles??[]:[],
   draw(root,article=''){
    const out=element('section','','ozon-metric');out.dataset.ozonReserve='true';
    out.style.cssText='grid-column:1/-1;border-left:4px solid #c68b24;overflow-wrap:anywhere;margin-bottom:14px';
    const v=article?selectReserve(data,range,article,history,at):base;
-   out.append(element('h2',any?'Резервный источник — Google-таблица':'Сверка после восстановления API'));
+   out.append(element('h2',any?'Данные из Google-таблицы (без сверки с API Ozon)':'Сверка после восстановления API'));
    out.append(element('small','РР_WBOY_OZON-3.5 · '+short(range.start)+(range.start===range.end?'':' — '+short(range.end))+' · Москва'));
    if(!v){
     out.append(element('p',cache.busy?'Читаем таблицу…':'Резервный срез недоступен. Ниже — доступные данные API.'));
    }else{
-    out.append(element('small','Проверено '+when(v.observed_at)+' ЕКБ. Время загрузки строк неизвестно.'));
+    out.append(element('small','Проверено '+when(v.observed_at)+' ЕКБ. Данные предварительные и могут дополниться. Время загрузки строк неизвестно.'));
     if(cache.failed)out.append(element('p','Повторное чтение не удалось. Показана предыдущая копия.'));
     if(differences.length&&!article)out.append(element('p','Данные API имеют приоритет. С таблицей расходятся '+differences.join(', ')+'.'));
     for(const key of show){
      const s=v[key];
      out.append(element('small','«'+names[key]+'»'+(key==='finance'?' и «Недельная динамика»':'')+' · дней '+s.days+' из '+v.expected+' · последняя дата в источнике '+short(s.last)));
      if(!s.covered){
-      const reason=s.days!==v.expected?'Есть пропуски по дням. Итог за период недоступен.':
+      const reason=s.days!==v.expected?'Пропущены дни. Итог этого блока недоступен.':
        s.unresolved?'Не все SKU связаны с артикулом.':'Нет подтверждённых строк по товару.';
-      out.append(element('p',reason));continue;
+      const gap=element('dl','');
+      const labels=key==='ads'?['Расходы CPC']:key==='orders'?
+       [needs.quantity==='sheet'?'Заказы':null,needs.amount==='sheet'?'Заказано на сумму':null]:
+       ['Продажи','Возвраты','Выручка до СПП','Выручка после СПП','К перечислению'];
+      for(const label of labels.filter(Boolean))gap.append(element('dt',label),element('dd','—'));
+      gap.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px';
+      out.append(gap,element('p',reason));continue;
      }
      const list=element('dl','');list.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:12px 0';
      function metric(label,field,qty=false){
@@ -133,12 +140,12 @@ export function reservePanel(cache,range,history,view,needs,live){
      if(key==='ads')metric('Расходы CPC','spend');
      if(key==='finance'){
       metric('Продажи','sales',true);metric('Возвраты','returns',true);metric('Выручка до СПП','before');metric('Выручка после СПП','buyer');
-      metric('Комиссия','commission');metric('Логистика','shipping');metric('Продвижение по начислениям','promotion');
+      metric('Комиссия','commission');metric('Логистика','shipping');metric('Эквайринг','acquiring');metric('Продвижение по начислениям (отдельно от CPC)','promotion');
       metric('Себестоимость продаж','cost');metric('К перечислению','accrual');
      }
      out.append(list);
     }
-    if(any)out.append(element('small','Только сверенные закрытые дни. '+(sales?'К перечислению указано до себестоимости, налогов и общих расходов. Прибыль по резерву не рассчитывается.':'Отмены и прогноз по резерву не рассчитываются.')+' Ниже — данные API.'));
+    if(any)out.append(element('small','Учтены строки за завершённые московские дни. '+(sales?'К перечислению — после услуг Ozon, до себестоимости и налогов. Прибыль не рассчитана.'+(article?' Общие суммы без SKU не распределены.':''):'Показана сумма заказов по цене продавца. Отмены и прогноз не рассчитаны.')+' Ниже — данные API.'));
    }
    if(article&&!any)return;
    root.prepend(out);

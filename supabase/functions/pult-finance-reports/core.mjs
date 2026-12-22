@@ -26,6 +26,8 @@ export function createHandler(env,request=fetch){return async req=>{
   if(id&&!REPORTS.some(([key])=>key===id))return out({error:'invalid_report'},400);
   if(req.method==='POST'){
    const text=await req.text();if(text.length>16000000)return out({error:'too_large'},413);const b=JSON.parse(text);
+   if(worker&&b.operation==='ozon_sheet_v21_status')return out({observed_at:(await rest('pult_ozon_sheet_v21?id=eq.1&select=payload'))[0]?.payload?.observed_at??null});
+   if(worker&&b.operation==='ozon_sheet_v21')return await publishReserve(b.reserve,rest,out,true);
    if(worker&&b.operation==='ozon_reserve_v2_status')return out({observed_at:(await rest('pult_ozon_reserve_v2?id=eq.1&select=payload'))[0]?.payload?.observed_at??null});
    if(worker&&b.operation==='ozon_reserve_v2')return await publishReserve(b.reserve,rest,out);
    if(worker&&b.operation==='rnp_capture')return out({inputs:await captureRnpInputs(b.market,env,request)});
@@ -63,6 +65,7 @@ export function createHandler(env,request=fetch){return async req=>{
    return out({error:'operation_denied'},403);
   }
   if(req.method!=='GET')return out({error:'method_not_allowed'},405);
+  if(!worker&&u.searchParams.size===1&&u.searchParams.get('reserve')==='ozon_sheet_v21')return await getReserve(rest,out,true);
   if(!worker&&u.searchParams.size===1&&u.searchParams.get('reserve')==='ozon')return await getReserve(rest,out);
   if(u.searchParams.has('request_id')){
    const rid=u.searchParams.get('request_id');if(!/^[-0-9a-f]{36}$/i.test(rid))return out({error:'invalid_request'},400);

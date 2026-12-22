@@ -9,15 +9,19 @@ window.PultProducts=(()=>{
   const box=document.getElementById(slot),ctx=slots[slot];if(!box||!model)return;const {market,range,mode}=ctx,snapshot=snapshots[market],article=chosen[market];
   if(!box.firstChild){const controls=node('div');controls.className='product-controls';const label=node('label','Товар'),select=node('select');select.setAttribute('aria-label','Артикул товара');label.append(select);const search=node('input');search.type='search';search.placeholder='Найти артикул';search.setAttribute('aria-label','Поиск артикула');controls.append(label,search);box.append(controls,node('div'));search.oninput=()=>updateOptions(slot);select.onchange=()=>{chosen[market]=select.value;for(const key of Object.keys(slots))if(slots[key].market===market)draw(key);};}
   updateOptions(slot);const root=box.lastElementChild;root.className='product-result';root.replaceChildren();box.closest('#overview-panel,#sales-panel,#ozon-panel').dataset.productActive=String(Boolean(article));if(!article)return;
+  const missing=market==='ozon'?ctx.reserve?.needs:null;
+  if(missing?.finance==='sheet'||(missing?.amount==='sheet'&&missing?.quantity==='sheet'&&missing?.spend==='sheet')){
+   ctx.reserve.draw(root,article);return;
+  }
   const summary=window.PultOrders?.summary(market,'1'),orders=summary?.snapshot,isForecast=mode==='forecast'||mode==='order_forecast',o=model.selectArticleOrders(market,orders,article,range,market==='wb'&&isForecast&&mode!=='order_forecast'?'Asia/Yekaterinburg':'Europe/Moscow'),ads=model.articleAds(market,orders,article,range);
   const sales=mode==='order_forecast'?{shared:null}:isForecast&&market==='wb'?model.productWBForecast(snapshot,orders,article,range):model.productSales(market,snapshot,orders,article,range),forecast=mode==='order_forecast'?model.productWBOrderForecast(window.PultWBFinance?.state(),orders,article,range):isForecast&&market==='ozon'?model.productForecast(snapshot,orders,article,range):null;
   root.append(node('h2',article),node('p',range.start+' — '+range.end+' · '+(market==='wb'&&isForecast&&mode!=='order_forecast'?'Екатеринбург · расходы рекламы — Москва':'Москва')));
   root.append(node('p',summary?.note??'Заказы ещё не получены.'));
   const grid=node('div');grid.className='product-grid';const card=(title,value,note)=>{const a=node('article');a.append(node('h3',title),node('strong',value));if(note)a.append(node('small',note));grid.append(a);};
-  card('Заказано на сумму',rub(o.amount));card('Заказы, шт.',qty(o.quantity),o.cancelled===null?'Нет полного источника':'Отменено: '+o.cancelled);
-  const profit=forecast?forecast.net:sales.totals?.net??null;card(forecast?'Прогноз прибыли товара':'Прибыль товара до общих расходов',rub(profit),'Общие расходы магазина не распределяются на товар.');
-  card(forecast?'Себестоимость ожидаемых продаж':'Себестоимость продаж',rub(forecast?forecast.cost:sales.totals?.cost??null));
-  card(isForecast?'Реклама по товару':'Реклама по начислениям',rub(isForecast?ads:sales.totals?.ads??null));
+  if(missing?.amount!=='sheet')card('Заказано на сумму',rub(o.amount));if(missing?.quantity!=='sheet')card('Заказы, шт.',qty(o.quantity),o.cancelled===null?'Нет полного источника':'Отменено: '+o.cancelled);
+  const blocked=missing&&Object.values(missing).includes('sheet');const profit=blocked?null:forecast?forecast.net:sales.totals?.net??null;card(forecast?'Прогноз прибыли товара':'Прибыль товара до общих расходов',rub(profit),'Общие расходы магазина не распределяются на товар.');
+  card(forecast?'Себестоимость ожидаемых продаж':'Себестоимость продаж',rub(blocked?null:forecast?forecast.cost:sales.totals?.cost??null));
+  if(missing?.spend!=='sheet')card(isForecast?'Реклама по товару':'Реклама по начислениям',rub(isForecast?ads:sales.totals?.ads??null));
   if(!forecast)for(const [key,title] of [['before','Выручка до СПП'],['buyer','Выручка после СПП'],['commission','Комиссия'],['logistics','Логистика'],['tax','Налоги']])card(title,rub(sales.totals?.[key]??null));
   if(!forecast){card('Продажи, шт.',qty(sales.sales));card('Возвраты, шт.',qty(sales.returns));}
   if(!ctx.forecastView)card('Общие расходы магазина',rub(sales.shared),'Справочно за период, без повторного вычитания из прибыли товара.');root.append(grid);
