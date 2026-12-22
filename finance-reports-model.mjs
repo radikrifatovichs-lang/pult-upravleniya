@@ -1,6 +1,6 @@
 // Source rows are one-based; groups retain the original zero-based Sheets ranges.
 export const REPORTS=[['dashboard','Дашборд'],['pnl','P&L26'],['weekly','Недельная динамика'],['daily','Дневной (РНП)'],['articles','Детализация Артикулы'],['orders','Все артикулы. ЗАКАЗЫ'],['supplier','СС RANAN KGS']];
-export const OZON_REPORTS=[['ozon_dashboard','Дашборд'],['ozon_pnl','P&L26'],['ozon_weekly','Недельная динамика'],['ozon_daily','Дневной (РНП)'],['ozon_articles','Детализация Артикулы'],['ozon_orders','Все артикулы']];
+export const OZON_REPORTS=[['ozon_dashboard','Дашборд'],['ozon_pnl','P&L26'],['ozon_weekly','Недельная динамика'],['ozon_daily','Дневной (РНП)'],['ozon_articles','Детализация Артикулы'],['ozon_orders','Все артикулы'],['ozon_operations','Операции Ozon']];
 export const ALL_REPORTS=[...REPORTS,...OZON_REPORTS];
 export const column=n=>{let s='';for(;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;};
 export const cellKey=(r,c)=>column(c)+r;
