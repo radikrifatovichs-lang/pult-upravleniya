@@ -374,6 +374,9 @@ function showView(view) {
     if (location.hash.startsWith("#approvals")) { window.PultMarkets.globalApprovals(); ozon = false; }
     else view = "overview";
   }
+  const financeTitle = ozon ? 'Финансы Ozon' : 'Финансы WB';
+  byId('show-financials').textContent = financeTitle;
+  byId('finance-reports-panel').setAttribute('aria-label', financeTitle);
   window.PultCampaigns.close(); window.PultApprovals.close();
   for (const name of ["overview", "sales", "approvals", "campaigns"]) {
     byId(name + "-panel").hidden = ozon || name !== view;
