@@ -241,7 +241,18 @@ window.PultMarkets=(()=>{
  }
  let pendingLoad=null;
  function load(){if(loading&&pendingLoad)return pendingLoad;const pending=performLoad();pendingLoad=pending;return pending.finally(()=>{if(pendingLoad===pending)pendingLoad=null;});}
- async function performLoad(){if(loading||!api.hasSession()||!navigator.onLine)return render();const attempt=++generation,target=chosen;loading=true;render();try{const [data,ledger]=await Promise.all([api.request(target,()=>generation===attempt),target==='ozon'?window.PultFinanceReports.readOzonOperations().catch(()=>null):null]);if(attempt!==generation||chosen!==target||!api.hasSession())return;operationsReport=ledger?.report??null;snapshot=data.snapshot;commands=data.commands??[];message=snapshot?'':'Сбор данных ещё не завершён.';return !!snapshot;}catch{if(attempt===generation)message=view==='controls'?'Не удалось обновить данные. Повторим автоматически.':'Не удалось обновить данные. Нажми «Обновить».';return false;}finally{if(attempt===generation){if(target==='ozon')marketAttempted=true;loading=false;render();window.dispatchEvent(new Event('pult-stocks'));}}}
+ async function performLoad(){if(loading||!api.hasSession()||!navigator.onLine)return render();const attempt=++generation,target=chosen;loading=true;render();try{const marketRequest=api.request(target,()=>generation===attempt);
+   const ledgerRequest=target==='ozon'?window.PultFinanceReports.readOzonOperations().catch(()=>null):null;
+   const data=await marketRequest;
+   // A slow ledger must not keep campaign controls disabled after status verification.
+   const separate=target==='ozon'&&view==='campaigns';
+   if(separate)ledgerRequest.then(result=>{
+    if(attempt!==generation||chosen!==target||!api.hasSession())return;
+    operationsReport=result?.report??null;
+    if(view==='sales'||view==='overview')render();
+   });
+   const ledger=separate?null:await ledgerRequest;
+   if(attempt!==generation||chosen!==target||!api.hasSession())return;operationsReport=ledger?.report??null;snapshot=data.snapshot;commands=data.commands??[];message=snapshot?'':'Сбор данных ещё не завершён.';return !!snapshot;}catch{if(attempt===generation)message=view==='controls'?'Не удалось обновить данные. Повторим автоматически.':'Не удалось обновить данные. Нажми «Обновить».';return false;}finally{if(attempt===generation){if(target==='ozon')marketAttempted=true;loading=false;render();window.dispatchEvent(new Event('pult-stocks'));}}}
  async function refreshCampaigns(){
   if(loading&&pendingLoad)await pendingLoad.catch(()=>{});
   if(loading||!api.hasSession()||!navigator.onLine)return false;const attempt=++generation,target=chosen,current=()=>generation===attempt&&chosen===target&&api.hasSession();loading=true;message='Запрашиваем свежие статусы из Ozon…';render();
