@@ -392,3 +392,17 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
 #overview-panel[data-product-active="true"] #wb-order-forecast-detail{display:none}
 
 @media(max-width:600px){#wb-orders-summary .order-metric-button strong{font-size:clamp(18px,5.2vw,24px);white-space:nowrap;overflow-wrap:normal}#overview-panel .metric-strip p{white-space:nowrap;overflow-wrap:normal;font-size:21px;flex-shrink:0}}
+
+/* Keep multi-product Ozon stock summaries side by side on desktop. */
+@media (min-width: 651px) {
+  .ozon-campaign-table > tbody > tr > td.campaign-stock:has(.stock-product + .stock-product) {
+    min-width: 400px;
+    max-width: 420px;
+  }
+  .ozon-campaign-table .stock-products:has(.stock-product + .stock-product) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
+  }
+  .ozon-campaign-table .stock-product + .stock-product { margin-top: 0; }
+}
