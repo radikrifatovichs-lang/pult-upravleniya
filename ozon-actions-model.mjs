@@ -8,6 +8,7 @@ export function ozonBudgetKind(c){const b=c?.budget_config;if(!b||b.currency!=='
 export function ozonControl(c){return {market:'ozon',id:String(c.id),state:c.state,type:c.advObjectType,payment:c.PaymentType,mode:c.productCampaignMode,strategy:c.productAutopilotStrategy,budget:c.budget_config??null,products_complete:c.products_complete===true,skus:(c.products??[]).map(p=>String(p.sku)).sort()};}
 export function validateOzonAction(c,a){
  if(!ozonEditable(c)||!a||typeof a!=='object'||Array.isArray(a))fail('campaign_not_editable');
+ if(a.kind==='ozon_bid')return validateBid(c,a);
  if(a.kind==='ozon_pause'){
   if(Object.keys(a).some(k=>k!=='kind')||c.state!=='CAMPAIGN_STATE_RUNNING')fail('invalid_pause');
   return {kind:'ozon_pause',old_state:c.state};
@@ -25,4 +26,22 @@ export function validateOzonAction(c,a){
  }
  if(!c.products_complete||c.products_error||!Array.isArray(a.skus)||!a.skus.length||a.skus.length>100||!a.skus.every(id)||new Set(a.skus).size!==a.skus.length||!a.skus.every(s=>(c.products??[]).some(p=>String(p.sku)===s)))fail('invalid_products');
  return {kind:a.kind,skus:[...a.skus].sort(),products:a.skus.map(s=>{const p=c.products.find(p=>String(p.sku)===s);return {sku:s,title:p.title??'',article:p.article??null};}).sort((a,b)=>a.sku.localeCompare(b.sku)),removes_all:a.skus.length===c.products.length};
+}
+
+export function bidBlock(c,p) {
+ if(!ozonEditable(c)||!c.products_complete||c.products_error||!id(p?.sku)||!p.standard_cpc)
+  return 'Не подтверждены товары или размещение кампании.';
+ if(!micro(p.min_bid)||BigInt(p.min_bid)<=0n)return 'Минимум Ozon не получен. Обновите кампании.';
+ const age=Date.now()-Date.parse(p.min_at);
+ if(!Number.isFinite(age)||age< -60000||age>=1800000)return 'Минимум устарел. Обновите кампании.';
+ if(c.productAutopilotStrategy!=='TARGET_BIDS')return 'Ручная ставка доступна в режиме «Средняя стоимость клика».';
+ if(!micro(p.bid)||BigInt(p.bid)<=0n)return 'Текущая ставка не подтверждена.';
+ return '';
+}
+function validateBid(c,a){
+ if(Object.keys(a).some(k=>!['kind','sku','value','old','minimum'].includes(k))||!id(a.sku))fail('invalid_bid');
+ const rows=c.products?.filter(p=>p.sku===a.sku)??[],p=rows[0];
+ if(rows.length!==1||bidBlock(c,p)||a.old!==p.bid||a.minimum!==p.min_bid)fail('bid_changed');
+ if(!micro(a.value)||a.value!==String(BigInt(a.value))||BigInt(a.value)<BigInt(p.min_bid)||BigInt(a.value)===BigInt(p.bid))fail('invalid_bid');
+ return {...a,strategy:c.productAutopilotStrategy};
 }
