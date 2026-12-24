@@ -21,7 +21,7 @@ window.PultMarketTests = (() => {
     const events = doc.events.filter(e => e.simulated !== true && e.actual_at &&
       ((e.type === 'switch' && e.display_confirmed === true) || (e.type === 'measurement_start' && e.confirmed === true)))
       .sort((a,b) => Date.parse(a.actual_at)-Date.parse(b.actual_at));
-    const status = ({completed:'Завершён', stopped:'Остановлен', rollback:'Возврат'})[doc.status] || (events.length ? 'Запущен' : 'Запланирован');
+    const status = ({completed:'Завершён', stopped:'Остановлен', rollback:'Возврат'})[doc.status] || (doc.events.some(e=>e.type==='measurement_end' && e.confirmed===true && e.simulated===false) ? 'Завершён' : events.length ? 'Запущен' : 'Запланирован');
     const row = el('details'), headline = el('summary');
     headline.append(el('strong', doc.test_number || doc.id), el('span', doc.title || doc.plan.product.name), el('span',status));
     row.append(headline, el('p','SKU '+doc.plan.product.sku+' · План '+date(doc.plan.planned_start)+' · Факт '+date(events[0]?.actual_at)+' ЕКБ'));
