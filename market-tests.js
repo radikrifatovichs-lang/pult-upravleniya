@@ -31,8 +31,7 @@ window.PultMarketTests = (() => {
     return metrics;
   }
   function thresholdMode(doc) {
-    return doc.plan.rotation_mode === 'confirmed_ad_impressions' &&
-      (doc.market !== 'wb' || Boolean(doc.plan.rotation_source?.trim())) &&
+    return doc.market === 'ozon' && doc.plan.rotation_mode === 'confirmed_ad_impressions' &&
       Object.values(doc.plan.variants).every(v => Number.isSafeInteger(v.min_impressions) && v.min_impressions > 0);
   }
   function addProgress(box, target, seen) {
@@ -90,7 +89,6 @@ window.PultMarketTests = (() => {
         if (v.asset_sha256) {img.dataset.hash = v.asset_sha256; box.append(img); observer.observe(img);}
         if (wb) {
           box.append(el('h3',img.alt), wbMetrics(v.result));
-          if (threshold) addProgress(box,v.min_impressions,v.result?.ad_impressions_verified===true ? v.result.views : null);
           photos.append(box);
           continue;
         }
