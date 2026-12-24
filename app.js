@@ -1724,3 +1724,89 @@ byId("update-app").addEventListener("click", async () => {
 window.addEventListener("hashchange", () => { const recovery = takeRecoveryCallback(); if (recovery) void openRecovery(recovery); });
 
 window.addEventListener("storage", event => { if ((event.key === PULT_SESSION_KEY || event.key === null) && recoveryDialog.open) recoveryDialog.close(); });
+
+// Emerald navigation and read-only projections of the rendered sales report.
+(() => {
+  const menu = byId('sections-menu'), toggle = byId('sections-toggle');
+  const setOpen = open => toggle.setAttribute('aria-expanded', String(open));
+  toggle.addEventListener('click', () => setOpen(toggle.getAttribute('aria-expanded') !== 'true'));
+  document.addEventListener('click', e => { if (!toggle.contains(e.target)) setOpen(false); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+      setOpen(false);
+      toggle.focus();
+    }
+  });
+  const paths = {
+    overview:'M3 18l7-8 4 4 7-10M14 4h7v7',
+    sales:'M4 20V10h3v10zM11 20V4h3v16zM18 20V8h3v12z',
+    campaigns:'M3 10v5h5l12 5V4L8 10zM8 10v5m-3 0 2 6h3l-2-6',
+    parameters:'M3 7h6m4 0h8M3 17h10m4 0h4M9 5h4v4H9zM13 15h4v4h-4z',
+    tests:'M3 7h17l-4-4m5 14H4l4 4',
+    financials:'M7 21V4h7a5 5 0 0 1 0 10H4m0 4h11',
+    controls:'M21 12a9 9 0 1 1-9-9m-4 8 4 4 9-11',
+    approvals:'M5 4h14v17H5zM9 2h6v4H9zM8 13l3 3 5-6'
+  };
+  for (const [key,path] of Object.entries(paths)) {
+    const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+'"/></svg>';
+    byId('show-'+key).style.setProperty('--symbol','url("data:image/svg+xml,'+encodeURIComponent(icon)+'")');
+  }
+  const amount = node => {
+    const raw = node.textContent.replace(/[\s₽]/g,'').replace('−','-').replace(',','.');
+    return raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
+  };
+  function tint(node) {
+    const n=amount(node);
+    node.dataset.sign = n<0?'loss':n>0?'gain':'neutral';
+  }
+  function block(tag,text) {
+    const node=document.createElement(tag);
+    node.textContent=text;
+    return node;
+  }
+  const ledger=byId('sales-ledger'), charts=byId('sales-comparison');
+  function refresh() {
+    for (const id of ['sales-net','metric-profit']) tint(byId(id));
+    for (const field of ['margin','revenue']) {
+      const card=byId('summary-'+field), value=byId('sales-'+field);
+      const strong=block('strong',value.textContent);
+      if(field==='margin') tint(strong);
+      card.replaceChildren(block('h2',value.previousElementSibling.textContent),strong);
+      const note=byId('sales-'+field+'-coverage');
+      if(!note.hidden) card.append(block('small',note.textContent));
+    }
+    charts.replaceChildren();
+    function compare(title,keys) {
+      const group=block('article','');
+      group.append(block('h2',title));
+      const nodes=keys.map(k=>byId('sales-'+k));
+      const max=Math.max(...nodes.map(n=>Math.abs(amount(n))));
+      for(const node of nodes) {
+        const row=block('div',''), value=amount(node);
+        row.append(block('span',node.previousElementSibling.textContent),block('strong',node.textContent));
+        if(value!==null && max>0) {
+          const bar=block('i','');
+          bar.style.setProperty('--fill',100*Math.abs(value)/max+'%');
+          row.append(bar);
+        }
+        group.append(row);
+      }
+      charts.append(group);
+    }
+    compare('Выручка',['revenue-before','revenue']);
+    compare('Основные расходы',['commission','cost','ads']);
+  }
+  const observer=new MutationObserver(refresh);
+  for(const el of [ledger,byId('sales-net'),byId('metric-profit')])
+    observer.observe(el,{childList:true,subtree:true,characterData:true,attributeFilter:['hidden']});
+  const ozon=byId('ozon-metrics');
+  function tintOzon(){
+    for(const card of ozon.querySelectorAll('.ozon-metric')) {
+      const value=card.querySelector('strong');
+      if(value && /^(Чистая прибыль|Маржа|Прогнозируемая прибыль)/.test(card.textContent)) tint(value);
+    }
+  }
+  new MutationObserver(tintOzon).observe(ozon,{childList:true,subtree:true});
+  tintOzon();
+  refresh();
+})();

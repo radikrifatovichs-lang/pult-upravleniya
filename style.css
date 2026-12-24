@@ -415,3 +415,131 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
 .test-photos img{width:100%;aspect-ratio:3/4;object-fit:contain}
 .test-photos dl{display:grid;grid-template-columns:auto 1fr;gap:.25rem}
 .test-photos dd{margin:0;text-align:end;overflow-wrap:anywhere}
+
+/* RANAN · Изумруд */
+:root, :root[data-market-theme] {
+  --accent:#115947; --indigo:#115947; --mint:#bce9db; --line:#dfe8e4;
+  --text:#192928; --muted:#596c70; --soft:#e4f3ee; --round:12px;
+  --rail:222px; --edge:clamp(22px,3.25vw,68px);
+  background:#f5f8f7; color:var(--text);
+  font-family:"Segoe UI",Arial,sans-serif;
+}
+body {padding-left:var(--rail)}
+.shell {width:100%;padding-inline:var(--edge)}
+main.shell {padding-block:28px 56px}
+.topbar-inner {min-height:77px}
+.topbar .brand {position:fixed;top:0;left:0;width:var(--rail);height:78px;z-index:21;background:white;border-right:1px solid var(--line);padding-left:20px;gap:7px}
+.topbar .brand span {font:25px Georgia,serif;letter-spacing:4px;background:none;color:#172525;-webkit-text-fill-color:currentColor}
+.brand .brand-logo {width:42px;height:42px}
+.topbar .market-switch {margin:0;gap:20px}
+.topbar .market-switch button {gap:8px;color:var(--muted);font-size:15px;padding:12px 0;box-shadow:none;border:none;background:none;font-weight:400}
+.topbar .market-switch [aria-pressed=true] {font-weight:700;color:var(--text)}
+.market-switch .market-icon {width:9px;height:9px;font-size:0;border-radius:50%}
+#open-source {background:transparent;color:var(--accent);font-size:14px;font-weight:600;padding:6px 0}
+#open-source:before {content:"";display:inline-block;width:28px;height:28px;border-radius:50%;vertical-align:middle;margin-right:9px;background:radial-gradient(circle at 50% 37%,var(--accent) 3px,transparent 4px),radial-gradient(ellipse 7px 6px at 50% 77%,var(--accent) 90%,transparent 100%),var(--soft)}
+.view-toolbar {border:0;min-height:0}
+#sections-toggle {display:none}
+#sections-menu {display:flex;flex-flow:column nowrap;position:fixed;inset:0 auto 0 0;width:var(--rail);background:white;border-right:1px solid var(--line);padding:102px 14px 28px;z-index:20;overflow:auto;gap:5px}
+#sections-menu .button {display:flex;align-items:center;gap:12px;justify-content:start;white-space:normal;width:100%;max-width:none;min-height:50px;flex:none;padding:9px 11px;border:0;border-radius:8px;font-size:14px;font-weight:500;text-align:left;line-height:1.3}
+#sections-menu .button:before {content:"";width:18px;height:18px;flex:none;background:currentColor;mask:var(--symbol) center/contain no-repeat}
+#sections-menu button:hover {background:#f4f8f6}
+#sections-menu button[aria-pressed=true] {background:var(--soft);color:var(--accent);font-weight:700}
+#update-app {position:absolute;top:18px;right:calc(var(--edge) + 160px);padding:0 16px;min-height:40px;background:var(--accent);color:white;border-radius:8px;font-size:14px;font-weight:500}
+#update-app:before {content:"↻";margin-right:8px}
+main.shell h1 {font-size:clamp(26px,2.5vw,36px);letter-spacing:-.035em;line-height:1.16;font-weight:650;margin:0}
+main.shell .market {display:none}
+main.shell :is(.overview-head,.approvals-head,.finance-reports-heading) {align-items:start;margin-top:6px}
+.segmented {background:#fff;border:1px solid var(--line);border-radius:12px;padding:4px}
+.segmented button {font-weight:500;min-height:36px;min-width:70px;border-radius:7px}
+.segmented button[aria-pressed=true]{color:white;background:var(--accent);box-shadow:none}
+main.shell :is(.campaign-lists,.finance-report-tabs,.approvals-sections) button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--soft)}
+.product-selector {margin:12px 0 24px}
+.product-controls {max-width:560px;font-size:14px}
+.product-controls :is(select,input) {border-color:var(--line);border-radius:10px;min-height:42px;color:var(--text)}
+.sales-summary,#sales-comparison,.metric-strip {display:grid;gap:16px;grid-template-columns:repeat(3,minmax(0,1fr));margin:18px 0;background:none;box-shadow:none;border:none;overflow:visible}
+.sales-summary>article,#sales-comparison article,.metric-strip article,.metric-strip article+article,.profit,.ozon-metrics .ozon-metric {border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--text);padding:22px;min-width:0;box-shadow:none}
+.sales-summary h2,.sales-summary .sales-result h2,.profit h2,.trend figcaption,.profit-detail,.chart-labels,.metric-strip h2,.ozon-metric h2 {color:var(--muted);font-size:14px;font-weight:500;line-height:1.45;margin:0}
+.sales-summary strong,.sales-summary .profit-value,.profit .profit-value,.metric-strip p,.ozon-metrics .ozon-metric strong {display:block;font-size:clamp(21px,2.15vw,32px);letter-spacing:-.03em;line-height:1.25;font-weight:650;margin:9px 0 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+main.shell [data-sign=gain]{color:#117655}
+main.shell [data-sign=loss]{color:#ba3446}
+.sales-summary small,.sales-summary .sales-coverage {color:var(--muted);font-size:13px}
+#sales-comparison {grid-template-columns:1fr 1.15fr}
+#sales-comparison h2,.report-heading {font-size:19px;letter-spacing:-.02em;margin:0 0 18px}
+#sales-comparison article>div {display:grid;align-items:center;grid-template-columns:auto 1fr auto;border-top:1px solid var(--line);gap:12px;padding:16px 0;font-size:15px}
+#sales-comparison strong {grid-column:3;font-weight:500;font-variant-numeric:tabular-nums}
+#sales-comparison i {grid-column:1/-1;height:6px;background:linear-gradient(to right,#26816c var(--fill),#eff2f0 var(--fill));border-radius:4px}
+#sales-comparison article+article>div {grid-template-columns:1.3fr 1fr 1fr}
+#sales-comparison article+article strong {text-align:right}
+#sales-comparison article+article i {grid-area:1/2;background:linear-gradient(to right,#6aa995 var(--fill),#eff2f0 var(--fill))}
+.report-heading {margin:28px 0 12px}
+#sales-ledger {margin:0;background:white}
+#sales-ledger div {background:white;padding:13px 20px}
+#sales-ledger dd:not(.sales-coverage) {font-size:17px;font-weight:550}
+#sales-panel:has(#sales-ledger[hidden]) :is(#sales-comparison,.report-heading,.sales-summary>article:not(.sales-result)),
+#sales-panel[data-product-active=true] :is(.sales-summary,#sales-comparison,.report-heading){display:none}
+#sales-panel:has(#sales-ledger[hidden]) .sales-summary {grid-template-columns:1fr}
+.chart span:not(.missing),.chart-dot {background:#78b8a4}
+.chart span:last-child:not(.missing) {background:var(--accent)}
+.chart-labels {font-size:11px}
+.chart {border-color:var(--line)}
+.metric-strip {grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}
+.metric-strip article {display:block;text-align:left}
+.metric-strip p {text-align:left}
+@media(max-width:1050px) {
+  body {padding-left:0}
+  .topbar .brand {position:static;width:auto;height:auto;padding:0;border:0}
+  .topbar .market-switch {margin-right:auto;margin-left:20px}
+  #sections-toggle {display:block;background:none;border:0;color:var(--accent);font-weight:600;padding:10px 0;font-size:15px}
+  .view-toolbar {display:block;margin-bottom:18px}
+  #sections-menu {position:static;width:100%;padding:8px;border:1px solid var(--line);border-radius:12px}
+  #sections-toggle[aria-expanded=false]+#sections-menu {display:none}
+  main.shell {padding-top:10px}
+  #update-app {position:static;margin-left:auto;float:right;min-height:36px}
+  .view-toolbar {display:grid;grid-template-columns:1fr auto}
+  #sections-toggle {text-align:left}
+  #sections-menu {grid-area:2/1/3/-1}
+  #update-app {grid-area:1/2}
+}
+@media(max-width:760px) {
+  :root {--edge:16px}
+  .topbar-inner {flex-wrap:wrap;gap:0;min-height:0;padding-top:10px}
+  .topbar .brand span {font-size:20px}
+  .brand .brand-logo {width:34px;height:34px}
+  .topbar .market-switch {order:3;width:100%;margin:6px 0 0;gap:26px}
+  .topbar .market-switch button {min-height:44px}
+  .topbar .market-switch button[aria-pressed=true] {box-shadow:inset 0 -2px var(--accent)}
+  #open-source {font-size:13px}
+  .overview-head,.approvals-head,.finance-reports-heading {flex-wrap:wrap;gap:12px}
+  .period,.segmented {width:100%}
+  .segmented button {flex:1;min-width:0;font-size:13px;padding:0 4px;min-height:40px}
+  .product-controls label,.product-controls input {min-width:0;width:100%;flex:1 1 100%}
+  #sales-comparison,.sales-summary,.profit,.ozon-metrics {grid-template-columns:minmax(0,1fr);gap:10px}
+  .sales-summary>article,#sales-comparison article,.metric-strip article,.metric-strip article+article,.profit,.ozon-metrics .ozon-metric {padding:16px}
+  .sales-summary strong,.sales-summary .profit-value,.profit .profit-value {font-size:25px}
+  #sales-comparison article+article>div {grid-template-columns:1fr auto}
+  #sales-comparison article+article i {grid-area:2/1/3/-1}
+  #sales-comparison article+article strong {grid-column:2}
+  #sales-ledger div {padding:12px}
+  #sales-ledger dd:not(.sales-coverage) {font-size:15px}
+}
+.topbar .market-switch button {border-radius:0;justify-content:center}
+main.shell .button-outline,.product-controls :is(input,select) {border-color:var(--line)}
+main.shell .button-outline:hover,#sections-toggle:hover {color:var(--accent)}
+#tests-panel #reload-tests {margin:14px 0;background:white;color:var(--accent);border-color:var(--line)}
+#tests-feed details {border-color:var(--line);border-radius:var(--round)}
+#tests-feed summary {color:var(--accent);line-height:1.6;overflow-wrap:anywhere}
+#tests-feed summary small,.test-photos dt {color:var(--muted)}
+.test-photos>*,.test-photos dd {min-width:0}
+.test-photos dd {font-variant-numeric:tabular-nums}
+#tests-feed input[type=number] {max-width:100%;padding:8px;border:1px solid var(--line);border-radius:8px}
+#tests-feed button:not(:disabled) {background:var(--accent);color:white;border:0;padding:10px 14px;border-radius:8px}
+main.shell .finance-reports-heading {margin-bottom:16px}
+#ozon-periods {background:white;border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px;width:fit-content;max-width:100%;overflow-x:auto}
+#ozon-periods button {padding:8px 12px;border:none;border-radius:7px;min-height:36px;font-weight:500}
+main.shell #ozon-periods button[aria-pressed=true] {background:var(--accent);color:white}
+@media(max-width:760px){
+  :root[data-market-theme] {--edge:16px}
+  #ozon-periods button {padding:6px;font-size:13px}
+  #sales-ledger dd:not(.sales-coverage) {white-space:normal}
+  #overview-panel .metric-strip p {white-space:normal;overflow-wrap:anywhere}
+}
