@@ -31,7 +31,8 @@ window.PultMarketTests = (() => {
     return metrics;
   }
   function thresholdMode(doc) {
-    return doc.market === 'ozon' && doc.plan.rotation_mode === 'confirmed_ad_impressions' &&
+    return doc.plan.rotation_mode === 'confirmed_ad_impressions' &&
+      (doc.market === 'ozon' || Boolean(doc.plan.rotation_source?.trim())) &&
       Object.values(doc.plan.variants).every(v => Number.isSafeInteger(v.min_impressions) && v.min_impressions > 0);
   }
   function addProgress(box, target, seen) {
@@ -89,6 +90,10 @@ window.PultMarketTests = (() => {
         if (v.asset_sha256) {img.dataset.hash = v.asset_sha256; box.append(img); observer.observe(img);}
         if (wb) {
           box.append(el('h3',img.alt), wbMetrics(v.result));
+          if (threshold) {
+            box.append(el('p','Факт '+date(v.actual_start || events.find(e=>e.variant===key)?.actual_at)+' ЕКБ'));
+            addProgress(box,v.min_impressions,v.result?.ad_impressions_verified===true ? v.result.views : null);
+          }
           photos.append(box);
           continue;
         }
