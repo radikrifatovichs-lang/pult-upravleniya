@@ -16,3 +16,23 @@ test('unauthenticated users and other accounts denied, owner cannot write',async
 test('worker uploads verify actual bytes, reject browser worker access',async()=>{const h=createHandler(env,async()=>Response.json([]));let r=await h(req({operation:'file',sha256:'a'.repeat(64),mime:'image/png',data_base64:btoa('invalid')}));assert.equal(r.status,400);r=await h(new Request('https://fixture.test',{headers:{'x-worker-token':'w'.repeat(40),Origin:'https://radikrifatovichs-lang.github.io'}}));assert.equal(r.status,403);});
 test('draft publication is immutable, cannot skip revisions',async()=>{const d=doc();d.plan_sha256=await sha(JSON.stringify(canonical(d.plan)));let stored;const h=createHandler(env,async(url,opts)=>{if(url.includes('revision=eq.'))return Response.json(stored?[{document_sha256:stored.document_sha256}]:[]);if(url.includes('order=revision.desc'))return Response.json([]);if(opts.method==='POST'){stored=JSON.parse(opts.body);return Response.json([stored]);}return Response.json([]);});assert.equal((await h(req({operation:'publish',document:d}))).status,200);assert.equal((await h(req({operation:'publish',document:d}))).status,200);d.title='changed';assert.equal((await h(req({operation:'publish',document:d}))).status,409);});
 test('a valid-looking approval reference without actual queue decision is denied',async()=>{const d=doc();d.plan_sha256=await sha(JSON.stringify(canonical(d.plan)));d.status='approved';d.pilot_decision={approval_id:'12345678-1234-1234-1234-123456789012',content_hash:'a'.repeat(64),plan_sha256:d.plan_sha256};const h=createHandler(env,async()=>Response.json([]));assert.equal((await h(req({operation:'publish',document:d}))).status,409);});
+for (const market of ['ozon','wb']) test(market+' owner threshold is versioned, read back and locked on start',async()=>{
+ const d=doc(); d.market=market; d.source_kind=market==='wb'?'wb-test-register':'site-plans';
+ Object.assign(d.plan,{rotation_mode:'confirmed_ad_impressions',rotation_source:'plan'});
+ const rows=[{revision:1,document:d}];
+ const handler=createHandler(env,async(url,opts)=>{
+   if(url.includes('/auth/'))return Response.json({id:'owner'});
+   if(opts.method==='POST'){rows.push(JSON.parse(opts.body));return Response.json([]);}
+   return Response.json([rows.at(-1)]);
+ });
+ const save=(revision,limit)=>handler(req({operation:'set_threshold',id:d.id,revision,limit},true));
+ assert.equal((await save(1,0)).status,400);
+ assert.equal((await save(1,2.5)).status,400);
+ assert.equal((await save(1,750)).status,200);
+ assert.equal(rows.length,2);
+ assert.equal(rows[0].document.plan.impression_limit_per_photo,100);
+ assert.deepEqual(Object.values(rows[1].document.plan.variants).map(v=>v.min_impressions),[750,750]);
+ assert.equal((await save(1,800)).status,409);
+ rows[1].document.events.push({type:'measurement_start'});
+ assert.equal((await save(2,800)).status,409);
+});

@@ -1544,7 +1544,7 @@ byId("show-overview").addEventListener("click", () => showSales(false));
 byId("show-sales").addEventListener("click", () => showSales(true));
 byId("show-parameters").addEventListener("click", () => showView("parameters"));
 byId('show-tests').addEventListener('click',()=>showView('tests'));
-window.PultMarketTests.mount((query,current)=>requestOwnerQueue(undefined,current,'pult-abtests'+query),()=>Boolean(readOwnerSession()));
+window.PultMarketTests.mount((query,current,body)=>requestOwnerQueue(body,current,'pult-abtests'+query),()=>Boolean(readOwnerSession()));
 byId('show-financials').addEventListener('click',()=>showView('financials'));
 byId("show-controls").addEventListener("click", () => showView("controls"));
 byId("show-campaigns").addEventListener("click", () => showView("campaigns"));

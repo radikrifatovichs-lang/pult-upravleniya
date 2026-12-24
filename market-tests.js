@@ -61,7 +61,7 @@ window.PultMarketTests = (() => {
     if (!rows.length || rows.some((r,i)=>i && r.start<rows[i-1].end)) return null;
     return rows.reduce((sum,r)=>sum+r.views,0);
   }
-  function card(doc, current, numbers) {
+  function card(doc, current, numbers, editable) {
     const events = doc.events.filter(e => e.simulated !== true && e.actual_at &&
       ((e.type === 'switch' && e.display_confirmed === true) || (e.type === 'measurement_start' && e.confirmed === true)))
       .sort((a,b) => Date.parse(a.actual_at)-Date.parse(b.actual_at));
@@ -71,13 +71,33 @@ window.PultMarketTests = (() => {
     const wb = doc.market === 'wb';
     const actual = doc.actual_start || events[0]?.actual_at;
     const actualText = actual ? date(actual) : doc.actual_date ? doc.actual_date.split('-').reverse().join('.') : '—';
-    const threshold = thresholdMode(doc);
+    const threshold = editable || thresholdMode(doc);
     const planned = threshold && doc.plan.after_test_id ? 'после '+(numbers.get(doc.plan.after_test_id)||doc.plan.after_test_id)
       : threshold && doc.plan.target_date ? 'цель на '+doc.plan.target_date.split('-').reverse().join('.') : date(doc.plan.planned_start);
     const timing = 'План '+planned+' · Факт '+actualText+' ЕКБ';
     headline.append(el('small',timing));
     row.append(headline, el('p',wb ? 'Артикул WB '+doc.plan.product.nm_id : 'SKU '+doc.plan.product.sku));
     if (threshold) row.append(el('p','Смена фото по достижении порога рекламных показов, без привязки к суткам.'));
+    if (editable) {
+      const form = el('form'), label = el('label','Порог показов на фото '), input = el('input');
+      input.type = 'number'; input.min = '1'; input.step = '1'; input.required = true;
+      const limits = Object.values(doc.plan.variants).map(v=>v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400);
+      input.value = limits.every(n=>n===limits[0]) ? String(limits[0]) : '';
+      const save = el('button','Сохранить'), feedback = el('span');
+      feedback.setAttribute('role','status'); label.append(input); form.append(label,save,feedback); row.append(form);
+      form.onsubmit = async event => {
+        event.preventDefault();
+        const limit = input.valueAsNumber;
+        if (!current() || save.disabled || !Number.isSafeInteger(limit) || limit<1) return;
+        save.disabled=true; feedback.textContent='Сохраняем…';
+        try {
+          await request('',current,{operation:'set_threshold',id:doc.id,revision:doc.revision,limit});
+          if (current()) await refresh(doc.id);
+        } catch (error) {
+          if (current()) feedback.textContent=error.status===409 ? 'План изменился. Обновите раздел.' : 'Сохранение не подтверждено. Обновите раздел и проверьте порог.';
+        }
+      };
+    }
     if (wb && doc.method) row.append(el('p',doc.method));
     if (wb && doc.notes) row.append(el('p',doc.notes));
     const photos = el('div'); photos.className = 'test-photos';
@@ -92,7 +112,7 @@ window.PultMarketTests = (() => {
           box.append(el('h3',img.alt), wbMetrics(v.result));
           if (threshold) {
             box.append(el('p','Факт '+date(v.actual_start || events.find(e=>e.variant===key)?.actual_at)+' ЕКБ'));
-            addProgress(box,v.min_impressions,v.result?.ad_impressions_verified===true ? v.result.views : null);
+            addProgress(box,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,v.result?.ad_impressions_verified===true ? v.result.views : null);
           }
           photos.append(box);
           continue;
@@ -105,13 +125,13 @@ window.PultMarketTests = (() => {
         const views=sum('views'), clicks=sum('clicks'), spend=sum('expense');
         const metrics=el('dl');
         for(const [label,value] of Object.entries({'Показы':num(views),'Клики':num(clicks),'CTR, %':num(views>0 && clicks!=null?100*clicks/views:null),'Корзины':num(sum('carts')),'Прямые заказы':num(sum('direct_orders')),'Расход, ₽':num(spend),'CPC, ₽':num(clicks>0 && spend!=null?spend/clicks:null),'Период':valid?rows.map(r=>date(r.start)+' – '+date(r.end)).join(', '):'—','Источник':valid?report.source:'—'})) metrics.append(el('dt',label),el('dd',value));
-        if (threshold) addProgress(box,v.min_impressions,confirmedViews(doc.statistics,key));
+        if (threshold) addProgress(box,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,confirmedViews(doc.statistics,key));
         box.append(metrics); photos.append(box);
       }
     });
     return row;
   }
-  async function refresh() {
+  async function refresh(savedId) {
     clear();
     if (!active) return;
     if (!signedIn()) {feed().textContent='Войдите в Пульт для просмотра тестов.'; return;}
@@ -133,7 +153,12 @@ window.PultMarketTests = (() => {
       const docs=data.experiments.map(r=>r.document).filter(d=>d.market===market && !d.simulated &&
         (market==='wb' ? d.source_kind==='wb-test-register' : d.source_kind==='site-plans' || d.pilot_decision?.verified_record?.decision==='approve' && d.events.some(e=>e.actual_at && e.display_confirmed && !e.simulated)));
       const numbers = new Map(docs.map(d=>[d.id,d.test_number]));
-      feed().replaceChildren(...docs.map(d=>card(d,current,numbers)));
+      const editableIds = new Set(data.experiments.filter(r=>r.editable_threshold).map(r=>r.document.id));
+      feed().replaceChildren(...docs.map(d=>{
+        const row=card(d,current,numbers,editableIds.has(d.id));
+        if (d.id===savedId) { row.open=true; const feedback=row.querySelector('[role=status]'); if (feedback) feedback.textContent='Сохранено'; }
+        return row;
+      }));
       if(!docs.length) feed().textContent='Тестов пока нет.';
     } catch {if(current()) feed().textContent='Не удалось загрузить тесты. Нажмите «Обновить».';}
   }
