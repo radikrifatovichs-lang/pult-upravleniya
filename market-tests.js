@@ -30,7 +30,38 @@ window.PultMarketTests = (() => {
     for (const [name, value] of Object.entries(values)) metrics.append(el('dt',name),el('dd',value));
     return metrics;
   }
-  function card(doc, current) {
+  function thresholdMode(doc) {
+    return doc.plan.rotation_mode === 'confirmed_ad_impressions' &&
+      (doc.market !== 'wb' || Boolean(doc.plan.rotation_source?.trim())) &&
+      Object.values(doc.plan.variants).every(v => Number.isSafeInteger(v.min_impressions) && v.min_impressions > 0);
+  }
+  function addProgress(box, target, seen) {
+    const known = Number.isSafeInteger(seen) && seen >= 0;
+    box.append(el('p', 'Рекламные показы: '+(known ? num(seen) : '—')+' / '+num(target)));
+    if (known) {
+      const bar = el('progress');
+      bar.max = target;
+      bar.value = Math.min(seen, target);
+      bar.setAttribute('aria-label','Прогресс по показам фото');
+      box.append(bar);
+    }
+  }
+  function confirmedViews(reports, variant) {
+    const intervals = new Map();
+    for (const report of reports) {
+      if (report.photo_attribution_verified !== true || report.granularity !== 'INTERVAL' || report.simulated === true) continue;
+      for (const r of report.rows.filter(r=>r.variant===variant)) {
+        const start=Date.parse(r.start), end=Date.parse(r.end), key=start+'/'+end;
+        if (!Number.isFinite(start) || !(end>start) || !Number.isSafeInteger(r.views) || r.views<0 ||
+            (intervals.has(key) && intervals.get(key).views!==r.views)) return null;
+        intervals.set(key,{start,end,views:r.views});
+      }
+    }
+    const rows=[...intervals.values()].sort((a,b)=>a.start-b.start);
+    if (!rows.length || rows.some((r,i)=>i && r.start<rows[i-1].end)) return null;
+    return rows.reduce((sum,r)=>sum+r.views,0);
+  }
+  function card(doc, current, numbers) {
     const events = doc.events.filter(e => e.simulated !== true && e.actual_at &&
       ((e.type === 'switch' && e.display_confirmed === true) || (e.type === 'measurement_start' && e.confirmed === true)))
       .sort((a,b) => Date.parse(a.actual_at)-Date.parse(b.actual_at));
@@ -40,9 +71,13 @@ window.PultMarketTests = (() => {
     const wb = doc.market === 'wb';
     const actual = doc.actual_start || events[0]?.actual_at;
     const actualText = actual ? date(actual) : doc.actual_date ? doc.actual_date.split('-').reverse().join('.') : '—';
-    const timing = 'План '+date(doc.plan.planned_start)+' · Факт '+actualText+' ЕКБ';
+    const threshold = thresholdMode(doc);
+    const planned = threshold && doc.plan.after_test_id ? 'после '+(numbers.get(doc.plan.after_test_id)||doc.plan.after_test_id)
+      : threshold && doc.plan.target_date ? 'цель на '+doc.plan.target_date.split('-').reverse().join('.') : date(doc.plan.planned_start);
+    const timing = 'План '+planned+' · Факт '+actualText+' ЕКБ';
     headline.append(el('small',timing));
     row.append(headline, el('p',wb ? 'Артикул WB '+doc.plan.product.nm_id : 'SKU '+doc.plan.product.sku));
+    if (threshold) row.append(el('p','Смена фото по достижении порога рекламных показов, без привязки к суткам.'));
     if (wb && doc.method) row.append(el('p',doc.method));
     if (wb && doc.notes) row.append(el('p',doc.notes));
     const photos = el('div'); photos.className = 'test-photos';
@@ -55,6 +90,7 @@ window.PultMarketTests = (() => {
         if (v.asset_sha256) {img.dataset.hash = v.asset_sha256; box.append(img); observer.observe(img);}
         if (wb) {
           box.append(el('h3',img.alt), wbMetrics(v.result));
+          if (threshold) addProgress(box,v.min_impressions,v.result?.ad_impressions_verified===true ? v.result.views : null);
           photos.append(box);
           continue;
         }
@@ -66,6 +102,7 @@ window.PultMarketTests = (() => {
         const views=sum('views'), clicks=sum('clicks'), spend=sum('expense');
         const metrics=el('dl');
         for(const [label,value] of Object.entries({'Показы':num(views),'Клики':num(clicks),'CTR, %':num(views>0 && clicks!=null?100*clicks/views:null),'Корзины':num(sum('carts')),'Прямые заказы':num(sum('direct_orders')),'Расход, ₽':num(spend),'CPC, ₽':num(clicks>0 && spend!=null?spend/clicks:null),'Период':valid?rows.map(r=>date(r.start)+' – '+date(r.end)).join(', '):'—','Источник':valid?report.source:'—'})) metrics.append(el('dt',label),el('dd',value));
+        if (threshold) addProgress(box,v.min_impressions,confirmedViews(doc.statistics,key));
         box.append(metrics); photos.append(box);
       }
     });
@@ -92,7 +129,8 @@ window.PultMarketTests = (() => {
       }));
       const docs=data.experiments.map(r=>r.document).filter(d=>d.market===market && !d.simulated &&
         (market==='wb' ? d.source_kind==='wb-test-register' : d.source_kind==='site-plans' || d.pilot_decision?.verified_record?.decision==='approve' && d.events.some(e=>e.actual_at && e.display_confirmed && !e.simulated)));
-      feed().replaceChildren(...docs.map(d=>card(d,current)));
+      const numbers = new Map(docs.map(d=>[d.id,d.test_number]));
+      feed().replaceChildren(...docs.map(d=>card(d,current,numbers)));
       if(!docs.length) feed().textContent='Тестов пока нет.';
     } catch {if(current()) feed().textContent='Не удалось загрузить тесты. Нажмите «Обновить».';}
   }
