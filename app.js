@@ -359,12 +359,12 @@ function showSales(show) {
 }
 
 function showView(view) {
-  const testsAvailable = window.PultMarkets?.market() === 'ozon';
-  if (view === 'tests' && !testsAvailable) view = 'overview';
-  byId('show-tests').hidden = !testsAvailable;
+  const testsMarket = window.PultMarkets?.market() || 'wb';
+  byId('show-tests').hidden = false;
+  byId('tests-panel').querySelector('h1').textContent = 'А/Б тесты ' + (testsMarket === 'ozon' ? 'Ozon' : 'Wildberries');
   byId('show-tests').setAttribute('aria-pressed', String(view === 'tests'));
   byId('tests-panel').hidden = view !== 'tests';
-  window.PultMarketTests.show(view === 'tests');
+  window.PultMarketTests.show(view === 'tests', testsMarket);
   byId('finance-reports-panel').hidden=view!=='financials';
   byId('show-financials').hidden=false;
   byId('show-financials').setAttribute('aria-pressed',String(view==='financials'));
