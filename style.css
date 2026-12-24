@@ -406,3 +406,12 @@ dialog input, dialog select { display: block; width: 100%; min-width: 0; min-hei
   }
   .ozon-campaign-table .stock-product + .stock-product { margin-top: 0; }
 }
+
+#tests-feed details{background:white;border:1px solid #d2d8e1;border-radius:10px;padding:1rem;margin:.75rem 0}
+#tests-feed summary{cursor:pointer}
+#tests-feed summary>*{margin-inline-end:1rem}
+#tests-feed summary small{display:block;margin-top:.35rem}
+.test-photos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:1rem}
+.test-photos img{width:100%;aspect-ratio:3/4;object-fit:contain}
+.test-photos dl{display:grid;grid-template-columns:auto 1fr;gap:.25rem}
+.test-photos dd{margin:0;text-align:end;overflow-wrap:anywhere}

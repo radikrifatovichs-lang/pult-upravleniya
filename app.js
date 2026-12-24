@@ -359,6 +359,12 @@ function showSales(show) {
 }
 
 function showView(view) {
+  const testsAvailable = window.PultMarkets?.market() === 'ozon';
+  if (view === 'tests' && !testsAvailable) view = 'overview';
+  byId('show-tests').hidden = !testsAvailable;
+  byId('show-tests').setAttribute('aria-pressed', String(view === 'tests'));
+  byId('tests-panel').hidden = view !== 'tests';
+  window.PultMarketTests.show(view === 'tests');
   byId('finance-reports-panel').hidden=view!=='financials';
   byId('show-financials').hidden=false;
   byId('show-financials').setAttribute('aria-pressed',String(view==='financials'));
@@ -382,7 +388,7 @@ function showView(view) {
     byId(name + "-panel").hidden = ozon || name !== view;
     byId("show-" + name).setAttribute("aria-pressed", String(name === view));
   }
-  byId("ozon-panel").hidden = !ozon || ['approvals','controls','financials'].includes(view);
+  byId("ozon-panel").hidden = !ozon || ['approvals','controls','financials','tests'].includes(view);
   byId("market-controls").hidden = view !== "controls";
   byId("update-app").hidden = view === "controls";
   byId("show-controls").setAttribute("aria-pressed",String(view === "controls"));
@@ -1537,6 +1543,8 @@ byId("retry-sales").addEventListener("click", () => {
 byId("show-overview").addEventListener("click", () => showSales(false));
 byId("show-sales").addEventListener("click", () => showSales(true));
 byId("show-parameters").addEventListener("click", () => showView("parameters"));
+byId('show-tests').addEventListener('click',()=>showView('tests'));
+window.PultMarketTests.mount((query,current)=>requestOwnerQueue(undefined,current,'pult-abtests'+query),()=>Boolean(readOwnerSession()));
 byId('show-financials').addEventListener('click',()=>showView('financials'));
 byId("show-controls").addEventListener("click", () => showView("controls"));
 byId("show-campaigns").addEventListener("click", () => showView("campaigns"));
