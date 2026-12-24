@@ -388,6 +388,7 @@ function showView(view) {
   byId("show-controls").setAttribute("aria-pressed",String(view === "controls"));
   byId("show-approvals").hidden = true;
   window.PultMarkets?.show(view);
+  window.PultTraffic.view(view,ozon?"ozon":"wb");
   if (view === "approvals") {
     byId("approvals-panel").hidden = false;
     window.PultApprovals.setMarketplace(ozon ? "ozon" : null);
@@ -1087,7 +1088,9 @@ async function requestOwnerQueue(body, isCurrent = () => true, endpoint = "pult-
     const etag = view ? (response.headers.get("ETag") || "").replace(/^W\//,"") : "";
     if (view && response.status === 304 && snapshotTag && etag === snapshotTag) return {unchanged:true};
     if (!response.ok) throw Object.assign(new Error("queue_request_failed"), { status: response.status });
-    const payload = await response.json();
+    const text = await response.text();
+    window.PultTraffic.record(new TextEncoder().encode(text).length);
+    const payload = JSON.parse(text);
     if (view && payload.mode !== "view-v1") throw new Error("invalid_approval_snapshot");
     return view ? {...payload,etag:/^"[a-f0-9]{64}"$/.test(etag) ? etag : ""} : payload;
   }

@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="finance-reports.css">
   <script src="approvals.js" defer></script>
+  <script src="traffic.js" defer></script>
   <script src="stocks.js" defer></script>
   <script src="orders.js" defer></script>
   <script src="profit.js" defer></script>
@@ -38,6 +39,7 @@
     </div>
   </header>
   <main class="shell">
+    <p id="traffic-alert" role="status" hidden style="color:#aa2635;font-weight:bold"></p>
     <nav class="market-switch" aria-label="Торговая площадка">
       <button type="button" data-market="wb" aria-pressed="true"><span class="market-icon wb-icon">W</span>Wildberries</button>
       <button type="button" data-market="ozon" aria-pressed="false"><span class="market-icon ozon-icon">O</span>Ozon</button>
@@ -318,6 +320,15 @@
       </div>
     </form>
     <section id="owner-account" hidden>
+      <details id="traffic-panel" style="margin:1em 0;overflow-wrap:anywhere">
+        <summary>Трафик Supabase · <span id="traffic-local"></span></summary>
+        <p>Счётчик этой вкладки учитывает объём прочитанных ответов Пульта до сжатия. Он сбрасывается при перезагрузке. Предупреждение появится, если за последний час вкладка использует 80% часовой доли лимита при равномерном расходе за 30 дней.</p>
+        <a href="https://supabase.com/dashboard/org/bzolujnjgfntgbnybdyh/usage" target="_blank" rel="noopener noreferrer">Расход всей организации в Supabase ↗</a>
+        <p>Для проверки лимита введите данные за текущий расчётный период из Usage → Egress (без кэша). Это ручная проверка.</p>
+        <label>Израсходовано, ГБ <input id="traffic-used" type="text" inputmode="decimal" autocomplete="off"></label>
+        <label>Лимит, ГБ <input id="traffic-limit" type="text" inputmode="decimal" value="250" autocomplete="off"></label>
+        <output id="traffic-warning" aria-live="polite" style="display:block;font-weight:bold"></output>
+      </details>
       <h2 id="owner-account-title">Вход сохранён</h2>
       <p>Пульт подключается автоматически. Повторно вводить почту и пароль не нужно.</p>
       <div class="button-row dialog-actions">

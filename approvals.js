@@ -9,7 +9,7 @@ window.PultApprovals = (() => {
   const closed = new Set(["completed", "rejected", "superseded"]);
   const dates = new Intl.DateTimeFormat("ru-RU", {dateStyle:"short", timeStyle:"short", timeZone:"Asia/Yekaterinburg"});
   let api, active=false, items=[], category="promotions", filter="current", ready=false, busy=false, loading=false;
-  let snapshotTag="", snapshotTime=0;
+  let cached=[], snapshotTime=0;
   let generation=0, message="", loadedAt=null, needsSignIn=false;
   let marketplace=null;
   const drafts=new Map();
@@ -94,7 +94,7 @@ window.PultApprovals = (() => {
   function render() {
     if(!api)return;
     const signed=api.hasSession() && !needsSignIn;
-    if(!signed){snapshotTag="";items=[];drafts.clear();ready=false;}
+    if(!signed){cached=[];items=[];drafts.clear();ready=false;}
     $("approvals-refresh").disabled=loading||busy||!navigator.onLine||!signed;
     $("approvals-status").textContent=!signed?"Для просмотра согласований войди через кнопку в шапке сайта.":
       !navigator.onLine?"Нет интернета. Решения недоступны до подключения и обновления.":message;
@@ -119,18 +119,23 @@ window.PultApprovals = (() => {
     if(!active||busy||loading||!api.hasSession()||!navigator.onLine)return render();
     const attempt=++generation;loading=true;ready=false;message="Загружаем согласования…";render();
     try {
-      const tag=Date.now()-snapshotTime<3600000?snapshotTag:"";
-      const data=await api.snapshot(tag,()=>attempt===generation);
+      const old=Date.now()-snapshotTime<3600000?cached:[];
+      const data=await api.request({operation:"delta-v1",known:old.map(x=>x.tag)},()=>attempt===generation);
       if(attempt!==generation||!api.hasSession())return;
-      if(!data.unchanged){
-        if(!Array.isArray(data.items))throw new Error("invalid_queue");
-        items=data.items.filter(belongs);snapshotTag=data.etag;snapshotTime=Date.now();
-      }needsSignIn=false;ready=true;loadedAt=new Date();
+      if(data.mode!=="delta-v1"||!Array.isArray(data.entries)||data.count!==data.entries.length||data.count>1200)
+        throw new Error("invalid_queue");
+      const next=data.entries.map(x=>Number.isInteger(x)?old[x]:x);
+      if(next.some(x=>!x?.item?.id||!x.item.content||!/^[a-f0-9]{64}$/.test(x.tag))||
+        new Set(next.map(x=>x.item.id)).size!==next.length)throw new Error("invalid_queue");
+      if(old!==cached) snapshotTime=Date.now();
+      cached=next;
+      items=next.map(x=>x.item).filter(belongs);
+      needsSignIn=false;ready=true;loadedAt=new Date();
       message=keepMessage??"Обновлено "+time(loadedAt)+" · Екатеринбург";
       return true;
     }catch(error){
       if(attempt!==generation)return;
-      if([400,401,403].includes(error.status)){needsSignIn=true;snapshotTag="";items=[];message="Войди в Пульт заново.";}
+      if([400,401,403].includes(error.status)){needsSignIn=true;cached=[];items=[];message="Войди в Пульт заново.";}
       else message="Не удалось загрузить согласования. Нажми «Обновить». Ответы пока недоступны.";
       return false;
     }finally{if(attempt===generation){loading=false;render();focusLinkedCard();}}
@@ -141,7 +146,7 @@ window.PultApprovals = (() => {
     try{
       const data=await api.request({operation:"decide",id:item.id,content_hash:item.content_hash,decision,comment},()=>attempt===generation);
       if(attempt!==generation||!api.hasSession())return;
-      snapshotTag="";items=items.map(i=>i.id===item.id?data.item:i);drafts.delete(item.id);
+      cached=[];items=items.map(i=>i.id===item.id?data.item:i);drafts.delete(item.id);
       message=decision==="approve"?"Решение сохранено. Ожидаем выполнения Гермесом.":decision==="reject"?"Решение сохранено. Предложение отклонено и перенесено в историю.":"Твой вариант сохранён. Ожидаем нового предложения.";
     }catch(error){
       if(attempt!==generation)return;
@@ -158,7 +163,7 @@ window.PultApprovals = (() => {
       category=item.content.category;filter=closed.has(item.status)?"history":"current";render();
     }
   }
-  function clear() {snapshotTag="";generation++;items=[];drafts.clear();busy=false;loading=false;ready=false;render();}
+  function clear() {cached=[];generation++;items=[];drafts.clear();busy=false;loading=false;ready=false;render();}
   return {
     refresh:()=>load(),
     mount(options){
