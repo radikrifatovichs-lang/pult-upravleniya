@@ -423,10 +423,19 @@ function renderTodaySales() {
   byId("sales-today-note").textContent = "Оценка по текущей себестоимости и нормативам расходов; общие расходы распределены по дням месяца. Цены и начисления WB ещё уточняются. " + (s?.gaps?.length ? s.gaps.join(". ") + "." : "") + " Реклама — календарный день Москвы.";
 }
 
+function weeklySalesEnd(rows, requested) {
+  const dates = rows.map(row => row.date).filter(d => validDate(d) && d <= requested).sort();
+  const last = dates.at(-1);
+  if (!last || last === requested || last < shiftDate(requested, -6)) return requested;
+  const week = dates.filter(d => d >= shiftDate(last, -6));
+  return week.length === 7 && new Set(week).size === 7 ? last : requested;
+}
+
 function renderSales() {
-  const productEnd=salesPeriod==='today'?dateKey():yesterday();
+  const requested = yesterday();
+  const end = salesPeriod === "7" ? weeklySalesEnd(salesRows, requested) : requested;
+  const productEnd=salesPeriod==='today'?dateKey():end;
   window.PultProducts?.configure('wb-sales-products',{market:'wb',mode:salesPeriod==='today'?'forecast':'sales',range:{start:salesPeriod==='month'?currentMonthStart():shiftDate(productEnd,1-(Number(salesPeriod)||1)),end:productEnd}});
-  const end = yesterday();
   if (salesPeriod === "today") return renderTodaySales();
   byId("sales-net-title").textContent = "Чистая прибыль";
   byId("sales-today-note").hidden = true;
@@ -464,6 +473,10 @@ function renderSales() {
   } else status = saved + (source.managed
     ? "Для обновления войдите в Пульт."
     : "Для свежих цифр нажмите «Загрузить продажи», затем «Продолжить с Google».");
+  if (end !== requested) {
+    status += " Показаны последние 7 дней с отчётами WB по Москве. Пока нет отчёта за " +
+      periodLabel(shiftDate(end, 1), requested) + ".";
+  }
   if (isMonthly ? monthlySalesSaveFailed : salesSaveFailed) status += " Устройство не сохранило копию продаж.";
   byId("sales-status").textContent = status;
   const retry = byId("retry-sales");
@@ -476,13 +489,14 @@ function renderSales() {
     return;
   }
 
+  const distinctDays = new Set(selected.map(row => row.date)).size;
   for (const field of Object.keys(salesFields)) {
     const amounts = selected.map((row) => row[field]).filter(Number.isInteger);
     const count = amounts.length;
-    byId("sales-" + field).textContent = money(count === salesDays ? amounts.reduce((total, value) => total + value, 0) : null);
+    byId("sales-" + field).textContent = money(distinctDays === salesDays && selected.length === salesDays && count === salesDays ? amounts.reduce((total, value) => total + value, 0) : null);
     const coverage = byId("sales-" + field + "-coverage");
-    coverage.hidden = count === salesDays || (!count && !selected.length);
-    coverage.textContent = "Дней с данными: " + count + " из " + salesDays;
+    coverage.hidden = (count === salesDays && distinctDays === selected.length) || !selected.length;
+    coverage.textContent = distinctDays !== selected.length ? "Повтор даты в отчёте WB" : "Дней с данными: " + count + " из " + salesDays;
   }
 }
 
