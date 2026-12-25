@@ -19,6 +19,16 @@ window.PultFinanceReports=(()=>{
     }catch{result.weeklyInputs=null;}
     if(generation!==epoch||!api.hasSession())return;
    }
+   if(['dashboard','ozon_dashboard'].includes(id)&&result.mode==='google_table_mirror'){
+    const weeklyId=market==='ozon'?'ozon_weekly':'weekly';
+    try{
+     result.overview=await import('./dashboard.mjs');
+     if(generation!==epoch||!api.hasSession())return;
+     const weekly=await api.request(undefined,'?report='+weeklyId);
+     if(weekly.mode==='google_table_mirror'&&weekly.report.id===weeklyId)result.series=weekly.report;
+    }catch(e){if(e.status===401)throw e;}
+    if(generation!==epoch||!api.hasSession())return;
+   }
    state=result;let saved;try{saved=JSON.parse(localStorage.getItem('pult:finance:groups:'+id));}catch{}collapsed=new Set(result.report.groups.map((g,i)=>(Array.isArray(saved)?saved.includes(g.start+':'+g.end+':'+g.depth):g.collapsed)?i:null).filter(i=>i!==null));limit=100;loading=false;await reconcilePending(generation);if(generation===epoch)render();}
   catch(e){if(generation!==epoch)return;loading=false;render();message('Не удалось прочитать отчёт. '+(e.status===401?'Войди в аккаунт.':'Обнови раздел. Последний полученный отчёт сохранён на экране.'));}
  }
@@ -67,6 +77,13 @@ window.PultFinanceReports=(()=>{
   const report=state.report,mirrored=state.mode==='google_table_mirror';if(state.weekly){
    try{state.weekly.renderWeekly(r,report,state.weeklyInputs,{collapsed,saveGroups,explain});return;}
    catch{r.querySelector('.wk')?.remove();message('Не удалось собрать динамику. Показана исходная таблица.');}
+  }
+  if(state.overview){
+   const toggle=()=>{state.raw=!state.raw;search='';render();};
+   if(!state.raw){
+    try{r.append(state.overview.build(state,{node,when,button,toggle}));return;}
+    catch{message('Обзор недоступен. Показана исходная таблица.');}
+   }else r.append(button('Вернуться к обзору',toggle));
   }
   r.append(node('h2',report.title));
   if(!mirrored&&['orders','dashboard'].includes(id)){
