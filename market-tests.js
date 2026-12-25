@@ -98,8 +98,19 @@ window.PultMarketTests = (() => {
         }
       };
     }
-    if (wb && doc.method) row.append(el('p',doc.method));
-    if (wb && doc.notes) row.append(el('p',doc.notes));
+    if (doc.stages) {
+      headline.firstElementChild.textContent='Артикул '+doc.plan.product.nm_id;
+      headline.lastElementChild.textContent='Начало '+actualText+' ЕКБ · '+doc.stages.map(pair).join(' → ');
+      row.lastElementChild.remove();
+      for (const stage of doc.stages) {
+        const start=stage.actual_start ? date(stage.actual_start) : stage.actual_date.split('-').reverse().join('.');
+        const info=el('p');
+        info.append(el('strong',pair(stage)+' · '),stage.method+' № '+stage.test_number+' · '+start+' ЕКБ · '+stage.wb_status+'. '+(stage.notes||''));
+        row.append(info);
+      }
+    }
+    if (wb && !doc.stages && doc.method) row.append(el('p',doc.method));
+    if (wb && !doc.stages && doc.notes) row.append(el('p',doc.notes));
     const photos = el('div'); photos.className = 'test-photos';
     row.append(photos);
     row.addEventListener('toggle', () => {
@@ -109,7 +120,12 @@ window.PultMarketTests = (() => {
         img.alt = 'Вариант '+(v.letter || key); img.loading = 'lazy';
         if (v.asset_sha256) {img.dataset.hash = v.asset_sha256; box.append(img); observer.observe(img);}
         if (wb) {
-          box.append(el('h3',img.alt), wbMetrics(v.result));
+          box.append(el('h3',img.alt));
+          if (doc.stages) {
+            for (const {stage,result} of v.rounds) {
+              box.append(el('strong',pair(stage)+' · '+stage.method),wbMetrics(result));
+            }
+          } else box.append(wbMetrics(v.result));
           if (threshold) {
             box.append(el('p','Факт '+date(v.actual_start || events.find(e=>e.variant===key)?.actual_at)+' ЕКБ'));
             addProgress(box,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,v.result?.ad_impressions_verified===true ? v.result.views : null);
@@ -131,6 +147,41 @@ window.PultMarketTests = (() => {
     });
     return row;
   }
+  // Explicit historical membership only. Never merge future tests by SKU or title.
+  const archiveKeys = [
+    "54ec3aa2a1b6acb548f68450a6210a04c683d6be949a145e812d009ba3d3fcab",
+    "cdb132434768e8e8c57546229a6d33a722b41e6992f77abf56cc5adef5fbdb19",
+    "c0464df8a1a18d2263c2983650ea07379fd9555a1538f1e1eee153c170aad50c",
+    "68f2f64ac0cc8cc8e477601966f114562e1ab9a7c97d4f7ccc009084a8b9ff2a"
+];
+  async function groupArchive(docs, editableIds) {
+    if (!window.crypto?.subtle) return docs;
+    const stages = [];
+    for (const doc of docs) {
+      if (doc.market !== 'wb' || doc.status !== 'stopped' || editableIds.has(doc.id)) continue;
+      const key = new TextEncoder().encode(doc.plan.product.nm_id+'|'+doc.id);
+      const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256',key));
+      const index = archiveKeys.indexOf(Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join(''));
+      if (index < 0) continue;
+      if (stages[index]) return docs;
+      stages[index] = doc;
+    }
+    if (!archiveKeys.every((_,i)=>stages[i])) return docs;
+    const photos = new Map();
+    for (const stage of stages) {
+      for (const v of Object.values(stage.plan.variants)) {
+        if (!v.asset_sha256 || !v.letter) return docs;
+        const key = v.letter+'|'+v.asset_sha256;
+        if (!photos.has(key)) photos.set(key,{...v,rounds:[]});
+        photos.get(key).rounds.push({stage,result:v.result});
+      }
+    }
+    const first=stages[0];
+    const series={...first,title:first.plan.product.name,wb_status:'Завершён',stages,
+      plan:{...first.plan,variants:Object.fromEntries(photos)}};
+    return docs.flatMap(d=>d===first?[series]:stages.includes(d)?[]:[d]);
+  }
+  const pair = stage => Object.values(stage.plan.variants).map(v=>v.letter).join('/');
   async function refresh(savedId) {
     clear();
     if (!active) return;
@@ -154,7 +205,9 @@ window.PultMarketTests = (() => {
         (market==='wb' ? d.source_kind==='wb-test-register' : d.source_kind==='site-plans' || d.pilot_decision?.verified_record?.decision==='approve' && d.events.some(e=>e.actual_at && e.display_confirmed && !e.simulated)));
       const numbers = new Map(docs.map(d=>[d.id,d.test_number]));
       const editableIds = new Set(data.experiments.filter(r=>r.editable_threshold).map(r=>r.document.id));
-      feed().replaceChildren(...docs.map(d=>{
+      const visible = market==='wb' ? await groupArchive(docs,editableIds) : docs;
+      if (!current()) return;
+      feed().replaceChildren(...visible.map(d=>{
         const row=card(d,current,numbers,editableIds.has(d.id));
         if (d.id===savedId) { row.open=true; const feedback=row.querySelector('[role=status]'); if (feedback) feedback.textContent='Сохранено'; }
         return row;
