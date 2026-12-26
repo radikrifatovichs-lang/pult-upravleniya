@@ -358,7 +358,76 @@ function showSales(show) {
   showView(show ? "sales" : "overview");
 }
 
+let totalPending, totalPeriod='1', totalRequest=0, totalOzon=null, totalLoading=false;
+const totalStamp=value=>value && Number.isFinite(new Date(value).getTime()) ? new Intl.DateTimeFormat('ru-RU',{timeZone:ZONE,dateStyle:'short',timeStyle:'short'}).format(new Date(value)) : '—';
+const totalDate=d=>d.split('-').reverse().join('.');
+function totalWB(records,r){
+  const days=records.filter(d=>d.date>=r.start&&d.date<=r.end);
+  const count=(Date.parse(r.end)-Date.parse(r.start))/DAY+1;
+  if(days.length!==count||new Set(days.map(d=>d.date)).size!==count)return null;
+  const sum=key=>days.every(d=>Number.isSafeInteger(d[key]))?days.reduce((s,d)=>s+d[key],0):null;
+  return [sum('revenue-before'),sum('revenue'),sum('quantity'),sum('returns_quantity'),days.some(d=>d.gaps?.length)?null:sum('net')];
+}
+function renderTotal(){
+  const panel=byId('total-panel');
+  if(panel.hidden)return;
+  const session=readOwnerSession(), area=byId('total-results'), status=byId('total-status');
+  area.replaceChildren();
+  if(!session){status.textContent='Для просмотра продаж нужен вход в Пульт.';return;}
+  const yesterdayMSK=shiftDate(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date()),-1);
+  const records=source?.managed && salesPhase==='ready'?salesRows:[];
+  const last=records.map(x=>x.date).filter(d=>d<=yesterdayMSK).sort().at(-1);
+  const end=totalPeriod==='latest'&&last?last:yesterdayMSK;
+  const start=totalPeriod==='month'?end.slice(0,8)+'01':totalPeriod==='7'?shiftDate(end,-6):end;
+  const r={start,end};
+  for(const button of panel.querySelectorAll('[data-span]'))button.setAttribute('aria-pressed',String(button.dataset.span===totalPeriod));
+  const wb=totalWB(records,r), oz=window.PultMarkets.totalSales(totalOzon,r);
+  const rows=Array.from({length:5},(_,i)=>{
+    const a=wb?.[i],b=oz.values?.[i];
+    return [a,b,Number.isSafeInteger(a)&&Number.isSafeInteger(b)?a+b:null];
+  });
+  rows.splice(4,0,rows[2].map((v,i)=>Number.isSafeInteger(v)&&Number.isSafeInteger(rows[3][i])?v-rows[3][i]:null));
+  const el=(tag,txt)=>{const node=document.createElement(tag);node.textContent=txt;return node;};
+  const date=totalDate(start)+(end===start?'':' – '+totalDate(end))+' · Москва';
+  status.textContent=[date,!wb?(last?'WB · данные по '+totalDate(last):'WB · отчёт не получен'):'',totalLoading?'Загружаем Ozon…':oz.reason,rows[0][2]===null?'Общая выручка появится после подтверждения данных обеих площадок.':''].filter(Boolean).join(' · ');
+  const format=(v,i)=>Number.isSafeInteger(v)?(i>=2&&i<=4?v.toLocaleString('ru-RU'):new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(v/100)):'—';
+  const labels=['Выручка до СПП','Выручка после СПП','Продано, шт.','Возвраты, шт.','После возвратов, шт.','Чистая прибыль'];
+  const highlights=el('div','');highlights.className='ranan-kpis';
+  for(const i of [0,4,5]){
+    const card=el('article','');card.append(el('span',labels[i]),el('strong',format(rows[i][2],i)));highlights.append(card);
+  }
+  const table=el('table',''),head=table.createTHead().insertRow(),body=table.createTBody();
+  for(const text of ['Показатель','Wildberries','Ozon','Итого RANAN'])head.append(el('th',text));
+  rows.forEach((row,i)=>{
+    const tr=body.insertRow();tr.append(el('th',labels[i]));
+    row.forEach((v,j)=>{const td=tr.insertCell();td.dataset.label=head.cells[j+1].textContent;td.textContent=format(v,i);});
+  });
+  area.append(highlights,table,el('p','Возвраты уже вычтены из выручки. Прочерк означает, что показатель не подтверждён.'),
+    el('p','Данные источников · ЕКБ · WB '+totalStamp(salesReadAt)+' · Ozon '+totalStamp(totalOzon?.snapshot?.buyouts?.observed_at)));
+}
+async function loadTotal(){
+  const id=++totalRequest,current=()=>id===totalRequest&&!byId('total-panel').hidden&&!!readOwnerSession();
+  totalOzon=null;totalLoading=current();renderTotal();
+  if(!current())return false;
+  try{
+    const [data,ledger]=await Promise.all([requestOwnerQueue(undefined,current,'pult-markets?market=ozon'),window.PultFinanceReports.readOzonOperations().catch(()=>null)]);
+    if(current())totalOzon={snapshot:data.snapshot,ledger:ledger?.report};
+    return !!data.snapshot;
+  }catch{return false;}
+  finally{if(current()){totalLoading=false;renderTotal();}}
+}
+byId('show-total').addEventListener('click',()=>showView('total'));
+byId('total-panel').querySelectorAll('[data-span]').forEach(b=>b.addEventListener('click',()=>{totalPeriod=b.dataset.span;renderTotal();}));
+window.addEventListener('pult-session',()=>{if(!byId('total-panel').hidden)totalPending=loadTotal();});
+window.addEventListener('online',()=>{if(!byId('total-panel').hidden)totalPending=loadTotal();});
+window.addEventListener('storage',e=>{if(!e.key||e.key==='pult-upravleniya:owner-session:v1')void loadTotal();});
+
 function showView(view) {
+  const combined=view==='total';
+  byId('total-panel').hidden=!combined;
+  byId('show-total').setAttribute('aria-pressed',String(combined));
+  if(combined)totalPending=loadTotal();
+  else {totalRequest++;totalOzon=null;byId('total-results').replaceChildren();}
   const testsMarket = window.PultMarkets?.market() || 'wb';
   byId('show-tests').hidden = false;
   byId('tests-panel').querySelector('h1').textContent = 'А/Б тесты ' + (testsMarket === 'ozon' ? 'Ozon' : 'Wildberries');
@@ -388,7 +457,7 @@ function showView(view) {
     byId(name + "-panel").hidden = ozon || name !== view;
     byId("show-" + name).setAttribute("aria-pressed", String(name === view));
   }
-  byId("ozon-panel").hidden = !ozon || ['approvals','controls','financials','tests'].includes(view);
+  byId("ozon-panel").hidden = !ozon || combined || ['approvals','controls','financials','tests'].includes(view);
   byId("market-controls").hidden = view !== "controls";
   byId("update-app").hidden = view === "controls";
   byId("show-controls").setAttribute("aria-pressed",String(view === "controls"));
@@ -400,7 +469,7 @@ function showView(view) {
     window.PultApprovals.setMarketplace(ozon ? "ozon" : null);
     window.PultApprovals.open();
   } else if (view === "campaigns" && !ozon) window.PultCampaigns.open();
-  const hash = !ozon && view === "approvals" && location.hash.startsWith("#approvals/") ? location.hash : ozon ? "#ozon/" + view : view === "overview" ? "" : "#" + view;
+  const hash = combined ? "#total" : !ozon && view === "approvals" && location.hash.startsWith("#approvals/") ? location.hash : ozon ? "#ozon/" + view : view === "overview" ? "" : "#" + view;
   history.replaceState(null, "", location.pathname + location.search + hash);
 }
 
@@ -432,6 +501,7 @@ function weeklySalesEnd(rows, requested) {
 }
 
 function renderSales() {
+  renderTotal();
   const requested = yesterday();
   const end = salesPeriod === "7" ? weeklySalesEnd(salesRows, requested) : requested;
   const productEnd=salesPeriod==='today'?dateKey():end;
@@ -464,7 +534,7 @@ function renderSales() {
   else if (phase === "loading") status = saved + (isMonthly ? "Загружаем чистую прибыль за месяц…" : "Загружаем продажи…");
   else if (phase === "error") status = saved + (isMonthly ? monthlySalesProblem : salesProblem);
   else if (phase === "ready") {
-    status = (isMonthly ? "P&L26" : "Дневные продажи WB") + " · обновлено в " + clockFormat.format(readAt) + " по Екатеринбургу.";
+    status = (isMonthly ? "P&L26" : "Дневные продажи WB") + " · обновлено " + totalStamp(readAt) + " по Екатеринбургу.";
     if (isMonthly && thisMonth.net === null) status += " За этот месяц данных нет.";
     if (!isMonthly && !selected.length) {
       const through = salesRows.map(row => row.date).sort().at(-1);
@@ -1702,6 +1772,12 @@ async function checkAppUpdate() {
   return true;
 }
 async function refreshSiteData() {
+  if(!byId('total-panel').hidden){
+    if(!readOwnerSession())return false;
+    const ok=await refreshOwnerDashboard();
+    await totalPending;
+    return ok!==false && salesPhase==='ready' && !totalLoading && !!totalOzon?.snapshot;
+  }
   const results = await Promise.allSettled([
     readOwnerSession() ? refreshOwnerDashboard() : source && authorized() ? refreshSheet() : Promise.resolve(true),
     loadRates(),

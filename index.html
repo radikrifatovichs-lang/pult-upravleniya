@@ -39,6 +39,7 @@
       <nav class="market-switch" aria-label="Торговая площадка">
       <button type="button" data-market="wb" aria-pressed="true"><span class="market-icon wb-icon">W</span>Wildberries</button>
       <button type="button" data-market="ozon" aria-pressed="false"><span class="market-icon ozon-icon">O</span>Ozon</button>
+      <button type="button" id="show-total" aria-controls="total-panel" aria-pressed="false"><span class="market-icon" aria-hidden="true"></span>Итого RANAN WB+OZON</button>
     </nav>
       <button class="button button-quiet source-button" id="open-source" type="button">Подключить Google Таблицу</button>
     </div>
@@ -242,6 +243,18 @@
         </div>
       </section>
     </div>
+    <section id="total-panel" hidden aria-labelledby="total-title">
+      <div class="ranan-heading"><h1 id="total-title">Продажи RANAN</h1>
+        <div role="group" aria-label="Период продаж">
+          <button type="button" data-span="1">Вчера</button>
+          <button type="button" data-span="7">7 дней</button>
+          <button type="button" data-span="month">С начала месяца</button>
+          <button type="button" data-span="latest">Последний день WB</button>
+        </div>
+      </div>
+      <p id="total-status" role="status"></p>
+      <div id="total-results"></div>
+    </section>
     <section id="sales-panel" class="sales" aria-labelledby="sales-title" hidden>
       <div class="overview-head">
         <div>
