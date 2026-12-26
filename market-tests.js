@@ -1,5 +1,6 @@
 window.PultMarketTests = (() => {
   let market, request, signedIn, active = false, generation = 0, observer;
+  let refreshing=false, checking=false, lastData='';
   const urls = new Set();
   const feed = () => document.getElementById('tests-feed');
   const el = (tag, text) => {
@@ -20,6 +21,7 @@ window.PultMarketTests = (() => {
   const num = value => Number.isFinite(value) ? value.toLocaleString('ru-RU', {maximumFractionDigits:2}) : '—';
   function clear() {
     generation++;
+    lastData='';
     observer?.disconnect();
     for (const url of urls) URL.revokeObjectURL(url);
     urls.clear();
@@ -93,6 +95,8 @@ window.PultMarketTests = (() => {
       input.value = limits.every(n=>n===limits[0]) ? String(limits[0]) : '';
       const save = el('button','Сохранить'), feedback = el('span');
       feedback.setAttribute('role','status'); label.append(input); form.append(label,save,feedback); row.append(form);
+      const originalLimit=input.value;
+      input.addEventListener('input',()=>form.toggleAttribute('data-edited',input.value!==originalLimit));
       form.onsubmit = async event => {
         event.preventDefault();
         const limit = input.valueAsNumber;
@@ -121,10 +125,12 @@ window.PultMarketTests = (() => {
     if (wb && !doc.stages && doc.notes) row.append(el('p',doc.notes));
     const photos = el('div'); photos.className = 'test-photos';
     row.append(photos);
-    row.addEventListener('toggle', () => {
+    row.dataset.liveId=doc.id;
+    function populate() {
       if (!row.open || photos.childElementCount || !current()) return;
       for (const [key,v] of Object.entries(doc.plan.variants)) {
         const box = el('article'), img = el('img');
+        box.dataset.liveId=doc.id+'-'+key;
         img.alt = 'Вариант '+(v.letter || key); img.loading = 'lazy';
         if (v.asset_sha256) {img.dataset.hash = v.asset_sha256; box.append(img); observer.observe(img);}
         if (wb) {
@@ -152,7 +158,9 @@ window.PultMarketTests = (() => {
         if (threshold) addProgress(box,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,confirmedViews(doc.statistics,key));
         box.append(metrics); photos.append(box);
       }
-    });
+    }
+    row.addEventListener('toggle',populate);
+    row.populate=populate;
     return row;
   }
   // Explicit historical membership only. Never merge future tests by SKU or title.
@@ -190,21 +198,81 @@ window.PultMarketTests = (() => {
     return docs.flatMap(d=>d===first?[series]:stages.includes(d)?[]:[d]);
   }
   const pair = stage => Object.values(stage.plan.variants).map(v=>v.letter).join('/');
-  async function refresh(savedId) {
+  // A statistics-only change must not detach a loaded image, even briefly.
+  function patchMetrics(row,next){
+    if(market!=='ozon'||row.querySelector('form')||next.querySelector('form'))return false;
+    const oldNodes=[...row.querySelectorAll('*')], fresh=[...next.querySelectorAll('*')];
+    if(oldNodes.length!==fresh.length||oldNodes.some((n,i)=>n.tagName!==fresh[i].tagName||
+        n.dataset.hash!==fresh[i].dataset.hash||n.childElementCount!==fresh[i].childElementCount))return false;
+    fresh.forEach((n,i)=>{
+      const old=oldNodes[i];
+      if(n.tagName==='IMG'){observer.unobserve(n);return;}
+      if(n.tagName==='PROGRESS'){old.max=n.max;old.value=n.value;return;}
+      if(!n.childElementCount&&old.textContent!==n.textContent)old.textContent=n.textContent;
+    });
+    return true;
+  }
+  function updateRows(visible,numbers,editableIds,current){
+    const root=feed(), old=new Map(Array.from(root.children,n=>[n.dataset.liveId,n]));
+    const keep=new Set();
+    visible.forEach((d,i)=>{
+      let row=old.get(d.id);
+      const signature=JSON.stringify([d,editableIds.has(d.id),numbers.get(d.plan.after_test_id)]);
+      if(row?.signature!==signature){
+        const next=card(d,current,numbers,editableIds.has(d.id));
+        next.signature=signature;
+        if(row?.open){
+          next.open=true;next.populate();
+          if(patchMetrics(row,next)){
+            row.signature=signature;
+          }else{
+          const images=new Map(Array.from(row.querySelectorAll('img[data-hash]'),n=>[n.dataset.hash,n]));
+          for(const img of next.querySelectorAll('img[data-hash]')){
+            const prev=images.get(img.dataset.hash);
+            if(prev){observer.unobserve(img);img.replaceWith(prev);images.delete(img.dataset.hash);}
+          }
+          if(market==='ozon'){
+            // Keep the actual opened details and its horizontal photo strip.
+            const strip=row.querySelector('.test-photos'), refreshed=next.querySelector('.test-photos');
+            strip.replaceChildren(...refreshed.childNodes);
+            refreshed.replaceWith(strip);
+            row.replaceChildren(...next.childNodes);
+            row.signature=signature;
+          }else{row.replaceWith(next);row=next;}
+          }
+        }else if(row){row.replaceWith(next);row=next;}
+        else row=next;
+      }
+      keep.add(row);
+      if(root.children[i]!==row)root.insertBefore(row,root.children[i]||null);
+    });
+    for(const row of [...root.childNodes])if(!keep.has(row))row.remove();
+    if(!visible.length)root.textContent='Тестов пока нет.';
+    const used=new Set(Array.from(root.querySelectorAll('img[src]'),i=>i.src));
+    for(const url of urls)if(!used.has(url)){URL.revokeObjectURL(url);urls.delete(url);}
+  }
+  async function refresh(savedId,quiet=false) {
+    if(quiet){
+      if(checking||refreshing||!active||!signedIn()||!window.PultTraffic.idle()||feed().querySelector('form:focus-within,form[data-edited],form button:disabled'))return;
+      checking=true;
+    }else{refreshing=true;
     clear();
-    if (!active) return;
-    if (!signedIn()) {feed().textContent='Войдите в Пульт для просмотра тестов.'; return;}
+    if (!active) {refreshing=false;return;}
+    if (!signedIn()) {feed().textContent='Войдите в Пульт для просмотра тестов.';refreshing=false; return;}
+    }
     const version=generation, current=()=>active && generation===version && signedIn();
-    feed().textContent='Загружаем тесты…';
+    if(!quiet)feed().textContent='Загружаем тесты…';
     try {
       const data=await request('',current);
       if (!current()) return;
-      observer=new IntersectionObserver(entries=>entries.forEach(async ({target,isIntersecting})=>{
+      const signature=JSON.stringify(data.experiments);
+      if(quiet&&signature===lastData)return true;
+      if(!observer||!quiet)observer=new IntersectionObserver(entries=>entries.forEach(async ({target,isIntersecting})=>{
         if(!isIntersecting) return;
         observer.unobserve(target);
         try {
           const file=await request('?file='+target.dataset.hash,current);
-          if(!current()) return;
+          if(!current()||!target.isConnected) return;
           const blob=new Blob([Uint8Array.from(atob(file.data_base64),c=>c.charCodeAt(0))],{type:file.mime});
           const url=URL.createObjectURL(blob); urls.add(url);target.src=url;
         } catch {if(current()) target.alt+=' · фото недоступно';}
@@ -216,15 +284,26 @@ window.PultMarketTests = (() => {
       const visible = market==='wb' ? await groupArchive(docs,editableIds) : docs;
       if (market === 'ozon') visible.sort((a,b) => Number(a.status === 'stopped') - Number(b.status === 'stopped'));
       if (!current()) return;
+      if(quiet){
+        if(!window.PultTraffic.idle()||feed().querySelector('form[data-edited],form button:disabled'))return;
+        window.PultTraffic.stable(()=>updateRows(visible,numbers,editableIds,current));
+        lastData=signature;return true;
+      }
+      lastData=signature;
       feed().replaceChildren(...visible.map(d=>{
         const row=card(d,current,numbers,editableIds.has(d.id));
+        row.signature=JSON.stringify([d,editableIds.has(d.id),numbers.get(d.plan.after_test_id)]);
         if (d.id===savedId) { row.open=true; const feedback=row.querySelector('[role=status]'); if (feedback) feedback.textContent='Сохранено'; }
         return row;
       }));
       if(!docs.length) feed().textContent='Тестов пока нет.';
-    } catch {if(current()) feed().textContent='Не удалось загрузить тесты. Нажмите «Обновить».';}
+    } catch {if(current()&&!quiet) feed().textContent='Не удалось загрузить тесты. Нажмите «Обновить».';}
+    finally{if(quiet)checking=false;else if(generation===version)refreshing=false;}
   }
-  return {mount(fetcher,session){request=fetcher;signedIn=session;document.getElementById('reload-tests').onclick=refresh;
-    window.addEventListener('pult-session',refresh);window.addEventListener('storage',e=>{if(!e.key||e.key==='pult-upravleniya:owner-session:v1')refresh();});},
+  return {mount(fetcher,session){window.PultTraffic?.subscribe((v,quiet)=>{if(quiet&&v.name==='tests'&&active&&signedIn())window.PultTraffic.live('tests',()=>refresh(null,true));});request=fetcher;signedIn=session;document.getElementById('reload-tests').onclick=refresh;
+    window.addEventListener('pult-session',()=>{
+      if(!signedIn()||!active||!lastData&&!refreshing)void refresh();
+      else if(!refreshing)window.PultTraffic.wake();
+    });window.addEventListener('storage',e=>{if(!e.key||e.key==='pult-upravleniya:owner-session:v1')refresh();});},
     show(value, selectedMarket){market=selectedMarket;active=value;void refresh();}};
 })();

@@ -115,9 +115,10 @@ window.PultApprovals = (() => {
   }
   let pendingLoad=null;
  function load(keepMessage){if(loading&&pendingLoad)return pendingLoad;const pending=performLoad(keepMessage);pendingLoad=pending;return pending.finally(()=>{if(pendingLoad===pending)pendingLoad=null;});}
- async function performLoad(keepMessage) {
+ async function performLoad(keepMessage,quiet=false) {
+    let redraw=!quiet;
     if(!active||busy||loading||!api.hasSession()||!navigator.onLine)return render();
-    const attempt=++generation;loading=true;ready=false;message="Загружаем согласования…";render();
+    const attempt=++generation;if(!quiet){loading=true;ready=false;message="Загружаем согласования…";render();}
     try {
       const old=Date.now()-snapshotTime<3600000?cached:[];
       const data=await api.request({operation:"delta-v1",known:old.map(x=>x.tag)},()=>attempt===generation);
@@ -127,6 +128,11 @@ window.PultApprovals = (() => {
       const next=data.entries.map(x=>Number.isInteger(x)?old[x]:x);
       if(next.some(x=>!x?.item?.id||!x.item.content||!/^[a-f0-9]{64}$/.test(x.tag))||
         new Set(next.map(x=>x.item.id)).size!==next.length)throw new Error("invalid_queue");
+      if(quiet){
+        if(!active||busy||!window.PultTraffic.idle())return;
+        if(ready&&window.PultTraffic.same(next,cached))return true;
+        redraw=true;
+      }
       if(old!==cached) snapshotTime=Date.now();
       cached=next;
       items=next.map(x=>x.item).filter(belongs);
@@ -135,10 +141,10 @@ window.PultApprovals = (() => {
       return true;
     }catch(error){
       if(attempt!==generation)return;
-      if([400,401,403].includes(error.status)){needsSignIn=true;cached=[];items=[];message="Войди в Пульт заново.";}
+      redraw=true;if([400,401,403].includes(error.status)){needsSignIn=true;cached=[];items=[];message="Войди в Пульт заново.";}
       else message="Не удалось загрузить согласования. Нажми «Обновить». Ответы пока недоступны.";
       return false;
-    }finally{if(attempt===generation){loading=false;render();focusLinkedCard();}}
+    }finally{if(attempt===generation){loading=false;if(redraw){if(quiet)window.PultTraffic.stable(render);else{render();focusLinkedCard();}}}}
   }
   async function decide(item,decision,comment="") {
     if(!mayAnswer(item))return;
@@ -172,11 +178,11 @@ window.PultApprovals = (() => {
       for(const b of document.querySelectorAll("[data-approval-category]"))b.addEventListener("click",()=>{category=b.dataset.approvalCategory;history.replaceState(null,"","#approvals");render();});
       for(const b of document.querySelectorAll("[data-approval-filter]"))b.addEventListener("click",()=>{filter=b.dataset.approvalFilter;history.replaceState(null,"","#approvals");render();});
       window.addEventListener("offline",()=>{ready=false;render();});
-      window.addEventListener("online",()=>load());
-      window.addEventListener("focus",()=>{if(!busy && !document.querySelector(".approval-draft:focus-within"))void load();});
+      
+
       window.addEventListener("pult-session",()=>{if(!api.hasSession())clear();else{needsSignIn=false;void load();}});
       window.addEventListener("storage",event=>{if(event.key===null||event.key==="pult-upravleniya:owner-session:v1"){clear();needsSignIn=false;void load();}});
-      setInterval(()=>{if(active&&!document.hidden&&!document.querySelector(".approval-draft:focus-within"))void load();},60000);
+      window.PultTraffic.subscribe((v,quiet)=>{if(quiet&&active&&!busy&&!loading&&api.hasSession())window.PultTraffic.live('approvals',()=>performLoad(undefined,true));});
       render();
     },
     setMarketplace(value){if(marketplace!==value){marketplace=value;clear();}},

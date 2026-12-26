@@ -10,7 +10,7 @@ window.PultCampaigns=(()=>{
  const wbStates={4:'Готова к запуску',7:'Завершена',9:'Активна',11:'Приостановлена'};
  const states={preview:'Ожидает подтверждения',queued:'Ожидает выполнения',executing:'Выполняется',completed:'Проверено',failed:'Не выполнено',needs_review:'Нужна проверка'};
  let modalVersion=0;
- let api,contract,active=false,loading=false,busy=false,ready=false,generation=0,snapshot=null,commands=[],positionRequests=[],message='',list='active',timer;
+ let api,contract,active=false,loading=false,busy=false,ready=false,generation=0,snapshot=null,commands=[],positionRequests=[],message='',list='active';
  const expanded=new Set(),expandedPhrases=new Set();
  const bucket=c=>c.status===9?'active':c.status===11?'paused':'other';
  const fresh=()=>snapshot&&Date.now()-Date.parse(snapshot.observed_at)<900000&&Date.now()-Date.parse(snapshot.observed_at)>=-60000;
@@ -134,6 +134,21 @@ window.PultCampaigns=(()=>{
  function setDialogBusy(value){for(const b of $('campaign-action-dialog').querySelectorAll('button,input,select'))if(!b.textContent.startsWith('Закрыть'))b.disabled=value;}
  async function confirm(command){if(!canAct()||Date.parse(command.expires_at)<=Date.now())return;const attempt=generation;busy=true;setDialogBusy(true);render();try{const {command:result}=await api.request({operation:'confirm',id:command.id,content_hash:command.content_hash},()=>generation===attempt);if(generation!==attempt||!api.hasSession())return;$('campaign-action-dialog').close();message=states[result.status]+' · '+(result.status==='queued'?'Гермес перепроверит текущие значения перед действием.':result.result??'');}catch(e){if(generation===attempt){$('campaign-action-dialog').close();message=e.status===409?'Изменение устарело или кампания занята другим действием. Обнови данные.':'Ответ не получен. Обнови историю и проверь статус; повторно изменение не отправляем.';}}finally{if(generation===attempt){busy=false;ready=false;render();void load(message);}}}
  let pendingLoad=null;
+ async function background(valid){
+  if(!active||loading||busy||!api.hasSession())return false;
+  const seq=generation,current=()=>valid()&&active&&!loading&&!busy&&seq===generation&&api.hasSession();
+  const data=await api.request(undefined,current);
+  if(!current()||!window.PultTraffic.idle()||!Array.isArray(data.snapshot?.items))return false;
+  const incoming=[data.snapshot,data.commands??[],data.positions_requests??[]];
+  if(!window.PultTraffic.same([snapshot,commands,positionRequests],incoming)||!ready||(!fresh()&&!message.includes('Данные устарели'))){
+   [snapshot,commands,positionRequests]=incoming;ready=true;
+   const p=snapshot.period;
+   $('campaigns-start').min=$('campaigns-end').min=p.start;$('campaigns-start').max=$('campaigns-end').max=p.end;
+   message=`Кампании: ${time(snapshot.observed_at)} · Статистика: ${time(snapshot.statistics_observed_at??snapshot.observed_at)} · Екатеринбург${fresh()?'':' · Данные устарели, изменения недоступны'}`;
+   window.PultTraffic.stable(render);
+  }
+  return true;
+ }
  function load(keep){if(loading&&pendingLoad)return pendingLoad;const pending=performLoad(keep);pendingLoad=pending;return pending.finally(()=>{if(pendingLoad===pending)pendingLoad=null;});}
  async function performLoad(keep){if(!active||loading||busy||!api.hasSession()||!navigator.onLine)return render();const attempt=++generation;loading=true;ready=false;message='Загружаем кампании…';render();try{contract=await model;const data=await api.request(undefined,()=>generation===attempt);if(generation!==attempt||!api.hasSession())return;if(!data.snapshot||!Array.isArray(data.snapshot.items))throw Error('invalid_snapshot');snapshot=data.snapshot;commands=data.commands??[];positionRequests=data.positions_requests??[];ready=true;const p=snapshot.period;$('campaigns-start').min=$('campaigns-end').min=p.start;$('campaigns-start').max=$('campaigns-end').max=p.end;if(!$('campaigns-start').value){$('campaigns-end').value=p.end;$('campaigns-start').value=[p.start,new Date(Date.parse(p.end)-29*86400000).toISOString().slice(0,10)].sort().at(-1);}message=keep??`Кампании: ${time(snapshot.observed_at)} · Статистика: ${time(snapshot.statistics_observed_at??snapshot.observed_at)} · Екатеринбург${fresh()?'':' · Данные устарели, изменения недоступны'}`;return true;}catch(e){if(generation!==attempt)return;snapshot=null;commands=[];message=[401,403].includes(e.status)?'Войди в Пульт заново через кнопку в шапке.':'Не удалось получить кампании. Нажми «Обновить».';return false;}finally{if(generation===attempt){loading=false;render();}}}
  async function refreshPositions(campaignId){
@@ -144,5 +159,5 @@ window.PultCampaigns=(()=>{
   finally{busy=false;await load(message);}
  }
  function reset(){window.PultClusterUI?.close();generation++;loading=false;busy=false;ready=false;snapshot=null;commands=[];positionRequests=[];expanded.clear();expandedPhrases.clear();$('campaign-action-dialog').close();render();if(active&&api.hasSession())void load();}
- return {refresh:()=>active?refreshPositions():load(),mount(options){api=options;for(const b of document.querySelectorAll('[data-campaign-list]'))b.addEventListener('click',()=>{list=b.dataset.campaignList;render();});for(const id of ['campaigns-search','campaigns-payment','campaigns-placement','campaigns-start','campaigns-end'])$(id).addEventListener('input',render);$('campaigns-refresh').addEventListener('click',()=>refreshPositions());window.addEventListener('pult-stocks',render);window.addEventListener('pult-orders',()=>{if(active)render();});window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('offline',()=>{ready=false;$('campaign-action-dialog').close();render();});window.addEventListener('online',()=>load());$('campaign-action-dialog').addEventListener('cancel',e=>{e.preventDefault();closeActionDialog();});render();},open(){active=true;void load();clearInterval(timer);timer=setInterval(()=>{if(!document.hidden&&!$('campaign-action-dialog').open)void load();},60000);},close(){window.PultClusterUI?.close();active=false;clearInterval(timer);$('campaign-action-dialog').close();}};
+ return {refresh:()=>active?refreshPositions():load(),mount(options){api=options;window.PultTraffic.subscribe((v,quiet)=>{if(quiet&&active&&v.name==='campaigns'&&v.market==='wb')window.PultTraffic.live('campaigns',background);});for(const b of document.querySelectorAll('[data-campaign-list]'))b.addEventListener('click',()=>{list=b.dataset.campaignList;render();});for(const id of ['campaigns-search','campaigns-payment','campaigns-placement','campaigns-start','campaigns-end'])$(id).addEventListener('input',render);$('campaigns-refresh').addEventListener('click',()=>refreshPositions());window.addEventListener('pult-stocks',render);window.addEventListener('pult-orders',()=>{if(active)render();});window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('offline',()=>{ready=false;$('campaign-action-dialog').close();render();});$('campaign-action-dialog').addEventListener('cancel',e=>{e.preventDefault();closeActionDialog();});render();},open(){active=true;void load();},close(){window.PultClusterUI?.close();active=false;$('campaign-action-dialog').close();}};
 })();

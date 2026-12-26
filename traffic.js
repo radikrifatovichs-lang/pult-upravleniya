@@ -2,17 +2,74 @@
 window.PultTraffic=(()=>{
   const listeners=new Set();
   let current={},bytes=0;
-  function poll(){
-    if(!document.hidden) for(const fn of listeners) fn(current);
+  let movingUntil=0, retry, wakeTimer;
+  const idle=()=>!document.hidden && navigator.onLine && performance.now()>=movingUntil &&
+    !document.querySelector('dialog[open],input:focus,textarea:focus,select:focus,[contenteditable]:focus,iframe:focus') &&
+    !window.getSelection()?.toString();
+  for(const event of ['wheel','touchmove','scroll']) window.addEventListener(event,()=>{movingUntil=performance.now()+650;},{passive:true,capture:true});
+  function poll(quiet=true){
+    clearTimeout(retry);
+    if(document.hidden||!navigator.onLine)return;
+    if(quiet&&!idle()){retry=setTimeout(()=>poll(),1500);return;}
+    for(const fn of listeners)fn(current,quiet);
+  }
+  function wake(){clearTimeout(wakeTimer);wakeTimer=setTimeout(()=>poll(),180);}
+  // Restore the visible record, expanded groups and nested scroll offsets before paint.
+  function stable(draw){
+    const root=document.querySelector('main')||document.body;
+    const key=n=>n.dataset.liveId||n.id||n.querySelector('summary strong,th,summary,h3,td,strong')?.textContent.trim().slice(0,90);
+    const nodes=()=>Array.from(root.querySelectorAll('details,tr,article,[data-live-id]'));
+    const before=nodes();
+    const visible=before.filter(n=>n.offsetHeight&&key(n));
+    const anchor=visible.find(n=>n.getBoundingClientRect().top>=0&&n.getBoundingClientRect().top<innerHeight)
+      ||visible.find(n=>n.getBoundingClientRect().bottom>0&&n.getBoundingClientRect().top<0);
+    const top=anchor?.getBoundingClientRect().top, y=scrollY, x=scrollX;
+    function groupStates(nodes){
+      const counts=new Map();
+      return nodes.filter(n=>n.tagName==='DETAILS'&&key(n)).map(n=>{
+        const title=key(n),index=counts.get(title)||0;
+        counts.set(title,index+1);
+        return [title+'#'+index,n];
+      });
+    }
+    const groups=new Map(groupStates(before).map(([id,n])=>[id,n.open]));
+    const offsets=Array.from(root.querySelectorAll('div,section,tbody')).filter(n=>n.scrollLeft||n.scrollTop).map(n=>[n,n.scrollLeft,n.scrollTop,n.id,n.className,n.className?Array.from(root.getElementsByClassName(n.className)).indexOf(n):0]);
+    draw();
+    const after=nodes();
+    for(const [id,n] of groupStates(after))if(groups.has(id)&&n.open!==groups.get(id))n.open=groups.get(id);
+    for(const [old,left,pos,id,cls,i] of offsets){
+      const n=old.isConnected?old:id?document.getElementById(id):cls?root.getElementsByClassName(cls)[i]:null;
+      if(n){n.scrollLeft=left;n.scrollTop=pos;}
+    }
+    const node=anchor&&(anchor.isConnected?anchor:after.find(n=>n.tagName===anchor.tagName&&key(n)===key(anchor)));
+    const target=node?scrollY+node.getBoundingClientRect().top-top:y;
+    if(Math.abs(target-scrollY)>0.5||x!==scrollX)window.scrollTo({left:x,top:target,behavior:'instant'});
+  }
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const inflight=new Set();
+  // One read per source, tied to the view that requested it.
+  function live(name,read){
+    if(inflight.has(name)||!idle())return;
+    const view=current;
+    const valid=()=>view===current&&navigator.onLine&&!document.hidden;
+    inflight.add(name);
+    Promise.resolve().then(()=>read(valid)).then(ok=>{
+      if(!valid()||ok===false)return;
+      const button=document.getElementById('update-app');
+      if(button&&ok===true)button.title='Последняя проверка · '+new Date().toLocaleTimeString('ru-RU',{timeZone:'Asia/Yekaterinburg'})+' ЕКБ';
+    }).catch(()=>{}).finally(()=>inflight.delete(name));
   }
   function view(name,market){
     const orders=['overview','sales','campaigns'].includes(name);
-    current={market,orders,marketData:orders||name==='controls',
+    current={name,market,orders,marketData:orders||name==='controls',
       finance:market==='wb'&&['overview','sales','parameters'].includes(name)};
-    poll();
+    poll(false);
   }
   setInterval(poll,60000);
-  document.addEventListener('visibilitychange',poll);
+  document.addEventListener('visibilitychange',wake);
+  window.addEventListener('focus',wake);
+  window.addEventListener('pageshow',e=>{if(e.persisted)wake();});
+  window.addEventListener('online',wake);
   const el=id=>document.getElementById('traffic-'+id);
   const number=id=>{
     const value=el(id).value.trim().replace(',','.');
@@ -50,7 +107,7 @@ window.PultTraffic=(()=>{
   }
   for(const id of ['used','limit']) el(id).addEventListener('input',()=>{baseline=bytes;render();});
   render();
-  return {view,current:()=>current,subscribe:fn=>listeners.add(fn),record:n=>{
+  return {idle,stable,wake,same,live,view,current:()=>current,subscribe:fn=>listeners.add(fn),record:n=>{
     const minute=Math.floor(Date.now()/60000);
     hourly.set(minute,(hourly.get(minute)||0)+n);
     bytes+=n;

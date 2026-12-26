@@ -16,9 +16,16 @@ window.PultOrders=(()=>{
   return {selection,range,timezone,history,snapshot:report.snapshot,stale,note:notes.join(' · ')};
  }
  function changed(){renderWB(wbPeriod);window.dispatchEvent(new Event('pult-orders'));}
- async function load(market){
+ async function load(market,quiet=false){
+  let redraw=!quiet;const view=window.PultTraffic.current();
   if(!api?.hasSession())return false;if(pending[market])return pending[market];const generation=epoch;
-  const work=(async()=>{try{const r=await api.request(market,()=>generation===epoch);if(generation!==epoch)return false;if(r.market!==market)throw Error('market_mismatch');const s=await model;contract=s;if(r.snapshot){r.snapshot=s.validateOrders(r.snapshot);if(r.snapshot.market!==market)throw Error('market_mismatch');}funnelContract=await funnelModel;if(generation!==epoch||!api?.hasSession())return false;if(r.funnel&&funnelContract){try{r.funnel=funnelContract.validateFunnel(r.funnel);}catch{r.funnel=null;}}reports[market]=r;fault[market]=r.last_error?'Источник временно не обновился.':null;return !!r.snapshot&&!r.last_error;}catch{if(generation===epoch)fault[market]='Не удалось загрузить заказы. Последние подтверждённые данные сохранены на экране.';return false;}finally{if(generation===epoch){pending[market]=null;changed();}}})();pending[market]=work;return work;
+  const work=(async()=>{try{const r=await api.request(market,()=>generation===epoch);if(generation!==epoch)return false;if(r.market!==market)throw Error('market_mismatch');const s=await model;contract=s;if(r.snapshot){r.snapshot=s.validateOrders(r.snapshot);if(r.snapshot.market!==market)throw Error('market_mismatch');}funnelContract=await funnelModel;if(generation!==epoch||!api?.hasSession())return false;if(r.funnel&&funnelContract){try{r.funnel=funnelContract.validateFunnel(r.funnel);}catch{r.funnel=null;}}if(quiet){
+    if(view!==window.PultTraffic.current()||!window.PultTraffic.idle()||!r.snapshot)return false;
+    const stale=s=>s&&Date.now()-Date.parse(s.observed_at)>40*60000;
+    redraw=!!fault[market]!==!!r.last_error||!window.PultTraffic.same(reports[market],r)||
+      (stale(r.snapshot)&&!document.getElementById('wb-orders-summary')?.textContent.includes('устарели')&&market==='wb');
+   }
+   reports[market]=r;fault[market]=r.last_error?'Источник временно не обновился.':null;return !!r.snapshot&&!r.last_error;}catch{if(!quiet&&generation===epoch)fault[market]='Не удалось загрузить заказы. Последние подтверждённые данные сохранены на экране.';return false;}finally{if(generation===epoch){pending[market]=null;if(redraw){if(quiet)window.PultTraffic.stable(changed);else changed();}}}})();pending[market]=work;return work;
  }
  function close(){if(dialog?.open)dialog.close();if(dialog)dialog.replaceChildren();}
  function open(market,period){
@@ -55,5 +62,5 @@ window.PultOrders=(()=>{
  function campaignBuyouts(market,range,campaign,spend,report,stocks){if(!contract||!api?.hasSession())return {};try{const ids=market==='ozon'?contract.ozonModelProductIds(campaign,stocks,reports.ozon?.snapshot):campaign.products?.filter(p=>p.advertised!==false).map(p=>p.nm_id);return contract.buyoutTotals(report,market,range,ids,spend);}catch{return {drr:null,reason:'Проверка выкупов не пройдена.'};}}
  function campaignModel(range,campaign,stocks,spend){if(!contract||!api?.hasSession())return {quantity:null,cost:null,drr:null,amount:null,reason:'Общие заказы ещё не загружены.'};try{return contract.ozonModelTotals(reports.ozon?.snapshot,range,campaign,stocks,spend);}catch{return {quantity:null,cost:null,drr:null,amount:null,reason:'Проверка всех размеров не пройдена.'};}}
  function campaign(market,range,productIds,spend){if(!contract||!api?.hasSession())return {quantity:null,cost:null,drr:null,amount:null,reason:'Общие заказы ещё не загружены.'};try{return contract.campaignTotals(reports[market]?.snapshot,range,productIds,spend);}catch{return {quantity:null,cost:null,drr:null,amount:null,reason:'Проверка общих заказов не пройдена.'};}}
- return {funnel,campaignFunnel,salesToday(){if(!api?.hasSession())return null;const s=reports.wb?.snapshot?.sales_today;return s?.date===today()?s:null;},summary,campaign,campaignModel,campaignBuyouts,open,renderWB,refresh,close,mount(options){api=options;window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('online',()=>void refresh());window.addEventListener('offline',changed);window.PultTraffic.subscribe(refresh);}};
+ return {funnel,campaignFunnel,salesToday(){if(!api?.hasSession())return null;const s=reports.wb?.snapshot?.sales_today;return s?.date===today()?s:null;},summary,campaign,campaignModel,campaignBuyouts,open,renderWB,refresh,close,mount(options){api=options;window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('offline',changed);window.PultTraffic.subscribe((v,quiet)=>{if(v.orders)void load(v.market,quiet);});}};
 })();

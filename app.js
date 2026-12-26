@@ -419,7 +419,7 @@ async function loadTotal(){
 byId('show-total').addEventListener('click',()=>showView('total'));
 byId('total-panel').querySelectorAll('[data-span]').forEach(b=>b.addEventListener('click',()=>{totalPeriod=b.dataset.span;renderTotal();}));
 window.addEventListener('pult-session',()=>{if(!byId('total-panel').hidden)totalPending=loadTotal();});
-window.addEventListener('online',()=>{if(!byId('total-panel').hidden)totalPending=loadTotal();});
+
 window.addEventListener('storage',e=>{if(!e.key||e.key==='pult-upravleniya:owner-session:v1')void loadTotal();});
 
 function showView(view) {
@@ -1187,6 +1187,11 @@ async function requestOwnerQueue(body, isCurrent = () => true, endpoint = "pult-
   throw Object.assign(new Error("sign_in_required"), { status: 401 });
 }
 
+let dashboardSignature='';
+function dashboardKey(data) {
+  return JSON.stringify([data.forecast.valueRanges,data.sales.records??data.sales.values,
+    data.sales.source_observed_at??data.sales.observed_at,data.sales.error,data.month.valueRanges,currentMonthStart()]);
+}
 function applyOwnerDashboard(data) {
   const overview = parseRnpSheet(data.forecast.valueRanges);
   const sales = Array.isArray(data.sales.records) ? data.sales.records.filter(row => validDate(row.date)) : parseSalesSheet(data.sales.values);
@@ -1219,6 +1224,7 @@ function applyOwnerDashboard(data) {
   }
   saveSourcePreference();
   googleStatus("ready", "");
+  dashboardSignature=dashboardKey(data);
 }
 
 async function refreshOwnerDashboard(newSession) {
@@ -1661,9 +1667,8 @@ byId("return-demo").addEventListener("click", () => {
 });
 window.addEventListener("focus", () => {
   if (Date.now() - ratesCheckedAt > 15 * 60_000) loadRates();
-  if ((readOwnerSession() || (mode === "google" && source?.managed)) && (!lastRead || Date.now() - lastRead.getTime() > 60_000)) {
-    void refreshOwnerDashboard();
-  } else if (mode === "google" && !source?.managed && googlePhase === "ready"
+  if (readOwnerSession()) return; // PultTraffic wakes the current view without resetting the session.
+  if (mode === "google" && !source?.managed && googlePhase === "ready"
     && (!authorized() || Date.now() - lastRead.getTime() > 60_000)) {
     refreshSheet();
   } else {
@@ -1687,9 +1692,8 @@ window.addEventListener("storage", (event) => {
   }
 });
 window.addEventListener("online", () => {
-  render();
+  if(!readOwnerSession())render();
   loadRates();
-  if (readOwnerSession() || (mode === "google" && source?.managed)) void refreshOwnerDashboard();
 });
 window.addEventListener("offline", render);
 
@@ -1736,6 +1740,33 @@ if (initialRecovery) { void openRecovery(initialRecovery); initialRecovery = nul
 else if (sheetSetup) openSheetSetup(sheetSetup);
 else if (readOwnerSession() || (mode === "google" && source?.managed)) void refreshOwnerDashboard();
 
+// Read only the visible dashboard. Never simulate the global refresh button:
+ // that action may start a campaign scan, reset child views or reload the page.
+window.PultTraffic.subscribe((v,quiet)=>{
+  if(!readOwnerSession()||ownerRefresh||(!quiet&&(!lastRead||v.name==='total'))||!(v.name==='total'||v.market==='wb'&&['overview','sales'].includes(v.name)))return;
+  window.PultTraffic.live('dashboard',async valid=>{
+    const seq=requestNumber, totalSeq=totalRequest;
+    const current=()=>valid()&&seq===requestNumber&&!ownerRefresh&&!!readOwnerSession();
+    const combined=v.name==='total';
+    if(combined&&totalLoading)return false;
+    const [data,ozon,ledger]=await Promise.all([
+      requestOwnerQueue(undefined,current,'pult-metrics'),
+      combined?requestOwnerQueue(undefined,current,'pult-markets?market=ozon'):null,
+      combined?window.PultFinanceReports.readOzonOperations():null
+    ]);
+    if(!current()||!window.PultTraffic.idle()||data.sales.error)return false;
+    if(combined&&(totalRequest!==totalSeq||!ozon?.snapshot||!ledger?.report))return false;
+    const next=combined?{snapshot:ozon.snapshot,ledger:ledger.report}:null;
+    const wbChanged=dashboardSignature!==dashboardKey(data)||salesPhase!=='ready';
+    if(wbChanged||combined&&!window.PultTraffic.same(next,totalOzon)){
+      window.PultTraffic.stable(()=>{
+        if(wbChanged)applyOwnerDashboard(data);
+        if(combined){totalOzon=next;renderTotal();}else render();
+      });
+    }
+    return true;
+  });
+});
 if (!byId("owner-recovery-dialog").open) window.PultMarkets.start();
 
 function waitForAppActivation(worker) {
