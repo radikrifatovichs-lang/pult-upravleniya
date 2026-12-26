@@ -214,6 +214,7 @@ window.PultMarketTests = (() => {
       const numbers = new Map(docs.map(d=>[d.id,d.test_number]));
       const editableIds = new Set(data.experiments.filter(r=>r.editable_threshold).map(r=>r.document.id));
       const visible = market==='wb' ? await groupArchive(docs,editableIds) : docs;
+      if (market === 'ozon') visible.sort((a,b) => Number(a.status === 'stopped') - Number(b.status === 'stopped'));
       if (!current()) return;
       feed().replaceChildren(...visible.map(d=>{
         const row=card(d,current,numbers,editableIds.has(d.id));
