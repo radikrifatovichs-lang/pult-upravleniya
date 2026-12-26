@@ -9,6 +9,14 @@ window.PultMarketTests = (() => {
   };
   const date = value => value && Number.isFinite(Date.parse(value)) ?
     new Intl.DateTimeFormat('ru-RU', {dateStyle:'short', timeStyle:'short', timeZone:'Asia/Yekaterinburg'}).format(new Date(value)) : '—';
+  const periodFormat = new Intl.DateTimeFormat('ru-RU', {
+    dateStyle:'short', timeStyle:'short', timeZone:'Asia/Yekaterinburg'
+  });
+  function periodLabel(rows) {
+    const start = new Date(rows[0].start), end = new Date(rows[rows.length-1].end);
+    const gaps = rows.some((r,i)=>i && Date.parse(r.start)>Date.parse(rows[i-1].end));
+    return periodFormat.formatRange(start,end) + ' ЕКБ' + (gaps ? ' (с перерывами)' : '');
+  }
   const num = value => Number.isFinite(value) ? value.toLocaleString('ru-RU', {maximumFractionDigits:2}) : '—';
   function clear() {
     generation++;
@@ -140,7 +148,7 @@ window.PultMarketTests = (() => {
         const sum = k => valid && rows.every(r=>Number.isFinite(r[k])) ? rows.reduce((a,r)=>a+r[k],0) : null;
         const views=sum('views'), clicks=sum('clicks'), spend=sum('expense');
         const metrics=el('dl');
-        for(const [label,value] of Object.entries({'Показы':num(views),'Клики':num(clicks),'CTR, %':num(views>0 && clicks!=null?100*clicks/views:null),'Корзины':num(sum('carts')),'Прямые заказы':num(sum('direct_orders')),'Расход, ₽':num(spend),'CPC, ₽':num(clicks>0 && spend!=null?spend/clicks:null),'Период':valid?rows.map(r=>date(r.start)+' – '+date(r.end)).join(', '):'—','Источник':valid?report.source:'—'})) metrics.append(el('dt',label),el('dd',value));
+        for(const [label,value] of Object.entries({'Показы':num(views),'Клики':num(clicks),'CTR, %':num(views>0 && clicks!=null?100*clicks/views:null),'Корзины':num(sum('carts')),'Прямые заказы':num(sum('direct_orders')),'Расход, ₽':num(spend),'CPC, ₽':num(clicks>0 && spend!=null?spend/clicks:null),'Период':valid?periodLabel(rows):'—','Источник':valid?report.source:'—'})) metrics.append(el('dt',label),el('dd',value));
         if (threshold) addProgress(box,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,confirmedViews(doc.statistics,key));
         box.append(metrics); photos.append(box);
       }
