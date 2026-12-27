@@ -1,7 +1,7 @@
 window.PultMarketTests = (() => {
   let market, request, signedIn, active = false, generation = 0, observer;
   let refreshing=false, checking=false, lastData='';
-  const urls = new Set();
+  const urls = new Map(), pending=new Map();
   const feed = () => document.getElementById('tests-feed');
   const el = (tag, text) => {
     const node = document.createElement(tag);
@@ -21,11 +21,35 @@ window.PultMarketTests = (() => {
   }
   let stamp='';
   const num = value => Number.isFinite(value) ? value.toLocaleString('ru-RU', {maximumFractionDigits:2}) : '—';
-  const labels={running:'В работе',stopped:'Остановлены',completed:'Завершены',planned:'Запланированы'};
+  const labels={running:'В работе',completed:'Завершены',planned:'Запланированы'};
   let selected='running', tabs, empty;
+  function early(d){
+    return /досроч|^останов/i.test(d.wb_status||'') ||
+      (['stopped','rollback'].includes(d.status)&&!/^заверш/i.test(d.wb_status||'')&&
+      !d.events.some(e=>e.type==='measurement_end'&&e.confirmed===true&&e.simulated===false));
+  }
+  function outcome(d){
+    if(category(d)!=='completed')return null;
+    const cover=d.winner||d.final_cover;
+    const key=typeof cover==='string'?cover:cover?.variant;
+    const variant=d.plan.variants[key];
+    if(!variant||cover?.simulated===true||!key||!Object.hasOwn(d.plan.variants,key))return null;
+    const live=cover.display_confirmed===true&&cover.simulated===false&&
+      Number.isFinite(Date.parse(cover.confirmed_at||cover.actual_at))&&
+      (!cover.asset_sha256||cover.asset_sha256===variant.asset_sha256);
+    if(!live&&!d.winner&&!d.final_decision)return null;
+    return {key,label:'Победитель · '+(variant.letter||key)+(live?' · установлен в карточке':' · установка не подтверждена'),live};
+  }
+  function adLabel(ad,wb){
+    const states=wb?{4:'Не запущена',7:'Завершена',8:'Отменена',9:'Запущена',11:'На паузе','-1':'Удаляется'}:
+      {RUNNING:'Запущена',INACTIVE:'Отключена',PAUSED:'На паузе',STOPPED:'Остановлена',ARCHIVED:'В архиве',FINISHED:'Завершена',PLANNED:'Запланирована',MODERATION:'На модерации',DRAFT:'Не запущена'};
+    const status=states[String(ad.state).replace(/^CAMPAIGN_STATE_/,'')]||'Статус не подтверждён';
+    const kind=ad.type==='temporary'?'Временная':ad.type==='existing'||ad.type==='permanent'?'Постоянная':'Тип не подтверждён';
+    return [kind,status,ad.name,'№ '+ad.id,ad.at?date(ad.at)+' ЕКБ':null].filter(Boolean).join(' · ');
+  }
   function category(doc) {
-    if(doc.stages||/^заверш/i.test(doc.wb_status))return 'completed';
-    if(['stopped','rollback'].includes(doc.status)||/^останов/i.test(doc.wb_status))return 'stopped';
+    if(doc.stages||early(doc)||/^заверш/i.test(doc.wb_status))return 'completed';
+    if(['stopped','rollback'].includes(doc.status)||/^останов/i.test(doc.wb_status))return 'completed';
     if(doc.status==='completed'||
        doc.events.some(e=>e.type==='measurement_end' && e.confirmed===true && e.simulated===false))return 'completed';
     if(doc.status==='running'||/^(запущен|идёт|в работе)/i.test(doc.wb_status)||
@@ -50,7 +74,7 @@ window.PultMarketTests = (() => {
       }
     }
     const rows=[...feed().children];
-    const count={running:0,planned:0,stopped:0,completed:0};
+    const count={running:0,planned:0,completed:0};
     for(const row of rows)count[row.dataset.group]++;
     if(selected==='planned'&&!count.planned)selected='running';
     for(const button of tabs.children){
@@ -64,14 +88,14 @@ window.PultMarketTests = (() => {
     }
     for(const row of rows)row.hidden=row.dataset.group!==selected;
     empty.hidden=!!count[selected];
-    empty.textContent=({running:'Нет тестов в работе.',stopped:'Нет остановленных тестов.',completed:'Нет завершённых тестов.'})[selected]||'';
+    empty.textContent=({running:'Нет тестов в работе.',completed:'Нет завершённых тестов.'})[selected]||'';
   }
   function clear() {
     tabs?.remove();empty?.remove();tabs=empty=null;
     generation++; stamp='';
     lastData='';
     observer?.disconnect();
-    for (const url of urls) URL.revokeObjectURL(url);
+    pending.clear();for (const url of urls.values()) URL.revokeObjectURL(url);
     urls.clear();
     feed().replaceChildren();
   }
@@ -123,9 +147,10 @@ window.PultMarketTests = (() => {
     const events = doc.events.filter(e => e.simulated !== true && e.actual_at &&
       ((e.type === 'switch' && e.display_confirmed === true) || (e.type === 'measurement_start' && e.confirmed === true)))
       .sort((a,b) => Date.parse(a.actual_at)-Date.parse(b.actual_at));
-    const status = ({completed:'Завершён', stopped:'Остановлен', rollback:'Возврат'})[doc.status] || (doc.events.some(e=>e.type==='measurement_end' && e.confirmed===true && e.simulated===false) ? 'Завершён' : events.length ? 'Запущен' : 'Запланирован');
-    const row = el('details'), headline = el('summary');
-    headline.append(el('strong', doc.test_number || doc.id), el('span', doc.title || doc.plan.product.name), el('span',doc.wb_status || (doc.status==='running'&&status==='Запланирован'?'Запущен':status)));
+    const done=category(doc)==='completed', winner=outcome(doc);
+    const status=early(doc)?'Завершён досрочно':done?'Завершён':category(doc)==='running'?'Запущен':'Запланирован';
+    const row=el('details'),headline=el('summary');
+    headline.append(el('strong',doc.test_number||doc.id),el('span',doc.title||doc.plan.product.name),el('span',status));
     const wb = doc.market === 'wb';
     const actual = doc.actual_start || events[0]?.actual_at;
     const actualText = actual ? date(actual) : doc.actual_date ? doc.actual_date.split('-').reverse().join('.') : '—';
@@ -171,6 +196,27 @@ window.PultMarketTests = (() => {
     }
     if (wb && !doc.stages && doc.method) row.append(el('p',doc.method));
     if (wb && !doc.stages && doc.notes) row.append(el('p',doc.notes));
+    const copy=el('span'), thumb=el('span');
+    const [numNode,titleNode,stateNode,timeNode]=headline.children;
+    headline.style.cssText='display:flex;align-items:center;gap:12px;overflow-wrap:anywhere';
+    copy.style.cssText='flex:1;min-width:0;margin:0;line-height:1.45';
+    thumb.style.cssText='flex:none;width:60px;height:80px;margin:0;background:#f1f5f4;border-radius:7px;overflow:hidden';
+    const first=doc.plan.variants.A||Object.values(doc.plan.variants)[0];
+    if(first?.asset_sha256){
+      const img=el('img');img.alt='Первое фото';img.dataset.hash=first.asset_sha256;
+      img.style.cssText='width:60px;height:80px;object-fit:contain';thumb.append(img);observer.observe(img);
+    }else thumb.textContent='Нет фото';
+    copy.append(numNode,' · ',stateNode);
+    titleNode.style.display='block';copy.append(titleNode);
+    if(early(doc))copy.append(el('small','Причина — '+(doc.stop_reason||doc.early_reason||'не указана')));
+    const ads=doc.linked_ads||[];
+    for(const ad of ads)copy.append(el('small',adLabel(ad,wb)));
+    if(!ads.length)copy.append(el('small','Кампания не подтверждена'));
+    if(done)copy.append(el('small',winner?.label||'Победитель не подтверждён'));
+    copy.append(timeNode);
+    const arrow=el('span','⌄');arrow.setAttribute('aria-hidden','true');arrow.style.margin='0';
+    row.addEventListener('toggle',()=>arrow.textContent=row.open?'⌃':'⌄');
+    headline.replaceChildren(thumb,copy,arrow);
     const photos = el('div'); photos.className = 'test-photos';
     row.append(photos);
     row.dataset.liveId=doc.id;row.dataset.group=category(doc);
@@ -181,6 +227,11 @@ window.PultMarketTests = (() => {
         box.dataset.liveId=doc.id+'-'+key;
         img.alt = 'Вариант '+(v.letter || key); img.loading = 'lazy'; img.style.cssText='width:100%;max-width:180px;aspect-ratio:3/4;height:auto;object-fit:contain;margin-inline:auto;display:block';
         if (v.asset_sha256) {img.dataset.hash = v.asset_sha256; box.append(img); observer.observe(img);}
+        if(winner?.key===key){
+          box.dataset.winner=winner.live?'installed':'selected';
+          box.style.cssText='outline:2px solid #b68a37;outline-offset:-2px;border-radius:9px;background:#fff9eb;padding:8px';
+          box.append(el('strong',winner.label));
+        }
         if (wb) {
           box.append(el('h3',img.alt));
           if (doc.stages) {
@@ -258,7 +309,7 @@ window.PultMarketTests = (() => {
     if (!window.crypto?.subtle) return docs;
     const stages = [];
     for (const doc of docs) {
-      if (doc.market !== 'wb' || doc.status !== 'stopped' || editableIds.has(doc.id)) continue;
+      if (early(doc) || doc.market !== 'wb' || doc.status !== 'stopped' || editableIds.has(doc.id)) continue;
       const key = new TextEncoder().encode(doc.plan.product.nm_id+'|'+doc.id);
       const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256',key));
       const index = archiveKeys.indexOf(Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join(''));
@@ -287,12 +338,12 @@ window.PultMarketTests = (() => {
     if(market!=='ozon'||row.querySelector('form')||next.querySelector('form'))return false;
     const oldNodes=[...row.querySelectorAll('*')], fresh=[...next.querySelectorAll('*')];
     if(oldNodes.length!==fresh.length||oldNodes.some((n,i)=>n.tagName!==fresh[i].tagName||
-        n.dataset.hash!==fresh[i].dataset.hash||n.childElementCount!==fresh[i].childElementCount))return false;
+        n.dataset.winner!==fresh[i].dataset.winner||n.dataset.hash!==fresh[i].dataset.hash||n.childElementCount!==fresh[i].childElementCount))return false;
     fresh.forEach((n,i)=>{
       const old=oldNodes[i];
       if(n.tagName==='IMG'){observer.unobserve(n);return;}
       if(n.tagName==='PROGRESS'){old.max=n.max;old.value=n.value;return;}
-      if(!n.childElementCount&&old.textContent!==n.textContent)old.textContent=n.textContent;
+      if(!n.childElementCount&&!n.hasAttribute('aria-hidden')&&old.textContent!==n.textContent)old.textContent=n.textContent;
     });
     return true;
   }
@@ -310,10 +361,11 @@ window.PultMarketTests = (() => {
           if(patchMetrics(row,next)){
             row.signature=signature;
           }else{
-          const images=new Map(Array.from(row.querySelectorAll('img[data-hash]'),n=>[n.dataset.hash,n]));
+          const imageKey=n=>(n.closest('summary')?'cover':'photo')+n.dataset.hash;
+          const images=new Map(Array.from(row.querySelectorAll('img[data-hash]'),n=>[imageKey(n),n]));
           for(const img of next.querySelectorAll('img[data-hash]')){
-            const prev=images.get(img.dataset.hash);
-            if(prev){observer.unobserve(img);img.replaceWith(prev);images.delete(img.dataset.hash);}
+            const prev=images.get(imageKey(img));
+            if(prev){observer.unobserve(img);img.replaceWith(prev);images.delete(imageKey(img));}
           }
           if(market==='ozon'){
             // Keep the actual opened details and its horizontal photo strip.
@@ -333,8 +385,8 @@ window.PultMarketTests = (() => {
     });
     for(const row of [...root.childNodes])if(!keep.has(row))row.remove();
     applyTabs();
-    const used=new Set(Array.from(root.querySelectorAll('img[src]'),i=>i.src));
-    for(const url of urls)if(!used.has(url)){URL.revokeObjectURL(url);urls.delete(url);}
+    const used=new Set(Array.from(root.querySelectorAll('img[data-hash]'),i=>i.dataset.hash));
+    for(const [hash,url] of urls)if(!used.has(hash)){URL.revokeObjectURL(url);urls.delete(hash);}
   }
   async function refresh(savedId,quiet=false) {
     if(quiet){
@@ -357,10 +409,18 @@ window.PultMarketTests = (() => {
         if(!isIntersecting) return;
         observer.unobserve(target);
         try {
-          const file=await request('?thumb='+target.dataset.hash,current);
-          if(!current()||!target.isConnected) return;
-          const blob=new Blob([Uint8Array.from(atob(file.data_base64),c=>c.charCodeAt(0))],{type:file.mime});
-          const url=URL.createObjectURL(blob); urls.add(url);target.src=url;
+          const hash=target.dataset.hash;
+          if(!current()||!target.isConnected)return;
+          if(!urls.has(hash)&&!pending.has(hash)){
+            const task=request('?thumb='+hash,current).then(file=>{
+              if(!current())return;
+              const blob=new Blob([Uint8Array.from(atob(file.data_base64),c=>c.charCodeAt(0))],{type:file.mime});
+              urls.set(hash,URL.createObjectURL(blob));
+            }).finally(()=>{if(pending.get(hash)===task)pending.delete(hash);});
+            pending.set(hash,task);
+          }
+          await pending.get(hash);
+          if(current()&&target.isConnected&&urls.has(hash))target.src=urls.get(hash);
         } catch {if(current()) target.alt+=' · фото недоступно';}
       }));
       const docs=data.experiments.map(r=>r.document).filter(d=>d.market===market && !d.simulated &&
