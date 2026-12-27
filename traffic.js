@@ -13,6 +13,17 @@ window.PultTraffic=(()=>{
     if(quiet&&!idle()){retry=setTimeout(()=>poll(),1500);return;}
     for(const fn of listeners)fn(current,quiet);
   }
+  // Only for preserving UI on token rotation. Access is checked by the server.
+  function sameSession(event) {
+    if(event.key!=='pult-upravleniya:owner-session:v1')return false;
+    function identity(raw) {
+      const token=JSON.parse(raw)?.access_token;
+      const {sub,session_id}=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+      if(!sub||!session_id)throw Error();
+      return JSON.stringify([sub,session_id]);
+    }
+    try{return identity(event.oldValue)===identity(event.newValue);}catch{return false;}
+  }
   function wake(){clearTimeout(wakeTimer);wakeTimer=setTimeout(()=>poll(),180);}
   // Restore the visible record, expanded groups and nested scroll offsets before paint.
   function stable(draw){
@@ -107,7 +118,7 @@ window.PultTraffic=(()=>{
   }
   for(const id of ['used','limit']) el(id).addEventListener('input',()=>{baseline=bytes;render();});
   render();
-  return {idle,stable,wake,same,live,view,current:()=>current,subscribe:fn=>listeners.add(fn),record:n=>{
+  return {sameSession,idle,stable,wake,same,live,view,current:()=>current,subscribe:fn=>listeners.add(fn),record:n=>{
     const minute=Math.floor(Date.now()/60000);
     hourly.set(minute,(hourly.get(minute)||0)+n);
     bytes+=n;

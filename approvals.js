@@ -181,7 +181,7 @@ window.PultApprovals = (() => {
       
 
       window.addEventListener("pult-session",()=>{if(!api.hasSession())clear();else{needsSignIn=false;void load();}});
-      window.addEventListener("storage",event=>{if(event.key===null||event.key==="pult-upravleniya:owner-session:v1"){clear();needsSignIn=false;void load();}});
+      window.addEventListener("storage",event=>{if(window.PultTraffic.sameSession(event))return;if(event.key===null||event.key==="pult-upravleniya:owner-session:v1"){clear();needsSignIn=false;void load();}});
       window.PultTraffic.subscribe((v,quiet)=>{if(quiet&&active&&!busy&&!loading&&api.hasSession())window.PultTraffic.live('approvals',()=>performLoad(undefined,true));});
       render();
     },

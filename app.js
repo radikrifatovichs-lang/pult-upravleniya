@@ -420,7 +420,7 @@ byId('show-total').addEventListener('click',()=>showView('total'));
 byId('total-panel').querySelectorAll('[data-span]').forEach(b=>b.addEventListener('click',()=>{totalPeriod=b.dataset.span;renderTotal();}));
 window.addEventListener('pult-session',()=>{if(!byId('total-panel').hidden)totalPending=loadTotal();});
 
-window.addEventListener('storage',e=>{if(!e.key||e.key==='pult-upravleniya:owner-session:v1')void loadTotal();});
+window.addEventListener('storage',e=>{if(window.PultTraffic.sameSession(e))return;if(!e.key||e.key==='pult-upravleniya:owner-session:v1')void loadTotal();});
 
 function showView(view) {
   const combined=view==='total';
@@ -1677,6 +1677,7 @@ window.addEventListener("focus", () => {
 });
 window.addEventListener("pult-session", render);
 window.addEventListener("storage", (event) => {
+  if(window.PultTraffic.sameSession(event)){window.PultTraffic.wake();return;}
   if (event.key === PULT_SESSION_KEY || event.key === null) {
     requestNumber += 1;
     render();
