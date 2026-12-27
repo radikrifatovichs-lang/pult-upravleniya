@@ -163,7 +163,7 @@ window.PultMarketTests = (() => {
           ? Object.keys(scope).sort().join(',') : [...groups.keys()].at(-1) || '';
         const continued = {"ozon-6603001327-20270105": ["B", "2026-12-27T05:43:00+00:00", 24, 2], "ozon-6603001350-20261226": ["A", "2026-12-27T05:58:00+00:00", 243, 14], "ozon-6603001533-20261226": ["A", "2026-12-27T05:29:00+00:00", 313, 21]}[doc.id];
         const join = continued && continued[0]===key;
-        const previous = join && groups.get('')?.find(r=>r.rows.at(-1)?.end===continued[1]);
+        const previous = join && groups.get('')?.slice().reverse().find(r=>r.rows.at(-1)?.end===continued[1]);
         const priorRows = previous ? previous.rows.filter(r=>r.variant===key) : [];
         const merge = join && confirmedViews(previous?[previous]:[],key)===continued[2] &&
           priorRows.reduce((n,r)=>n+r.clicks,0)===continued[3];
