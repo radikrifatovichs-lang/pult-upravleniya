@@ -147,16 +147,44 @@ window.PultMarketTests = (() => {
           photos.append(box);
           continue;
         }
-        box.append(el('h3',img.alt), el('p','План '+date(v.planned_start)+' · Факт '+date(events.find(e=>e.variant===key)?.actual_at)));
-        const report = [...doc.statistics].reverse().find(s=>s.photo_attribution_verified === true && s.granularity === 'INTERVAL' && s.rows.some(r=>r.variant===key));
-        const rows = (report?.rows || []).filter(r=>r.variant===key).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
-        const valid = rows.length && rows.every((r,i)=>Date.parse(r.end)>Date.parse(r.start) && (!i || Date.parse(r.start)>=Date.parse(rows[i-1].end)));
-        const sum = k => valid && rows.every(r=>Number.isFinite(r[k])) ? rows.reduce((a,r)=>a+r[k],0) : null;
-        const views=sum('views'), clicks=sum('clicks'), spend=sum('expense');
-        const metrics=el('dl');
-        for(const [label,value] of Object.entries({'Показы':num(views),'Клики':num(clicks),'CTR, %':num(views>0 && clicks!=null?100*clicks/views:null),'Корзины':num(sum('carts')),'Прямые заказы':num(sum('direct_orders')),'Расход, ₽':num(spend),'CPC, ₽':num(clicks>0 && spend!=null?spend/clicks:null),'Период':valid?periodLabel(rows):'—','Источник':valid?report.source:'—'})) metrics.append(el('dt',label),el('dd',value));
-        if (threshold) addProgress(box,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,confirmedViews(doc.statistics,key));
-        box.append(metrics); photos.append(box);
+        box.append(el('h3',img.alt));
+        const reports = doc.statistics.filter(r=>r.photo_attribution_verified === true &&
+          r.granularity === 'INTERVAL' && r.simulated !== true && r.rows.some(x=>x.variant===key));
+        const scope = doc.ad_scope?.sizes_by_sku;
+        const groups = new Map();
+        for (const report of reports) {
+          const ids = report.size_skus;
+          const group = Array.isArray(ids) && ids.length ? [...ids].sort().join(',') : '';
+          if (!groups.has(group)) groups.set(group, []);
+          groups.get(group).push(report);
+        }
+        // The latest cumulative interval report describes a single variant and ad composition.
+        const currentGroup = scope && Object.keys(scope).length > 1 && !['stopped','completed'].includes(doc.status)
+          ? Object.keys(scope).sort().join(',') : [...groups.keys()].at(-1) || '';
+        function results(target, group, current) {
+          const batch = groups.get(group) || [];
+          const report = batch.at(-1);
+          const rows = (report?.rows || []).filter(r=>r.variant===key).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+          const start = group ? rows[0]?.start : events.find(e=>e.variant===key)?.actual_at;
+          target.append(el('p','План '+date(v.planned_start)+' · Факт '+date(start)));
+          if (group) target.append(el('p','Размеры замера: '+group.split(',').map(id=>scope?.[id] || 'SKU '+id).sort().join(', ')));
+          const valid = rows.length && rows.every((r,i)=>Date.parse(r.end)>Date.parse(r.start) && (!i || Date.parse(r.start)>=Date.parse(rows[i-1].end)));
+          const sum = k => valid && rows.every(r=>Number.isFinite(r[k])) ? rows.reduce((a,r)=>a+r[k],0) : null;
+          const views=sum('views'), clicks=sum('clicks'), spend=sum('expense');
+          const metrics=el('dl');
+          for(const [label,value] of Object.entries({'Показы':num(views),'Клики':num(clicks),'CTR, %':num(views>0 && clicks!=null?100*clicks/views:null),'Корзины':num(sum('carts')),'Прямые заказы':num(sum('direct_orders')),'Расход, ₽':num(spend),'CPC, ₽':num(clicks>0 && spend!=null?spend/clicks:null),'Период':valid?periodLabel(rows):'—','Источник':valid?report.source:'—'})) metrics.append(el('dt',label),el('dd',value));
+          if (threshold && current) addProgress(target,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,
+            confirmedViews(group ? (report ? [report] : []) : batch,key));
+          target.append(metrics);
+        }
+        results(box,currentGroup,true);
+        for (const group of groups.keys()) if (group!==currentGroup) {
+          const archive=el('details');
+          archive.append(el('summary','Прежний замер · '+(group ? 'другой состав' : 'SKU '+doc.plan.product.sku)));
+          results(archive,group,false);
+          box.append(archive);
+        }
+        photos.append(box);
       }
     }
     row.addEventListener('toggle',populate);
