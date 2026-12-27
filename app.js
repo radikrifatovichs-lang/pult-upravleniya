@@ -203,7 +203,7 @@ async function loadRates() {
   } catch {
     // Storage can be unavailable or have a damaged copy.
   }
-  const site = location.origin === "https://radikrifatovichs-lang.github.io";
+  const site = location.origin === "https://radikrifatovichs-lang.github.io" || location.origin === "https://ranan.site";
   try {
     if (!navigator.onLine && saved) return;
     if (!navigator.onLine && site) throw new Error("Нет сети.");
