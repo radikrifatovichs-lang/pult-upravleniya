@@ -161,24 +161,32 @@ window.PultMarketTests = (() => {
         // The latest cumulative interval report describes a single variant and ad composition.
         const currentGroup = scope && Object.keys(scope).length > 1 && !['stopped','completed'].includes(doc.status)
           ? Object.keys(scope).sort().join(',') : [...groups.keys()].at(-1) || '';
+        const continued = {"ozon-6603001327-20270105": ["B", "2026-12-27T05:43:00+00:00", 24, 2], "ozon-6603001350-20261226": ["A", "2026-12-27T05:58:00+00:00", 243, 14], "ozon-6603001533-20261226": ["A", "2026-12-27T05:29:00+00:00", 313, 21]}[doc.id];
+        const join = continued && continued[0]===key;
+        const previous = join && groups.get('')?.find(r=>r.rows.at(-1)?.end===continued[1]);
+        const priorRows = previous ? previous.rows.filter(r=>r.variant===key) : [];
+        const merge = join && confirmedViews(previous?[previous]:[],key)===continued[2] &&
+          priorRows.reduce((n,r)=>n+r.clicks,0)===continued[3];
         function results(target, group, current) {
           const batch = groups.get(group) || [];
           const report = batch.at(-1);
-          const rows = (report?.rows || []).filter(r=>r.variant===key).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+          const combine = current && merge && group;
+          const rows = [...(combine ? priorRows : []), ...(report?.rows || [])].filter(r=>r.variant===key).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
           const start = group ? rows[0]?.start : events.find(e=>e.variant===key)?.actual_at;
           target.append(el('p','План '+date(v.planned_start)+' · Факт '+date(start)));
           if (group) target.append(el('p','Размеры замера: '+group.split(',').map(id=>scope?.[id] || 'SKU '+id).sort().join(', ')));
+          if (combine) target.append(el('p','До расширения — исходный размер. Показы учтены в итоге.'));
           const valid = rows.length && rows.every((r,i)=>Date.parse(r.end)>Date.parse(r.start) && (!i || Date.parse(r.start)>=Date.parse(rows[i-1].end)));
           const sum = k => valid && rows.every(r=>Number.isFinite(r[k])) ? rows.reduce((a,r)=>a+r[k],0) : null;
           const views=sum('views'), clicks=sum('clicks'), spend=sum('expense');
           const metrics=el('dl');
-          for(const [label,value] of Object.entries({'Показы':num(views),'Клики':num(clicks),'CTR, %':num(views>0 && clicks!=null?100*clicks/views:null),'Корзины':num(sum('carts')),'Прямые заказы':num(sum('direct_orders')),'Расход, ₽':num(spend),'CPC, ₽':num(clicks>0 && spend!=null?spend/clicks:null),'Период':valid?periodLabel(rows):'—','Источник':valid?report.source:'—'})) metrics.append(el('dt',label),el('dd',value));
+          for(const [label,value] of Object.entries({'Показы':num(views),'Клики':num(clicks),'CTR, %':num(views>0 && clicks!=null?100*clicks/views:null),'Корзины':num(sum('carts')),'Прямые заказы':num(sum('direct_orders')),'Расход, ₽':num(spend),'CPC, ₽':num(clicks>0 && spend!=null?spend/clicks:null),'Период':valid?periodLabel(rows):'—','Источник':valid?(combine?'Performance API · общий итог':report.source):'—'})) metrics.append(el('dt',label),el('dd',value));
           if (threshold && current) addProgress(target,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,
-            confirmedViews(group ? (report ? [report] : []) : batch,key));
+            combine ? confirmedViews(report ? [previous,report] : [previous],key) : confirmedViews(group ? (report ? [report] : []) : batch,key));
           target.append(metrics);
         }
         results(box,currentGroup,true);
-        for (const group of groups.keys()) if (group!==currentGroup) {
+        for (const group of groups.keys()) if (group!==currentGroup && !(merge && currentGroup && !group)) {
           const archive=el('details');
           archive.append(el('summary','Прежний замер · '+(group ? 'другой состав' : 'SKU '+doc.plan.product.sku)));
           results(archive,group,false);
