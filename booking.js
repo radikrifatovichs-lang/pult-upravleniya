@@ -28,6 +28,10 @@ window.PultBooking=(()=>{
       }
     }
   }
+  function defaultDeadline(){
+    const last=$('last').value||$('day').value;
+    $('end').value=last?last+'T21:00':'';
+  }
   function select(reset){
     const o=selected();
     const root=$('routes');
@@ -38,19 +42,42 @@ window.PultBooking=(()=>{
     $('consent').hidden=!o.slot;
     $('move').required=!!o.slot;
     $('day').min=day(o.zone);
-    if(reset){$('move').checked=false;$('day').value=$('day').min;$('last').value='';$('end').value='';}
+    if(reset){$('move').checked=false;$('day').value=$('day').min;$('last').value='';defaultDeadline();}
     $('last').min=$('day').value||$('day').min;
+  }
+  const statusOf=o=>({DATA_FILLING:'Заполнение данных',READY_TO_SUPPLY:'Готово к отгрузке'})[o.supplyState]||'Статус уточняется';
+  function showOrders(choices){
+    const root=$('list');
+    if(!root)return;
+    root.replaceChildren();
+    for(const o of data.orders){
+      const row=document.createElement('article');
+      const title=document.createElement('strong');
+      title.textContent='№ '+o.number+' · '+statusOf(o);
+      const route=document.createElement('p');
+      route.textContent=o.name+' · '+slot(o.slot,o.zone)+' · '+o.zone;
+      const btn=document.createElement('button');
+      btn.type='button';btn.className='button';
+      btn.disabled=!choices.includes(o);
+      btn.textContent=btn.disabled?'Поиск или сверка уже идут':'Выбрать поставку';
+      btn.onclick=()=>{
+        if($('id').value!==o.id){$('id').value=o.id;select(true)}
+        $('id').focus();
+      };
+      row.append(title,route,btn);root.append(row);
+    }
   }
   function draw(next){
     const expanded=new Set([...document.querySelectorAll('#booking-panel details[open]')].map(x=>x.dataset.leg));
     const old=selected();
     data=next;
     const choices=data.orders.filter(o=>!data.jobs.some(j=>j.order.id===o.id&&['search','sending','review'].includes(j.state)));
-    $('id').replaceChildren(...choices.map(o=>new Option('№ '+o.number+' · '+o.name,o.id)));
+    showOrders(choices);
+    $('id').replaceChildren(...choices.map(o=>new Option('№ '+o.number+' · '+statusOf(o)+' · '+o.name,o.id)));
     if(choices.some(o=>o.id===old?.id))$('id').value=old.id;
     $('form').hidden=!choices.length;
     select(JSON.stringify(old)!==JSON.stringify(selected()));
-    $('msg').textContent=!data.ready?'Запуск недоступен. '+(data.problem||'Ждём сверки с Ozon.'):!choices.length?'Нет поставок в подготовке для нового поиска.':'Список обновлён '+date(data.sync)+' ЕКБ';
+    $('msg').textContent=!data.ready?'Запуск недоступен. '+(data.problem||'Ждём сверки с Ozon.'):!choices.length?'Нет доступных поставок для нового поиска.':'Список обновлён '+date(data.sync)+' ЕКБ';
     $('jobs').replaceChildren();
     if(!data.jobs.length)$('jobs').textContent='Поисков пока нет';
     for(const j of data.jobs){
@@ -88,12 +115,13 @@ window.PultBooking=(()=>{
       const next=await req(body,current);
       if(current()){draw(next);if(body)$('move').checked=false;}
     }catch(e){
-      if(n===seq){data=null;$('form').hidden=true;$('jobs').replaceChildren();
+      if(n===seq){data=null;$('list')?.replaceChildren();$('form').hidden=true;$('jobs').replaceChildren();
         $('msg').textContent=e.status===409?'Данные изменились. Нужна новая сверка.':body?'Результат запроса неизвестен. Сверяем статус.':'Не удалось обновить данные.';}
     }finally{if(n===seq){busy=false;$('start').disabled=!data?.ready;}}
   }
   function show(on){
     clearInterval(timer);seq++;active=on;busy=false;data=null;
+    $('list')?.replaceChildren();
     $('routes').replaceChildren();$('form').hidden=true;$('id').replaceChildren();$('jobs').replaceChildren();$('current').textContent='';$('msg').textContent='';
     if(on){load();timer=setInterval(()=>{if(!document.hidden)load()},30000)}
   }
@@ -101,11 +129,13 @@ window.PultBooking=(()=>{
     req=request;session=signed;
     $('refresh').onclick=()=>load();
     $('id').onchange=()=>select(true);
-    $('day').oninput=()=>{$('last').min=$('day').value||$('day').min};
+    $('day').oninput=()=>{$('last').min=$('day').value||$('day').min;defaultDeadline()};
+    $('last').oninput=defaultDeadline;
     function dates(pair){
       const first=day(selected().zone);
       $('day').min=$('day').value=$('last').min=first;
       $('last').value=pair?new Date(Date.parse(first)+86400000).toISOString().slice(0,10):'';
+      defaultDeadline();
     }
     $('today').onclick=()=>dates(false);
     $('pair').onclick=()=>dates(true);

@@ -77,18 +77,19 @@
       <h1>Поставки Ozon</h1>
       <details id="staff-access"><summary>Расширение Chrome и доступ сотрудников</summary>
         <p><a href="ranan-fbo.zip" download>Скачать расширение RANAN для Chrome</a> · <a href="fbo-install.html" target="_blank" rel="noopener">Инструкция для сотрудника</a></p>
-        <p>Каждый код привязан к профилю Chrome. Подключение на 7 суток разрешает просмотр состава всех поставок в подготовке и перенос их брони. Удаление из Ozon не отзывает доступ автоматически. Отзыв останавливает ожидающие поиски этого профиля, уже отправленные запросы остаются на сверке.</p>
+        <p>Каждый код привязан к профилю Chrome. Подключение на 1 год разрешает просмотр состава всех поставок со статусами «Заполнение данных» и «Готово к отгрузке» и перенос их брони. Удаление из Ozon не отзывает доступ автоматически. Отзыв останавливает ожидающие поиски этого профиля, уже отправленные запросы остаются на сверке.</p>
         <button type="button" class="button" id="staff-read">Сверить доступ</button><p role="status"></p><ul></ul>
-        <form hidden><div class="bk-grid"><label>Сотрудник и устройство<input name="employee" required maxlength="70"></label>
+        <form hidden data-term="year"><div class="bk-grid"><label>Сотрудник и устройство<input name="employee" required maxlength="70"></label>
         <label>Код браузера<input name="code" pattern="[a-f0-9]{64}" required autocomplete="off"></label></div>
         <p><label><input type="checkbox" name="verified" required> Я сверил сотрудника в кабинете Ozon RANAN и разрешаю перенос брони</label></p>
-        <button class="button button-primary">Подключить на 7 суток</button></form>
+        <button class="button button-primary">Подключить на 1 год</button></form>
         <h3>Журнал действий сотрудников</h3><ol></ol>
       </details>
       <div class="bk-head"><h2>Автобронирование</h2><button class="button" id="bk-refresh">Обновить</button></div>
       <p id="bk-msg" role="status"></p>
+      <div id="bk-list" aria-label="Поставки Ozon"></div>
       <form id="bk-form" hidden>
-        <label>Поставка в подготовке<select id="bk-id" required></select></label>
+        <label>Выбранная поставка<select id="bk-id" required></select></label>
         <p id="bk-current"></p><div id="bk-routes"></div>
         <div class="bk-grid">
           <label>Поставка с (по складу)<input id="bk-day" type="date" required></label>

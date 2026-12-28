@@ -32,7 +32,7 @@
     }catch(e){if(n===epoch)status.textContent=e.status===409?'Список изменился или код уже подключён. Нужна сверка.':'Не удалось подтвердить результат. Нужна сверка без повторной отправки.'}
     finally{busy=false}
   }
-  form.onsubmit=e=>{e.preventDefault();load({action:'grant',version,verified:form.elements.verified.checked,name:form.elements.employee.value.trim(),code:form.elements.code.value.trim()})};
+  form.onsubmit=e=>{e.preventDefault();load({action:'grant',term:form.dataset.term,version,verified:form.elements.verified.checked,name:form.elements.employee.value.trim(),code:form.elements.code.value.trim()})};
   root.ontoggle=()=>root.open?load():reset();
   root.querySelector('#staff-read').onclick=()=>load();
   window.addEventListener('pult-session',()=>{root.open=false;reset()});
