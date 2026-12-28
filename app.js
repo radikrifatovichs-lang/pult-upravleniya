@@ -361,6 +361,14 @@ function showSales(show) {
 let totalPending, totalPeriod='1', totalRequest=0, totalOzon=null, totalLoading=false;
 const totalStamp=value=>value && Number.isFinite(new Date(value).getTime()) ? new Intl.DateTimeFormat('ru-RU',{timeZone:ZONE,dateStyle:'short',timeStyle:'short'}).format(new Date(value)) : '—';
 const totalDate=d=>d.split('-').reverse().join('.');
+let wbProfitStamp=null;
+function wbWaiting(range,proof=window.PultMarkets?.wbProof?.()){
+  if(!source?.managed)return '';
+  const rows=salesRows.filter(row=>row.date===range.end),row=rows[0];
+  return window.PultFinanceCompleteness.pending('WB',range,proof,wbProfitStamp,
+    salesPhase==='ready'&&rows.length===1&&Number.isSafeInteger(row.net)&&row.net===proof?.net_minor
+    &&Array.isArray(row.gaps)&&!row.gaps.length);
+}
 function totalWB(records,r){
   const days=records.filter(d=>d.date>=r.start&&d.date<=r.end);
   const count=(Date.parse(r.end)-Date.parse(r.start))/DAY+1;
@@ -382,6 +390,8 @@ function renderTotal(){
   const r={start,end};
   for(const button of panel.querySelectorAll('[data-span]'))button.setAttribute('aria-pressed',String(button.dataset.span===totalPeriod));
   const wb=totalWB(records,r), oz=window.PultMarkets.totalSales(totalOzon,r);
+  const waitWB=wbWaiting(r,totalOzon?.snapshot?.profit_proofs?.wb??null);
+  if(waitWB&&wb)wb[4]=null;
   const rows=Array.from({length:5},(_,i)=>{
     const a=wb?.[i],b=oz.values?.[i];
     return [a,b,Number.isSafeInteger(a)&&Number.isSafeInteger(b)?a+b:null];
@@ -389,7 +399,7 @@ function renderTotal(){
   rows.splice(4,0,rows[2].map((v,i)=>Number.isSafeInteger(v)&&Number.isSafeInteger(rows[3][i])?v-rows[3][i]:null));
   const el=(tag,txt)=>{const node=document.createElement(tag);node.textContent=txt;return node;};
   const date=totalDate(start)+(end===start?'':' – '+totalDate(end))+' · Москва';
-  status.textContent=[date,!wb?(last?'WB · данные по '+totalDate(last):'WB · отчёт не получен'):'',totalLoading?'Загружаем Ozon…':oz.reason,rows[0][2]===null?'Общая выручка появится после подтверждения данных обеих площадок.':''].filter(Boolean).join(' · ');
+  status.textContent=[date,waitWB,!wb?(last?'WB · данные по '+totalDate(last):'WB · отчёт не получен'):'',totalLoading?'Загружаем Ozon…':oz.reason,rows[0][2]===null?'Общая выручка появится после подтверждения данных обеих площадок.':''].filter(Boolean).join(' · ');
   const format=(v,i)=>Number.isSafeInteger(v)?(i>=2&&i<=4?v.toLocaleString('ru-RU'):new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(v/100)):'—';
   const labels=['Выручка до СПП','Выручка после СПП','Продано, шт.','Возвраты, шт.','После возвратов, шт.','Чистая прибыль'];
   const highlights=el('div','');highlights.className='ranan-kpis';
@@ -502,10 +512,12 @@ function weeklySalesEnd(rows, requested) {
 
 function renderSales() {
   renderTotal();
-  const requested = yesterday();
+  const requested = source?.managed&&salesPeriod==='1'
+    ?shiftDate(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date()),-1):yesterday();
   const end = salesPeriod === "7" ? weeklySalesEnd(salesRows, requested) : requested;
   const productEnd=salesPeriod==='today'?dateKey():end;
-  window.PultProducts?.configure('wb-sales-products',{market:'wb',mode:salesPeriod==='today'?'forecast':'sales',range:{start:salesPeriod==='month'?currentMonthStart():shiftDate(productEnd,1-(Number(salesPeriod)||1)),end:productEnd}});
+  const waitProfit=['today','month'].includes(salesPeriod)?'':wbWaiting({start:end,end});
+  window.PultProducts?.configure('wb-sales-products',{market:'wb',waitProfit,mode:salesPeriod==='today'?'forecast':'sales',range:{start:salesPeriod==='month'?currentMonthStart():shiftDate(productEnd,1-(Number(salesPeriod)||1)),end:productEnd}});
   if (salesPeriod === "today") return renderTodaySales();
   byId("sales-net-title").textContent = "Чистая прибыль";
   byId("sales-today-note").hidden = true;
@@ -548,7 +560,7 @@ function renderSales() {
       periodLabel(shiftDate(end, 1), requested) + ".";
   }
   if (isMonthly ? monthlySalesSaveFailed : salesSaveFailed) status += " Устройство не сохранило копию продаж.";
-  byId("sales-status").textContent = status;
+  byId("sales-status").textContent = waitProfit ? waitProfit+' '+status : status;
   const retry = byId("retry-sales");
   retry.hidden = mode !== "google" || source?.format !== RNP_FORMAT || !navigator.onLine
     || (phase !== "error" && phase !== "connect");
@@ -561,11 +573,11 @@ function renderSales() {
 
   const distinctDays = new Set(selected.map(row => row.date)).size;
   for (const field of Object.keys(salesFields)) {
-    const amounts = selected.map((row) => row[field]).filter(Number.isInteger);
+    const amounts = waitProfit&&['net','margin'].includes(field)?[]:selected.map((row) => row[field]).filter(Number.isInteger);
     const count = amounts.length;
     byId("sales-" + field).textContent = money(distinctDays === salesDays && selected.length === salesDays && count === salesDays ? amounts.reduce((total, value) => total + value, 0) : null);
     const coverage = byId("sales-" + field + "-coverage");
-    coverage.hidden = (count === salesDays && distinctDays === selected.length) || !selected.length;
+    coverage.hidden = (waitProfit && ["net","margin"].includes(field)) || (count === salesDays && distinctDays === selected.length) || !selected.length;
     coverage.textContent = distinctDays !== selected.length ? "Повтор даты в отчёте WB" : "Дней с данными: " + count + " из " + salesDays;
   }
 }
@@ -584,7 +596,7 @@ function render() {
   const useFinancial = Boolean(readOwnerSession()) && days > 0;
   const useApi = !useFinancial && apiRows?.length === (days || 1) && (days === 0 || apiRows.every(r=>!r.gaps?.length));
   const beforeOperations=(net,op)=>Number.isSafeInteger(net)&&Number.isSafeInteger(op)?net+op:null;
-  const records = useFinancial ? salesRows.map(r=>({...r,operations:null,profit:r.gaps?.length?null:beforeOperations(r.net,r.operations)})) : useApi ? apiReport.records.map(r=>({date:r.date,...r.fields,profit:beforeOperations(r.fields.net,r.fields.operations),operations:null,gaps:r.gaps,operations_basis:r.operations_basis})) : mode === "demo" ? rows : googleRows;
+  const records = useFinancial ? salesRows.map(r=>({...r,operations:null,profit:r.gaps?.length||wbWaiting({start:r.date,end:r.date})?null:beforeOperations(r.net,r.operations)})) : useApi ? apiReport.records.map(r=>({date:r.date,...r.fields,profit:beforeOperations(r.fields.net,r.fields.operations),operations:null,gaps:r.gaps,operations_basis:r.operations_basis})) : mode === "demo" ? rows : googleRows;
   const selected = records.filter(({ date }) => date >= start && date <= end)
     .sort((left, right) => right.date.localeCompare(left.date));
   const count = selected.length;
@@ -638,6 +650,7 @@ function render() {
   }
   document.querySelector('#records-table thead th:nth-child(2)').textContent = 'Прибыль по продажам до операционных расходов';
   for(const cell of document.querySelectorAll('#records-table [data-forecast-column="detail"]'))if(cell.textContent==='Операционные расходы')cell.hidden=true;
+  if(useFinancial&&wbWaiting({start,end}))byId('coverage').textContent=wbWaiting({start,end});
   updateChart(records, end);
 
   byId("journal-note").textContent = mode === "demo" ? "Пробные данные хранятся в этом браузере."
@@ -1207,6 +1220,7 @@ function applyOwnerDashboard(data) {
   authorization = null;
   googleRows = overview.records;
   if (!data.sales.error) {
+    wbProfitStamp = data.sales.source_observed_at??null;
     salesRows = sales;
     salesReadAt = data.sales.source_observed_at || data.sales.observed_at ? new Date(data.sales.source_observed_at || data.sales.observed_at) : loadedAt;
   }
@@ -1676,6 +1690,10 @@ window.addEventListener("focus", () => {
   }
 });
 window.addEventListener("pult-session", render);
+window.addEventListener('pult-stocks',()=>{
+  if(source?.managed&&window.PultMarkets?.market()==='wb'&&
+    (!byId('sales-panel').hidden||!byId('overview-panel').hidden))render();
+});
 window.addEventListener("storage", (event) => {
   if(window.PultTraffic.sameSession(event)){window.PultTraffic.wake();return;}
   if (event.key === PULT_SESSION_KEY || event.key === null) {

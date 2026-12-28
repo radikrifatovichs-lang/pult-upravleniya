@@ -44,5 +44,18 @@ globalThis.PultFinanceCompleteness = (() => {
   if(taxDays.length)return fail('Налог дневного отчёта не совпадает со ставками «Юнит». Итог прибыли требует сверки.',taxDays);
   return {ready:true,reason:null,incomplete_days:[]};
  }
- return {assess};
+ // A schedule is an estimate. Only a matching reconciliation releases yesterday's result.
+ function pending(market,range,proof,stamp,valid,now=Date.now()){
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(now);
+  const day=new Date(Date.parse(today)-DAY).toISOString().slice(0,10);
+  if(range.end<day||range.start>=today)return '';
+  if(valid&&proof?.day===day&&Date.parse(proof.source)===Date.parse(stamp)
+     &&Date.parse(stamp)>=Date.parse(today+'T00:00:00+03:00')&&Date.parse(stamp)<=now+60000)return '';
+  const plan=Date.parse(today+'T10:15:00+05:00');
+  const load=market==='WB'?'09:00':'09:50';
+  return market+' · Прибыль за вчера пока не подтверждена. '+(now<plan
+   ?'Данные формируются. По плану загрузка в '+load+', сводка в 10:15 ЕКБ.'
+   :'Плановое время сводки 10:15 ЕКБ прошло. Ждём подтверждения данных.');
+ }
+ return {assess,pending};
 })();
