@@ -38,7 +38,8 @@ window.PultBooking=(()=>{
     $('consent').hidden=!o.slot;
     $('move').required=!!o.slot;
     $('day').min=day(o.zone);
-    if(reset){$('move').checked=false;$('day').value=$('day').min;$('end').value='';}
+    if(reset){$('move').checked=false;$('day').value=$('day').min;$('last').value='';$('end').value='';}
+    $('last').min=$('day').value||$('day').min;
   }
   function draw(next){
     const expanded=new Set([...document.querySelectorAll('#booking-panel details[open]')].map(x=>x.dataset.leg));
@@ -58,7 +59,7 @@ window.PultBooking=(()=>{
       const state=j.state==='search'&&Date.parse(j.end)<=Date.now()?'expired':j.state;
       card.dataset.state=state;
       line('strong',states[state]+' · № '+o.number);
-      line('p',o.name+' · '+j.day.split('-').reverse().join('.')+' · '+j.from+'–'+j.to+' · '+o.zone);
+      line('p',o.name+' · '+[...new Set([j.day,j.lastDay||j.day])].map(d=>d.split('-').reverse().join('.')).join(' — ')+' · '+j.from+'–'+j.to+' · '+o.zone);
       line('p','Искать до '+date(j.end)+' ЕКБ'+(j.checked?' · Проверено '+date(j.checked)+' ЕКБ':''));
       routes(card,o,j.cargo);
       if(state==='booked'){
@@ -100,7 +101,14 @@ window.PultBooking=(()=>{
     req=request;session=signed;
     $('refresh').onclick=()=>load();
     $('id').onchange=()=>select(true);
-    $('today').onclick=()=>{$('day').value=day(selected().zone)};
+    $('day').oninput=()=>{$('last').min=$('day').value||$('day').min};
+    function dates(pair){
+      const first=day(selected().zone);
+      $('day').min=$('day').value=$('last').min=first;
+      $('last').value=pair?new Date(Date.parse(first)+86400000).toISOString().slice(0,10):'';
+    }
+    $('today').onclick=()=>dates(false);
+    $('pair').onclick=()=>dates(true);
     $('form').onsubmit=e=>{
       e.preventDefault();
       const o=selected();
@@ -109,7 +117,7 @@ window.PultBooking=(()=>{
       if(!(Date.parse(end)>Date.now())||$('from').value>=$('to').value){
         $('msg').textContent='Нужны будущий срок поиска и корректные часы приёмки.';return;
       }
-      load({action:'start',version:data.version,interval:Number($('interval').value),order:o.id,move:$('move').checked,day:$('day').value,from:$('from').value,to:$('to').value,end});
+      load({action:'start',version:data.version,interval:Number($('interval').value),order:o.id,move:$('move').checked,day:$('day').value,lastDay:$('last').value||$('day').value,from:$('from').value,to:$('to').value,end});
     };
     window.addEventListener('pult-session',()=>{if(active)show(true)});
     window.addEventListener('storage',e=>{if(active&&(!e.key||e.key==='pult-upravleniya:owner-session:v1'))show(true)});
