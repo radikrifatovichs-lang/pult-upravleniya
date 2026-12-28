@@ -206,13 +206,20 @@ window.PultMarketTests = (() => {
       const img=el('img');img.alt='Первое фото';img.dataset.hash=first.asset_sha256;
       img.style.cssText='width:60px;height:80px;object-fit:contain';thumb.append(img);observer.observe(img);
     }else thumb.textContent='Нет фото';
-    copy.append(numNode,' · ',stateNode);
+    copy.append(numNode,' · Тест: ',stateNode);
     titleNode.style.display='block';copy.append(titleNode);
     if(early(doc))copy.append(el('small','Причина — '+(doc.stop_reason||doc.early_reason||'не указана')));
     const ads=doc.linked_ads||[];
-    for(const ad of ads)copy.append(el('small',adLabel(ad,wb)));
+    for(const ad of ads)copy.append(el('small','Реклама: '+adLabel(ad,wb)));
     if(!ads.length)copy.append(el('small','Кампания не подтверждена'));
-    if(done)copy.append(el('small',winner?.label||'Победитель не подтверждён'));
+    const result=doc.test_outcome;
+    const restored=done&&!winner&&result?.kind==='control_restored'&&result.variant==='A'&&
+      result.display_confirmed===true&&result.simulated===false&&Number.isFinite(Date.parse(result.confirmed_at))&&
+      !!result.asset_sha256&&result.asset_sha256===doc.plan.variants.A?.asset_sha256;
+    if(restored){
+      titleNode.textContent=titleNode.textContent.replace(/ · Убедительного преимущества нет[.] На все размеры вернули исходное фото А[.]$/,'');
+      copy.append(el('small','Нет убедительного победителя. На все размеры вернули исходное фото А.'));
+    }else if(done)copy.append(el('small',winner?.label||(result?.kind==='early_stop'?'Тест остановлен без выбора победителя':'Победитель не подтверждён')));
     copy.append(timeNode);
     const arrow=el('span','⌄');arrow.setAttribute('aria-hidden','true');arrow.style.margin='0';
     row.addEventListener('toggle',()=>arrow.textContent=row.open?'⌃':'⌄');
@@ -227,6 +234,11 @@ window.PultMarketTests = (() => {
         box.dataset.liveId=doc.id+'-'+key;
         img.alt = 'Вариант '+(v.letter || key); img.loading = 'lazy'; img.style.cssText='width:100%;max-width:180px;aspect-ratio:3/4;height:auto;object-fit:contain;margin-inline:auto;display:block';
         if (v.asset_sha256) {img.dataset.hash = v.asset_sha256; box.append(img); observer.observe(img);}
+        if(restored&&key==='A'){
+          box.dataset.control='restored';
+          box.style.cssText='outline:2px solid #126251;outline-offset:-2px;border-radius:9px;background:#edf8f4;padding:8px';
+          box.append(el('strong','Исходное фото · возвращено после теста'));
+        }
         if(winner?.key===key){
           box.dataset.winner=winner.live?'installed':'selected';
           box.style.cssText='outline:2px solid #b68a37;outline-offset:-2px;border-radius:9px;background:#fff9eb;padding:8px';
@@ -338,7 +350,7 @@ window.PultMarketTests = (() => {
     if(market!=='ozon'||row.querySelector('form')||next.querySelector('form'))return false;
     const oldNodes=[...row.querySelectorAll('*')], fresh=[...next.querySelectorAll('*')];
     if(oldNodes.length!==fresh.length||oldNodes.some((n,i)=>n.tagName!==fresh[i].tagName||
-        n.dataset.winner!==fresh[i].dataset.winner||n.dataset.hash!==fresh[i].dataset.hash||n.childElementCount!==fresh[i].childElementCount))return false;
+        n.dataset.control!==fresh[i].dataset.control||n.dataset.winner!==fresh[i].dataset.winner||n.dataset.hash!==fresh[i].dataset.hash||n.childElementCount!==fresh[i].childElementCount))return false;
     fresh.forEach((n,i)=>{
       const old=oldNodes[i];
       if(n.tagName==='IMG'){observer.unobserve(n);return;}
