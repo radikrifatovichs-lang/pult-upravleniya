@@ -108,6 +108,26 @@ window.PultBooking=(()=>{
         const stop=line('button','Остановить');stop.className='button';
         stop.onclick=()=>load({action:'stop',id:j.id});
       }
+      if(j.state==='expired'&&data.ready&&choices.some(x=>x.id===o.id)&&
+         data.jobs.find(x=>x.order.id===o.id)===j){
+        const nextDay=new Date(Date.parse(j.lastDay||j.day)+86400000).toISOString().slice(0,10);
+        const current=choices.find(x=>x.id===o.id);
+        if(nextDay>=day(current.zone)){
+          const extend=line('button','Продлить на день · '+nextDay.split('-').reverse().join('.'));
+          extend.type='button';extend.className='button';
+          extend.onclick=()=>{
+            if(busy)return;
+            $('id').value=o.id;
+            select(true);
+            $('day').value=$('last').min=nextDay;
+            $('from').value=j.from;$('to').value=j.to;
+            defaultDeadline();
+            $('form').scrollIntoView({block:'start'});
+            $('day').focus({preventScroll:true});
+          };
+          line('p','Откроется форма с прежними часами приёмки. Поиск начнётся после подтверждения.');
+        }
+      }
       $('jobs').append(card);
     }
     document.querySelectorAll('#booking-panel details').forEach(x=>x.open=expanded.has(x.dataset.leg));
