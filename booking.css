@@ -1,0 +1,20 @@
+#booking-panel {max-width:1060px;margin:auto;color:#18302c;overflow-wrap:anywhere}
+#booking-panel .bk-head {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#booking-panel :is(form,article){background:white;border-radius:14px;border:1px solid #dce7e2;padding:clamp(12px,2vw,24px);margin:12px 0}
+#booking-panel .bk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:14px;align-items:end}
+#booking-panel label{font-weight:600;font-size:14px}
+#booking-panel :is(select,input:not([type=checkbox])){box-sizing:border-box;display:block;width:100%;min-width:0;max-width:100%;padding:10px;background:white;color:#15493f;border:1px solid #b3cdc4;border-radius:9px;font-size:16px;margin-top:6px;height:46px}
+#booking-panel p {line-height:1.45;margin:12px 0}
+#bk-start{margin-top:16px;display:block}
+#booking-panel article[data-state=booked]{background:#edfaf2;border:2px solid #208154}
+#booking-panel article[data-state=review]{border-color:#bf7914}
+#booking-panel [hidden]{display:none!important}
+#booking-panel button:disabled{opacity:.54;cursor:default}
+#booking-panel h2{font-size:1.2rem}
+@media(max-width:520px){#booking-panel .bk-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#booking-panel .bk-grid label:last-child{grid-column:1/-1}}
+#booking-panel .bk-route{font-weight:600}
+#booking-panel details{margin:10px 0 18px;background:#f1f7f5;border-radius:10px;padding:12px}
+#booking-panel summary{cursor:pointer;color:#075b48;font-weight:700}
+#booking-panel .bk-item{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid #dbe6e0;margin-top:8px}
+#booking-panel .bk-item strong{white-space:nowrap}
+#booking-panel small{display:block;color:#506761;margin-top:4px}

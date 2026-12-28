@@ -439,6 +439,11 @@ function showView(view) {
   if(combined)totalPending=loadTotal();
   else {totalRequest++;totalOzon=null;byId('total-results').replaceChildren();}
   const testsMarket = window.PultMarkets?.market() || 'wb';
+  if(view==='booking' && testsMarket!=='ozon')view='overview';
+  byId('show-booking').hidden=testsMarket!=='ozon';
+  byId('show-booking').setAttribute('aria-pressed',String(view==='booking'));
+  byId('booking-panel').hidden=view!=='booking';
+  window.PultBooking.show(view==='booking');
   byId('show-tests').hidden = false;
   byId('tests-panel').querySelector('h1').textContent = 'А/Б тесты ' + (testsMarket === 'ozon' ? 'Ozon' : 'Wildberries');
   byId('show-tests').setAttribute('aria-pressed', String(view === 'tests'));
@@ -467,7 +472,7 @@ function showView(view) {
     byId(name + "-panel").hidden = ozon || name !== view;
     byId("show-" + name).setAttribute("aria-pressed", String(name === view));
   }
-  byId("ozon-panel").hidden = !ozon || combined || ['approvals','controls','financials','tests'].includes(view);
+  byId("ozon-panel").hidden = !ozon || combined || ['approvals','controls','financials','tests','booking'].includes(view);
   byId("market-controls").hidden = view !== "controls";
   byId("update-app").hidden = view === "controls";
   byId("show-controls").setAttribute("aria-pressed",String(view === "controls"));
@@ -1647,6 +1652,8 @@ byId("retry-sales").addEventListener("click", () => {
 byId("show-overview").addEventListener("click", () => showSales(false));
 byId("show-sales").addEventListener("click", () => showSales(true));
 byId("show-parameters").addEventListener("click", () => showView("parameters"));
+byId('show-booking').addEventListener('click',()=>showView('booking'));
+window.PultBooking.mount((body,current)=>requestOwnerQueue(body,current,'pult-booking'),()=>Boolean(readOwnerSession()));
 byId('show-tests').addEventListener('click',()=>showView('tests'));
 window.PultMarketTests.mount((query,current,body)=>requestOwnerQueue(body,current,'pult-abtests'+query),()=>Boolean(readOwnerSession()));
 byId('show-financials').addEventListener('click',()=>showView('financials'));
@@ -1882,6 +1889,7 @@ window.addEventListener("storage", event => { if ((event.key === PULT_SESSION_KE
     sales:'M4 20V10h3v10zM11 20V4h3v16zM18 20V8h3v12z',
     campaigns:'M3 10v5h5l12 5V4L8 10zM8 10v5m-3 0 2 6h3l-2-6',
     parameters:'M3 7h6m4 0h8M3 17h10m4 0h4M9 5h4v4H9zM13 15h4v4h-4z',
+    booking:'M3 5h18v16H3z M3 10h18 M8 3v4 M16 3v4',
     tests:'M3 7h17l-4-4m5 14H4l4 4',
     financials:'M7 21V4h7a5 5 0 0 1 0 10H4m0 4h11',
     controls:'M21 12a9 9 0 1 1-9-9m-4 8 4 4 9-11',

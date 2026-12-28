@@ -12,6 +12,7 @@
   <meta name="application-name" content="RANAN Бизнес">
   <title>RANAN · Бизнес · WB · OZON</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="booking.css">
   <link rel="stylesheet" href="finance-reports.css">
   <script src="approvals.js" defer></script>
   <script src="traffic.js" defer></script>
@@ -20,6 +21,7 @@
   <script src="profit.js" defer></script>
   <script src="campaign-phrases.js" defer></script>
   <script src="campaigns.js" defer></script>
+  <script src="booking.js" defer></script>
   <script src="market-tests.js" defer></script>
   <script src="ozon-management.js" defer></script>
   <script src="finance-completeness.js" defer></script>
@@ -54,6 +56,7 @@
         <button class="button" id="show-sales" aria-controls="sales-panel" aria-pressed="false" type="button">Продажи</button>
         <button class="button" id="show-campaigns" aria-controls="campaigns-panel" aria-pressed="false" type="button">Кампании</button>
         <button class="button" id="show-parameters" aria-controls="wb-parameters-panel" aria-pressed="false" type="button">Параметры WB</button>
+        <button type="button" class="button" id="show-booking" aria-controls="booking-panel" hidden>Поставки</button>
         <button type="button" class="button" id="show-tests" aria-controls="tests-panel" hidden>А/Б тесты</button>
         <button class="button" id="show-financials" aria-controls="finance-reports-panel" aria-pressed="false" type="button">Финансы</button>
         <button class="button" id="show-controls" aria-controls="market-controls" aria-pressed="false" type="button">На контроле</button>
@@ -68,6 +71,28 @@
       <div class="control-heading"><h2 id="control-title">На контроле · Wildberries</h2></div>
       <p id="controls-status" class="campaign-note" role="status"></p>
       <div id="controls-cards" class="control-cards"></div>
+    </section>
+    <section id="booking-panel" hidden>
+      <h1>Поставки Ozon</h1>
+      <div class="bk-head"><h2>Автобронирование</h2><button class="button" id="bk-refresh">Обновить</button></div>
+      <p id="bk-msg" role="status"></p>
+      <form id="bk-form" hidden>
+        <label>Поставка в подготовке<select id="bk-id" required></select></label>
+        <p id="bk-current"></p><div id="bk-routes"></div>
+        <div class="bk-grid">
+          <label>Дата поставки по складу<input id="bk-day" type="date" required></label>
+          <button type="button" class="button" id="bk-today">Сегодня</button>
+          <label>Приёмка с<input id="bk-from" type="time" value="00:00" required></label>
+          <label>До (время склада)<input id="bk-to" type="time" value="23:59" required></label>
+          <label>Частота проверок<select id="bk-interval"><option value="10">Каждые 10 секунд</option><option value="30">Каждые 30 секунд</option><option value="60" selected>Каждую минуту</option><option value="300">Каждые 5 минут</option></select></label>
+          <label>Искать до · ЕКБ<input id="bk-end" type="datetime-local" required></label>
+        </div>
+        <p>Выберем ближайший свободный интервал целиком в указанных часах. После срока новые запросы на бронь не отправляются.</p>
+        <p>Первый подходящий интервал будет забронирован автоматически. При ограничениях Ozon проверки могут проходить реже.</p>
+        <label id="bk-consent"><input type="checkbox" id="bk-move"> Разрешаю перенести текущую бронь на выбранную дату без предварительной отмены</label>
+        <button id="bk-start" class="button button-primary">Начать поиск и бронирование</button>
+      </form>
+      <h2>Поиск и результаты</h2><div id="bk-jobs" aria-live="polite"></div>
     </section>
     <section id="tests-panel" hidden><h1>А/Б тесты Ozon</h1><button type="button" class="button" id="reload-tests">Обновить</button><div id="tests-feed" aria-live="polite"></div></section>
     <section id="ozon-panel" aria-labelledby="ozon-title" hidden>
