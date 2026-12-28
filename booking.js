@@ -1,7 +1,7 @@
 window.PultBooking=(()=>{
   const $=id=>document.getElementById('bk-'+id);
   const states={unchanged:'Уже стоит подходящий интервал',search:'Идёт поиск',sending:'Запрос в Ozon · идёт сверка',booked:'✓ Забронировано · подтверждено Ozon',expired:'Срок поиска истёк',stopped:'Поиск остановлен',review:'Нужна сверка с Ozon',changed:'Поставка изменилась · поиск остановлен'};
-  const notes={limit:'Ozon ограничил запросы. Ждём следующей проверки.',read:'Нет ответа от Ozon',permission:'Нет права на изменение интервала',empty:'Подходящих интервалов пока нет'};
+  const notes={limit:'На последней проверке Ozon ограничил запросы. Поиск продолжится автоматически.',read:'Нет ответа от Ozon',permission:'Нет права на изменение интервала',empty:'Подходящих интервалов пока нет'};
   const delivery={pending:'Уведомление ожидает отправки',intent:'Доставка проверяется',sent:'Уведомление принято в чате Пульта'};
   const date=(v,z='Asia/Yekaterinburg')=>new Date(v).toLocaleString('ru-RU',{timeZone:z,dateStyle:'short',timeStyle:'short'});
   const day=z=>new Date().toLocaleDateString('sv-SE',{timeZone:z});
@@ -98,7 +98,13 @@ window.PultBooking=(()=>{
         line('p','Автоматический режим'+(j.next?' · Пауза '+j.interval+' сек.':'')+' · Попыток · '+(j.attempts||0)+' · До срока · '+left+' мин.');
         if(j.next&&Date.parse(j.next)<Date.parse(j.end))line('p','Следующая проверка не раньше '+new Date(j.next).toLocaleDateString('ru-RU',{timeZone:'Asia/Yekaterinburg'})+' '+stamp(j.next)+' ЕКБ');
         if(j.next&&Date.parse(j.next)>=Date.parse(j.end))line('p','До окончания поиска новых проверок не запланировано.');
-        else if(notes[j.note])line('p',notes[j.note]);
+        else if(j.note==='limit'){
+          const remaining=Date.parse(j.next)-Date.now();
+          if(remaining>0&&remaining<=900000){
+            const notice=line('p',notes.limit);
+            setTimeout(()=>notice.remove(),remaining);
+          }
+        }else if(notes[j.note])line('p',notes[j.note]);
         const stop=line('button','Остановить');stop.className='button';
         stop.onclick=()=>load({action:'stop',id:j.id});
       }
@@ -128,6 +134,7 @@ window.PultBooking=(()=>{
   }
   function mount(request,signed){
     req=request;session=signed;
+    document.addEventListener('visibilitychange',()=>{if(active&&!document.hidden)load()});
     $('refresh').onclick=()=>load();
     $('id').onchange=()=>select(true);
     $('day').oninput=()=>{$('last').min=$('day').value||$('day').min;defaultDeadline()};
