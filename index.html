@@ -101,11 +101,10 @@
         <div class="bk-grid">
           <label>Приёмка с<input id="bk-from" type="time" value="00:00" required></label>
           <label>До (время склада)<input id="bk-to" type="time" value="23:59" required></label>
-          <label>Частота проверок<select id="bk-interval"><option value="10">Каждые 10 секунд</option><option value="30">Каждые 30 секунд</option><option value="60" selected>Каждую минуту</option><option value="300">Каждые 5 минут</option></select></label>
           <label>Искать до · ЕКБ<input id="bk-end" type="datetime-local" required></label>
         </div>
         <p>Выберем самый ранний доступный день и в нём самое раннее свободное время. Интервал должен целиком попадать в часы приёмки.</p>
-        <p>После бронирования поиск остановится. После срока «Искать до» новые запросы на бронь не отправляются. При ограничениях Ozon проверки могут проходить реже.</p>
+        <p>Частота проверок подбирается автоматически. После бронирования поиск остановится. После срока «Искать до» новые запросы на бронь не отправляются. При ограничениях Ozon проверки могут проходить реже.</p>
         <label id="bk-consent"><input type="checkbox" id="bk-move"> Разрешаю перенести текущую бронь на самый ранний подходящий интервал в выбранных датах без предварительной отмены</label>
         <button id="bk-start" class="button button-primary">Начать поиск и бронирование</button>
       </form>

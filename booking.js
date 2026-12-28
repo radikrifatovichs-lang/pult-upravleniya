@@ -95,9 +95,10 @@ window.PultBooking=(()=>{
       }
       if(state==='search'){
         const left=Math.max(0,Math.ceil((Date.parse(j.end)-Date.now())/60000));
-        line('p','Интервал · '+j.interval+' сек. · Попыток · '+(j.attempts||0)+' · До срока · '+left+' мин.');
+        line('p','Автоматический режим'+(j.next?' · Пауза '+j.interval+' сек.':'')+' · Попыток · '+(j.attempts||0)+' · До срока · '+left+' мин.');
         if(j.next&&Date.parse(j.next)<Date.parse(j.end))line('p','Следующая проверка не раньше '+new Date(j.next).toLocaleDateString('ru-RU',{timeZone:'Asia/Yekaterinburg'})+' '+stamp(j.next)+' ЕКБ');
-        if(notes[j.note])line('p',notes[j.note]);
+        if(j.next&&Date.parse(j.next)>=Date.parse(j.end))line('p','До окончания поиска новых проверок не запланировано.');
+        else if(notes[j.note])line('p',notes[j.note]);
         const stop=line('button','Остановить');stop.className='button';
         stop.onclick=()=>load({action:'stop',id:j.id});
       }
@@ -147,7 +148,7 @@ window.PultBooking=(()=>{
       if(!(Date.parse(end)>Date.now())||$('from').value>=$('to').value){
         $('msg').textContent='Нужны будущий срок поиска и корректные часы приёмки.';return;
       }
-      load({action:'start',version:data.version,interval:Number($('interval').value),order:o.id,move:$('move').checked,day:$('day').value,lastDay:$('last').value||$('day').value,from:$('from').value,to:$('to').value,end});
+      load({action:'start',version:data.version,order:o.id,move:$('move').checked,day:$('day').value,lastDay:$('last').value||$('day').value,from:$('from').value,to:$('to').value,end});
     };
     window.addEventListener('pult-session',()=>{if(active)show(true)});
     window.addEventListener('storage',e=>{if(active&&(!e.key||e.key==='pult-upravleniya:owner-session:v1'))show(true)});
