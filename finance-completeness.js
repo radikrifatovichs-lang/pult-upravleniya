@@ -52,10 +52,9 @@ globalThis.PultFinanceCompleteness = (() => {
   if(valid&&proof?.day===day&&Date.parse(proof.source)===Date.parse(stamp)
      &&Date.parse(stamp)>=Date.parse(today+'T00:00:00+03:00')&&Date.parse(stamp)<=now+60000)return '';
   const plan=Date.parse(today+'T10:15:00+05:00');
-  const load=market==='WB'?'09:00':'09:50';
-  return market+' · Прибыль за вчера пока не подтверждена. '+(now<plan
-   ?'Данные формируются. По плану загрузка в '+load+', сводка в 10:15 ЕКБ.'
-   :'Плановое время сводки 10:15 ЕКБ прошло. Ждём подтверждения данных.');
+  const schedule=(market==='WB'?'Плановая проверка WB в 09:31. ':'')+'По плану обновление финансовых таблиц в 09:50, сводка прибыли в 10:15 ЕКБ.';
+  return market+' · Прибыль за вчера пока не подтверждена. '+schedule+
+    (now<plan?'':' Плановое время сводки прошло. Ждём подтверждения данных.');
  }
  return {assess,pending};
 })();
