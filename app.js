@@ -376,11 +376,23 @@ function totalWB(records,r){
   const sum=key=>days.every(d=>Number.isSafeInteger(d[key]))?days.reduce((s,d)=>s+d[key],0):null;
   return [sum('revenue-before'),sum('revenue'),sum('quantity'),sum('returns_quantity'),days.some(d=>d.gaps?.length)?null:sum('net')];
 }
+let totalDisplayOwner=null;
 function renderTotal(){
   const panel=byId('total-panel');
   if(panel.hidden)return;
   const session=readOwnerSession(), area=byId('total-results'), status=byId('total-status');
+  const loading = salesPhase==='loading' || totalLoading;
+  const preserve = session?.user?.id && totalDisplayOwner===session.user.id && loading && source?.managed && area.childElementCount &&
+    area.dataset.period===totalPeriod && area.dataset.day===shiftDate(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date()),-1) &&
+    area.dataset.ready==='yes' && salesPhase!=='error';
+  if(preserve){
+    status.textContent=area.dataset.caption+' · Обновляем данные WB и Ozon. Пока показаны предыдущие значения.';
+    return;
+  }
   area.replaceChildren();
+  totalDisplayOwner=null;
+  area.dataset.ready='no';
+  delete area.dataset.caption;
   if(!session){status.textContent='Для просмотра продаж нужен вход в Пульт.';return;}
   const yesterdayMSK=shiftDate(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date()),-1);
   const records=source?.managed && salesPhase==='ready'?salesRows:[];
@@ -390,7 +402,7 @@ function renderTotal(){
   const r={start,end};
   for(const button of panel.querySelectorAll('[data-span]'))button.setAttribute('aria-pressed',String(button.dataset.span===totalPeriod));
   const wb=totalWB(records,r), oz=window.PultMarkets.totalSales(totalOzon,r);
-  const waitWB=wbWaiting(r,totalOzon?.snapshot?.profit_proofs?.wb??null);
+  const waitWB=salesPhase==='loading'?'WB · обновляем данные':wbWaiting(r,totalOzon?.snapshot?.profit_proofs?.wb??null);
   if(waitWB&&wb)wb[4]=null;
   const rows=Array.from({length:5},(_,i)=>{
     const a=wb?.[i],b=oz.values?.[i];
@@ -399,7 +411,14 @@ function renderTotal(){
   rows.splice(4,0,rows[2].map((v,i)=>Number.isSafeInteger(v)&&Number.isSafeInteger(rows[3][i])?v-rows[3][i]:null));
   const el=(tag,txt)=>{const node=document.createElement(tag);node.textContent=txt;return node;};
   const date=totalDate(start)+(end===start?'':' – '+totalDate(end))+' · Москва';
-  status.textContent=[date,waitWB,!wb?(last?'WB · данные по '+totalDate(last):'WB · отчёт не получен'):'',totalLoading?'Загружаем Ozon…':oz.reason,rows[0][2]===null?'Общая выручка появится после подтверждения данных обеих площадок.':''].filter(Boolean).join(' · ');
+  status.textContent=[date,waitWB,!wb&&salesPhase!=='loading'?(last?'WB · данные по '+totalDate(last):'WB · отчёт не получен'):'',totalLoading?'Загружаем Ozon…':oz.reason,rows[0][2]===null?'Общая выручка появится после подтверждения данных обеих площадок.':''].filter(Boolean).join(' · ');
+  if(!loading && wb && oz.values){
+    totalDisplayOwner=session.user?.id;
+    area.dataset.period=totalPeriod;
+    area.dataset.day=yesterdayMSK;
+    area.dataset.caption=status.textContent;
+    area.dataset.ready='yes';
+  }
   const format=(v,i)=>Number.isSafeInteger(v)?(i>=2&&i<=4?v.toLocaleString('ru-RU'):new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(v/100)):'—';
   const labels=['Выручка до СПП','Выручка после СПП','Продано, шт.','Возвраты, шт.','После возвратов, шт.','Чистая прибыль'];
   const highlights=el('div','');highlights.className='ranan-kpis';
