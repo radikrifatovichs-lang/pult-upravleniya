@@ -21,7 +21,7 @@ window.PultMarketTests = (() => {
   }
   let stamp='';
   const num = value => Number.isFinite(value) ? value.toLocaleString('ru-RU', {maximumFractionDigits:2}) : '—';
-  const labels={running:'В работе',completed:'Завершены',planned:'Запланированы'};
+  const labels={running:'В работе',completed:'Завершены'};
   let selected='running', tabs, empty;
   function early(d){
     return /досроч|^останов/i.test(d.wb_status||'') ||
@@ -109,7 +109,7 @@ window.PultMarketTests = (() => {
       {RUNNING:'Запущена',INACTIVE:'Отключена',PAUSED:'На паузе',STOPPED:'Остановлена',ARCHIVED:'В архиве',FINISHED:'Завершена',PLANNED:'Запланирована',MODERATION:'На модерации',DRAFT:'Не запущена'};
     const status=states[String(ad.state).replace(/^CAMPAIGN_STATE_/,'')]||'Статус не подтверждён';
     const kind=ad.type==='temporary'?'Временная':ad.type==='existing'||ad.type==='permanent'?'Постоянная':'Тип не подтверждён';
-    return [kind,status,ad.name,'№ '+ad.id,ad.at?date(ad.at)+' ЕКБ':null].filter(Boolean).join(' · ');
+    return [kind,status,ad.name||'Название не подтверждено',ad.at?date(ad.at)+' ЕКБ':null].filter(Boolean).join(' · ');
   }
   function category(doc) {
     if(doc.stages||early(doc)||/^заверш/i.test(doc.wb_status))return 'completed';
@@ -140,17 +140,17 @@ window.PultMarketTests = (() => {
     const rows=[...feed().children];
     const count={running:0,planned:0,completed:0};
     for(const row of rows)count[row.dataset.group]++;
-    if(selected==='planned'&&!count.planned)selected='running';
+    count.running+=count.planned;
     for(const button of tabs.children){
       const key=button.dataset.group, chosen=key===selected;
-      button.hidden=key==='planned'&&!count[key];
+
       button.setAttribute('aria-pressed',String(chosen));
       button.style.background=chosen?'#0d5949':'white';
       button.style.color=chosen?'white':'#0d5949';
       const title=labels[key]+' ('+count[key]+')';
       if(button.textContent!==title)button.textContent=title;
     }
-    for(const row of rows)row.hidden=row.dataset.group!==selected;
+    for(const row of rows)row.hidden=(row.dataset.group==='planned'?'running':row.dataset.group)!==selected;
     empty.hidden=!!count[selected];
     empty.textContent=({running:'Нет тестов в работе.',completed:'Нет завершённых тестов.'})[selected]||'';
   }
@@ -255,7 +255,7 @@ window.PultMarketTests = (() => {
     if(current){
       const {letter,seen,target,end}=current;
       const label='Фото '+letter;
-      block.append(el('span',label+' · '+(seen===null?'ожидаем замер':num(seen)+' из '+num(target)+' показов')));
+      block.append(el('span',label+' · '+(seen===null?'цель '+num(target)+' показов · ожидаем замер':num(seen)+' из '+num(target)+' показов')));
       if(seen!==null){
         const bar=el('progress');bar.max=target;bar.value=Math.min(seen,target);
         bar.style.cssText='width:104px;accent-color:#105d4c;margin:0';
@@ -340,6 +340,15 @@ window.PultMarketTests = (() => {
     }
     const ads=doc.linked_ads||[];
     for(const ad of ads)copy.append(el('small','Реклама: '+adLabel(ad,wb)));
+    if(wb && category(doc)==='running' && threshold){
+      for(const ad of ads){
+        const day=ad.daily;
+        if(day)copy.append(el('small','Товар в кампании · '+day.day.split('-').reverse().join('.')+' МСК · показы '+num(day.views)+
+          ' · клики '+num(day.clicks)+' · данные на '+date(day.at)+' ЕКБ · отдельно от результата фото'));
+      }
+      if(!doc.plan.variants.A?.result && String(doc.notes||'').includes('Полные сутки МСК'))
+        copy.append(el('small','Зачёт по фото после полных суток с неизменной обложкой по Москве.'));
+    }
     if(!ads.length)copy.append(el('small','Кампания не подтверждена'));
     const result=doc.test_outcome;
     const restored=done&&!winner&&result?.kind==='control_restored'&&result.variant==='A'&&
@@ -550,6 +559,7 @@ window.PultMarketTests = (() => {
       const numbers = new Map(docs.map(d=>[d.id,d.test_number]));
       const editableIds = new Set(data.experiments.filter(r=>r.editable_threshold).map(r=>r.document.id));
       const visible = market==='wb' ? await groupArchive(docs,editableIds) : docs;
+      if (market === 'wb') visible.sort((a,b)=>Number(category(a)==='planned')-Number(category(b)==='planned'));
       if (market === 'ozon') visible.sort((a,b) => Number(a.status === 'stopped') - Number(b.status === 'stopped'));
       if (!current()) return;
       if(quiet){
