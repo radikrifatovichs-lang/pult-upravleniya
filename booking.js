@@ -58,8 +58,8 @@ window.PultBooking=(()=>{
       route.textContent=o.name+' · '+slot(o.slot,o.zone)+' · '+o.zone;
       const btn=document.createElement('button');
       btn.type='button';btn.className='button';
-      btn.disabled=!choices.includes(o);
-      btn.textContent=btn.disabled?'Поиск или сверка уже идут':'Выбрать поставку';
+      btn.disabled=!!editing||!choices.includes(o);
+      btn.textContent=editing?'Идёт редактирование':btn.disabled?'Поиск или сверка уже идут':'Выбрать поставку';
       btn.onclick=()=>{
         if($('id').value!==o.id){$('id').value=o.id;select(true)}
         $('id').focus();
@@ -67,17 +67,44 @@ window.PultBooking=(()=>{
       row.append(title,route,btn);root.append(row);
     }
   }
+  let editing=null;
+  const signature=j=>JSON.stringify([j.id,j.order,j.day,j.lastDay,j.from,j.to,j.end]);
+  const editable=j=>j.state==='search'&&j.own!==false&&Date.parse(j.end)>Date.now()&&
+    new Date().toLocaleString('sv-SE',{timeZone:j.order.zone}).slice(0,16)<(j.lastDay||j.day)+' '+j.to&&
+    data.orders.some(o=>JSON.stringify(o)===JSON.stringify(j.order));
+  function edit(j){
+    if(busy||editing)return;
+    editing={id:j.id,key:signature(j)};
+    draw(data);
+    if(!editing)return;
+    const first=j.day<day(j.order.zone)?day(j.order.zone):j.day;
+    $('day').value=$('last').min=first;
+    $('last').value=j.lastDay>first?j.lastDay:'';
+    $('from').value=j.from;$('to').value=j.to;
+    $('end').value=j.end.slice(0,16);
+    $('move').checked=false;
+    $('form').scrollIntoView({block:'start'});
+    $('day').focus({preventScroll:true});
+  }
   function draw(next){
     const expanded=new Set([...document.querySelectorAll('#booking-panel details[open]')].map(x=>x.dataset.leg));
     const old=selected();
     data=next;
-    const choices=data.orders.filter(o=>!data.jobs.some(j=>j.order.id===o.id&&['search','sending','review'].includes(j.state)));
+    const job=editing&&data.jobs.find(j=>signature(j)===editing.key&&editable(j));
+    const lost=editing&&!job;
+    if(!job)editing=null;
+    $('id').disabled=!!job;
+    $('cancel').hidden=!job;
+    $('start').textContent=job?'Сохранить изменения':'Начать поиск и бронирование';
+    const choices=job?data.orders.filter(o=>o.id===job.order.id):data.orders.filter(o=>!data.jobs.some(j=>j.order.id===o.id&&['search','sending','review'].includes(j.state)));
     showOrders(choices);
     $('id').replaceChildren(...choices.map(o=>new Option('№ '+o.number+' · '+statusOf(o)+' · '+o.name,o.id)));
     if(choices.some(o=>o.id===old?.id))$('id').value=old.id;
     $('form').hidden=!choices.length;
     select(JSON.stringify(old)!==JSON.stringify(selected()));
     $('msg').textContent=!data.ready?'Запуск недоступен. '+(data.problem||'Ждём сверки с Ozon.'):!choices.length?'Нет доступных поставок для нового поиска.':'Список обновлён '+date(data.sync)+' ЕКБ';
+    if(job&&data.ready)$('msg').textContent='Редактирование поиска № '+job.order.number+'. До сохранения поиск продолжается по прежним условиям.';
+    if(lost){$('move').checked=false;$('msg').textContent='Статус или условия изменились. Правки не сохранены. Текущий статус указан в карточке поиска.';}
     $('jobs').replaceChildren();
     if(!data.jobs.length)$('jobs').textContent='Поисков пока нет';
     for(const j of data.jobs){
@@ -105,10 +132,14 @@ window.PultBooking=(()=>{
             setTimeout(()=>notice.remove(),remaining);
           }
         }else if(notes[j.note])line('p',notes[j.note]);
+        if(!editing&&data.ready&&editable(j)){
+          const change=line('button','Редактировать');
+          change.type='button';change.className='button';change.onclick=()=>edit(j);
+        }
         const stop=line('button','Остановить');stop.className='button';
         stop.onclick=()=>load({action:'stop',id:j.id});
       }
-      if(j.state==='expired'&&data.ready&&choices.some(x=>x.id===o.id)&&
+      if(!editing&&j.state==='expired'&&data.ready&&choices.some(x=>x.id===o.id)&&
          data.jobs.find(x=>x.order.id===o.id)===j){
         const nextDay=new Date(Date.parse(j.lastDay||j.day)+86400000).toISOString().slice(0,10);
         const current=choices.find(x=>x.id===o.id);
@@ -140,20 +171,29 @@ window.PultBooking=(()=>{
     $('jobs').querySelectorAll('button').forEach(x=>x.disabled=true);
     try{
       const next=await req(body,current);
-      if(current()){draw(next);if(body)$('move').checked=false;}
+      if(current()){
+        if(body)editing=null;
+        draw(next);
+        if(body?.action==='edit')$('msg').textContent='Изменения сохранены. Поиск продолжается.';
+        if(body)$('move').checked=false;}
     }catch(e){
-      if(n===seq){data=null;$('list')?.replaceChildren();$('form').hidden=true;$('jobs').replaceChildren();
+      if(n===seq){editing=null;data=null;$('list')?.replaceChildren();$('form').hidden=true;$('jobs').replaceChildren();
         $('msg').textContent=e.status===409?'Данные изменились. Нужна новая сверка.':body?'Результат запроса неизвестен. Сверяем статус.':'Не удалось обновить данные.';}
     }finally{if(n===seq){busy=false;$('start').disabled=!data?.ready;}}
   }
   function show(on){
-    clearInterval(timer);seq++;active=on;busy=false;data=null;
+    clearInterval(timer);seq++;active=on;editing=null;busy=false;data=null;
     $('list')?.replaceChildren();
     $('routes').replaceChildren();$('form').hidden=true;$('id').replaceChildren();$('jobs').replaceChildren();$('current').textContent='';$('msg').textContent='';
     if(on){load();timer=setInterval(()=>{if(!document.hidden)load()},30000)}
   }
   function mount(request,signed){
     req=request;session=signed;
+    const cancel=document.createElement('button');
+    cancel.id='bk-cancel';cancel.type='button';cancel.className='button';cancel.hidden=true;
+    cancel.textContent='Отменить правки';
+    cancel.onclick=()=>{if(!busy){editing=null;draw(data)}};
+    $('start').after(cancel);
     document.addEventListener('visibilitychange',()=>{if(active&&!document.hidden)load()});
     $('refresh').onclick=()=>load();
     $('id').onchange=()=>select(true);
@@ -175,7 +215,8 @@ window.PultBooking=(()=>{
       if(!(Date.parse(end)>Date.now())||$('from').value>=$('to').value){
         $('msg').textContent='Нужны будущий срок поиска и корректные часы приёмки.';return;
       }
-      load({action:'start',version:data.version,order:o.id,move:$('move').checked,day:$('day').value,lastDay:$('last').value||$('day').value,from:$('from').value,to:$('to').value,end});
+      if(editing&&!data.jobs.some(j=>signature(j)===editing.key&&editable(j))){draw(data);return}
+      load({...(editing?{action:'edit',id:editing.id}:{action:'start'}),version:data.version,order:o.id,move:$('move').checked,day:$('day').value,lastDay:$('last').value||$('day').value,from:$('from').value,to:$('to').value,end});
     };
     window.addEventListener('pult-session',()=>{if(active)show(true)});
     window.addEventListener('storage',e=>{if(active&&(!e.key||e.key==='pult-upravleniya:owner-session:v1'))show(true)});

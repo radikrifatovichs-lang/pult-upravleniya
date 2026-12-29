@@ -1,7 +1,7 @@
 (()=>{
   const root=document.getElementById('staff-access');
   const status=root.querySelector('[role=status]');
-  const titles={grant:'Доступ выдан',revoke:'Доступ отозван',cancel:'Остановлено при отзыве',start:'Поиск запущен',stop:'Поиск остановлен'};
+  const titles={grant:'Доступ выдан',revoke:'Доступ отозван',cancel:'Остановлено при отзыве',start:'Поиск запущен',edit:'Условия поиска изменены',stop:'Поиск остановлен'};
   const when=t=>new Date(t).toLocaleString('ru-RU',{timeZone:'Asia/Yekaterinburg',dateStyle:'short',timeStyle:'short'})+' ЕКБ';
   const list=root.querySelector('ul'),history=root.querySelector('ol');
   let version,busy=false,epoch=0;
