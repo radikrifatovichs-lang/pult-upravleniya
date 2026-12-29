@@ -49,7 +49,7 @@ window.PultFinanceReports=(()=>{
     return true;
    }
    state=result;let saved;try{saved=JSON.parse(localStorage.getItem('pult:finance:groups:'+id));}catch{}collapsed=new Set(result.report.groups.map((g,i)=>(Array.isArray(saved)?saved.includes(g.start+':'+g.end+':'+g.depth):g.collapsed)?i:null).filter(i=>i!==null));limit=100;loading=false;await reconcilePending(generation);if(generation===epoch)render();}
-  catch(e){if(generation!==epoch)return;loading=false;if(background)return false;render();message('Не удалось прочитать отчёт. '+(e.status===401?'Войди в аккаунт.':'Обнови раздел. Последний полученный отчёт сохранён на экране.'));}
+  catch(e){if(generation!==epoch)return;loading=false;if(background)return false;render();message('Не удалось прочитать отчёт. '+(e.status===401?'Войдите в аккаунт.':'Обновите раздел. Последний полученный отчёт сохранён на экране.'));}
  }
  async function reconcilePending(generation){
   if(!pending)return;const r=await api.request(undefined,'?request_id='+pending.request_id);if(generation!==epoch)return;
@@ -63,7 +63,7 @@ window.PultFinanceReports=(()=>{
   d.append(button('Закрыть',()=>d.close()));d.onclose=()=>d.remove();document.body.append(d);d.showModal();
  }
  async function edit(address,c){
-  if(pending){message('Предыдущее сохранение ещё не подтверждено. Нажми «Обновить отчёт»: повторная запись заблокирована.');return;}
+  if(pending){message('Предыдущее сохранение ещё не подтверждено. Нажмите «Обновить отчёт»: повторная запись заблокирована.');return;}
   const m=await model;if(state?.readonly||!m.editableSupplierCell(state.report,address)||version)return;
   const generation=epoch,d=node('dialog');d.className='wb-param-dialog finance-report-dialog';const form=node('form'),label=node('label','Значение'),input=node('input');
   const date=c?.format==='DATE'||c?.format==='DATE_TIME',numeric=typeof c?.v==='number'||/^(?:F|N|O|P|Q|R|U|V|W|X|Y|Z)\d+$/.test(address);input.type=date?'date':numeric?'number':'text';if(numeric&&!date)input.step='any';input.value=date&&typeof c?.v==='number'?new Date(Date.UTC(1899,11,30)+c.v*86400000).toISOString().slice(0,10):c?.v??'';input.maxLength=2000;label.append(input);
@@ -72,24 +72,24 @@ window.PultFinanceReports=(()=>{
   form.onsubmit=async event=>{event.preventDefault();if(pending||generation!==epoch)return;const value=date&&input.value?Math.round((Date.parse(input.value)-Date.UTC(1899,11,30))/86400000):numeric&&input.value!==''?Number(input.value):input.value;if(typeof value==='number'&&!Number.isFinite(value))return;
    const intent={operation:'supplier_edit',address,value,expected_revision:state.revision,request_id:crypto.randomUUID()};pending={request_id:intent.request_id};localStorage.setItem(pendingKey,JSON.stringify(pending));save.disabled=true;
    try{const result=await api.request(intent);if(generation!==epoch)return;if(!result.ok)throw Error('not_confirmed');const receipt=await api.request(undefined,'?request_id='+intent.request_id);if(!receipt.receipt||receipt.receipt.revision!==result.revision)throw Error('not_verified');pending=null;localStorage.removeItem(pendingKey);d.close();void refresh(id);}
-   catch(e){if(generation!==epoch)return;if(e.status===400||e.status===409){pending=null;localStorage.removeItem(pendingKey);status.textContent='Данные изменились или ввод не принят. Закрой форму и обнови отчёт.';}else status.textContent='Результат сохранения неизвестен. Повтор заблокирован; обнови отчёт для сверки квитанции.';}
+   catch(e){if(generation!==epoch)return;if(e.status===400||e.status===409){pending=null;localStorage.removeItem(pendingKey);status.textContent='Данные изменились или ввод не принят. Закройте форму и обновите отчёт.';}else status.textContent='Результат сохранения неизвестен. Повтор заблокирован; обновите отчёт для сверки квитанции.';}
   };
  }
  function addOrder(){
   if(state?.readonly)return;
-  if(pending||version){message('Сначала проверь предыдущее сохранение или вернись к текущей версии.');return;}
+  if(pending||version){message('Сначала проверьте предыдущее сохранение или вернитесь к текущей версии.');return;}
   const generation=epoch,d=node('dialog');d.className='wb-param-dialog finance-report-dialog';const form=node('form'),fields={};form.append(node('h2','Новый заказ · СС RANAN KGS'));
   for(const [key,title,type] of [['article','Артикул','text'],['supplier','Поставщик (необязательно)','text'],['quantity','Количество, шт.','number'],['unit_kgs','Цена за штуку, сом','number']]){const label=node('label',title),input=node('input');input.name=key;input.type=type;input.required=key!=='supplier';if(type==='number'){input.min=key==='quantity'?'1':'0';input.step=key==='quantity'?'1':'.01';}input.maxLength=key==='supplier'?500:200;fields[key]=input;label.append(input);form.append(label);}
   const status=node('p');status.setAttribute('role','status');const save=node('button','Добавить заказ');save.type='submit';save.className='button';form.append(node('p','Это запись для расчёта. Заказ поставщику и платежи не отправляются. Фактическую себестоимость можно подтвердить после ввода платежей и расходов.'),status,save,button('Отмена',()=>d.close()));d.append(form);document.body.append(d);d.onclose=()=>d.remove();d.showModal();
   form.onsubmit=async e=>{e.preventDefault();if(pending||generation!==epoch)return;const entry={article:fields.article.value.trim(),supplier:fields.supplier.value.trim(),quantity:Number(fields.quantity.value),unit_kgs:Number(fields.unit_kgs.value)},intent={operation:'supplier_add',entry,expected_revision:state.revision,request_id:crypto.randomUUID()};pending={request_id:intent.request_id};localStorage.setItem(pendingKey,JSON.stringify(pending));save.disabled=true;
    try{const result=await api.request(intent);if(generation!==epoch)return;if(!result.ok)throw Error('not_saved');const receipt=await api.request(undefined,'?request_id='+intent.request_id);if(receipt.receipt?.revision!==result.revision)throw Error('not_verified');pending=null;localStorage.removeItem(pendingKey);search=entry.article;d.close();void refresh(id);}
-   catch(error){if(generation!==epoch)return;if([400,409].includes(error.status)){pending=null;localStorage.removeItem(pendingKey);status.textContent='Запись не принята или версия изменилась. Обнови отчёт.';}else status.textContent='Результат неизвестен. Повтор заблокирован до проверки квитанции.';}
+   catch(error){if(generation!==epoch)return;if([400,409].includes(error.status)){pending=null;localStorage.removeItem(pendingKey);status.textContent='Запись не принята или версия изменилась. Обновите отчёт.';}else status.textContent='Результат неизвестен. Повтор заблокирован до проверки квитанции.';}
   };
  }
  function render(){
   const r=root();if(!r)return;r.replaceChildren();r.className='finance-reports';
   const h=node('div');h.className='finance-reports-heading';h.append(node('h1','Финансы '+(market==='ozon'?'Ozon':'WB')),button('Обновить отчёт',()=>refresh()));r.append(h);
-  if(!api?.hasSession()){r.append(node('p','Войди в аккаунт, чтобы открыть финансовые отчёты.'));return;}
+  if(!api?.hasSession()){r.append(node('p','Войдите в аккаунт, чтобы открыть финансовые отчёты.'));return;}
   const tabs=node('nav');tabs.className='finance-report-tabs';tabs.setAttribute('aria-label','Финансовые отчёты');
   for(const [key,title] of catalog){const b=button(title,()=>{search='';void refresh(key);});b.setAttribute('aria-pressed',String(id===key));tabs.append(b);}r.append(tabs);
   const p=node('p',loading?'Загружаем отчёт…':'');p.id='finance-reports-status';p.setAttribute('role','status');r.append(p);if(!state||state.report.id!==id)return;
@@ -111,7 +111,7 @@ window.PultFinanceReports=(()=>{
    r.append(box);
   }
   if(!mirrored&&state.native_finance?.length&&['dashboard','daily','weekly','pnl','articles'].includes(id)){
-   const last=state.native_finance.at(-1),box=node('section');box.className='finance-native';box.append(node('h3','Дневной финансовый расчёт WB · '+last.date),node('p','По отчётным датам WB, Москва. Начисления и история операций — отдельно от прогноза по заказам.'));
+   const last=state.native_finance.at(-1),box=node('section');box.className='finance-native';box.append(node('h3','Дневной финансовый расчёт WB · '+last.date),node('p','По отчётным датам WB, Москва. Начисления и история операций — отдельно от прогноза прибыли по заказам.'));
    const values=node('dl');values.className='finance-native-values';for(const [label,value] of [['Продажи, шт.',last.sales],['Возвраты, шт.',last.returns],['Себестоимость, ₽',last.fields.cost===null?null:last.fields.cost/100],['Чистая прибыль, ₽',last.fields.net===null?null:last.fields.net/100]]){const pair=node('div');pair.append(node('dt',label),node('dd',value===null?'нет данных':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(value)));values.append(pair);}box.append(values);
    if(last.gaps.length)box.append(node('p',last.gaps.join('; ')));
    const detail=node('details');detail.append(node('summary','Расходы и данные по дням'));const table=node('table');table.className='finance-native-table';const head=table.createTHead().insertRow();for(const x of ['Дата','Продажи','Возвраты','Реклама, ₽','Операционные расходы, ₽','Прибыль, ₽'])head.append(node('th',x));const body=table.createTBody();for(const d of [...state.native_finance].reverse()){const tr=body.insertRow();for(const x of [d.date,d.sales,d.returns,...['ads','operations','net'].map(k=>d.fields[k]===null?'нет данных':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(d.fields[k]/100))])tr.insertCell().textContent=x;}const scroll=node('div');scroll.className='finance-report-scroll';scroll.append(table);detail.append(scroll);box.append(detail,node('small',last.source+' · получено '+when(state.facts_observed_at)));r.append(box);

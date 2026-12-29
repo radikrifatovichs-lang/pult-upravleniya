@@ -207,6 +207,65 @@ window.PultMarketTests = (() => {
     if (!rows.length || rows.some((r,i)=>i && r.start<rows[i-1].end)) return null;
     return rows.reduce((sum,r)=>sum+r.views,0);
   }
+  function measurement(doc,key) {
+        const reports = doc.statistics.filter(r=>r.photo_attribution_verified === true &&
+          r.granularity === 'INTERVAL' && r.simulated !== true && r.rows.some(x=>x.variant===key));
+        const scope = doc.ad_scope?.sizes_by_sku;
+        const groups = new Map();
+        for (const report of reports) {
+          const ids = report.size_skus;
+          const group = Array.isArray(ids) && ids.length ? [...ids].sort().join(',') : '';
+          if (!groups.has(group)) groups.set(group, []);
+          groups.get(group).push(report);
+        }
+        // The latest cumulative interval report describes a single variant and ad composition.
+        const currentGroup = scope && Object.keys(scope).length > 1 && !['stopped','completed'].includes(doc.status)
+          ? Object.keys(scope).sort().join(',') : [...groups.keys()].at(-1) || '';
+        const continued = {"ozon-6603001327-20270105": ["B", "2026-12-27T05:43:00+00:00", 24, 2], "ozon-6603001350-20261226": ["A", "2026-12-27T05:58:00+00:00", 243, 14], "ozon-6603001533-20261226": ["A", "2026-12-27T05:29:00+00:00", 313, 21]}[doc.id];
+        const join = continued && continued[0]===key;
+        const previous = join && groups.get('')?.slice().reverse().find(r=>r.rows.at(-1)?.end===continued[1]);
+        const priorRows = previous ? previous.rows.filter(r=>r.variant===key) : [];
+        const merge = join && confirmedViews(previous?[previous]:[],key)===continued[2] &&
+          priorRows.reduce((n,r)=>n+r.clicks,0)===continued[3];
+        function read(group=currentGroup,current=true) {
+          const batch = groups.get(group) || [];
+          const report = batch.at(-1);
+          const combine = current && merge && group;
+          const rows = [...(combine ? priorRows : []), ...(report?.rows || [])].filter(r=>r.variant===key).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+          const seen = combine ? confirmedViews(report ? [previous,report] : [previous],key) : confirmedViews(group ? (report ? [report] : []) : batch,key);
+          return {combine,rows,seen};
+        }
+        return {groups,scope,merge,currentGroup,read};
+  }
+  function progressSummary(doc,events,wb) {
+    const variants=Object.entries(doc.plan.variants);
+    const key=wb ? doc.events.filter(e=>e.simulated===false&&e.display_confirmed===true&&['measurement_start','switch'].includes(e.type)&&Number.isFinite(Date.parse(e.actual_at))).sort((a,b)=>Date.parse(a.actual_at)-Date.parse(b.actual_at)).at(-1)?.variant : events.at(-1)?.variant;
+    let tested=0, current;
+    for(const [id,v] of variants){
+      const target=v.min_impressions ?? doc.plan.impression_limit_per_photo;
+      if(!Number.isSafeInteger(target)||target<=0)return null;
+      const m=wb ? {seen:v.result?.ad_impressions_verified===true?v.result.views:null,rows:[v.result]} : measurement(doc,id).read();
+      const seen=Number.isSafeInteger(m.seen)&&m.seen>=0?m.seen:null;
+      if(seen!==null&&seen>=target)tested++;
+      if(id===key)current={letter:v.letter||id,seen,target,end:m.rows.at(-1)?.end};
+    }
+    const block=el('span');
+    block.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:5px 0;font-size:14px';
+    block.append(el('strong','Протестировано '+tested+' из '+variants.length+' · Осталось '+(variants.length-tested)));
+    if(current){
+      const {letter,seen,target,end}=current;
+      const label='Фото '+letter;
+      block.append(el('span',label+' · '+(seen===null?'ожидаем замер':num(seen)+' из '+num(target)+' показов')));
+      if(seen!==null){
+        const bar=el('progress');bar.max=target;bar.value=Math.min(seen,target);
+        bar.style.cssText='width:104px;accent-color:#105d4c;margin:0';
+        bar.setAttribute('aria-label','Показы текущего фото');
+        block.append(bar,el('span',seen<target?'До порога ещё '+num(target-seen):'Порог достигнут'));
+        if(Number.isFinite(Date.parse(end)))block.append(el('span','Данные по '+date(end)+' ЕКБ'));
+      }
+    }
+    return block;
+  }
   function card(doc, current, numbers, editable) {
     const events = doc.events.filter(e => e.simulated !== true && e.actual_at &&
       ((e.type === 'switch' && e.display_confirmed === true) || (e.type === 'measurement_start' && e.confirmed === true)))
@@ -275,6 +334,10 @@ window.PultMarketTests = (() => {
     copy.append(numNode,' · Тест: ',stateNode);
     titleNode.style.display='block';copy.append(titleNode);
     if(early(doc))copy.append(el('small','Причина — '+(doc.stop_reason||doc.early_reason||'не указана')));
+    if(!done && threshold && category(doc)==='running'){
+      const summary=progressSummary(doc,events,wb);
+      if(summary)copy.append(summary);
+    }
     const ads=doc.linked_ads||[];
     for(const ad of ads)copy.append(el('small','Реклама: '+adLabel(ad,wb)));
     if(!ads.length)copy.append(el('small','Кампания не подтверждена'));
@@ -328,30 +391,9 @@ window.PultMarketTests = (() => {
           continue;
         }
         box.append(el('h3',img.alt));
-        const reports = doc.statistics.filter(r=>r.photo_attribution_verified === true &&
-          r.granularity === 'INTERVAL' && r.simulated !== true && r.rows.some(x=>x.variant===key));
-        const scope = doc.ad_scope?.sizes_by_sku;
-        const groups = new Map();
-        for (const report of reports) {
-          const ids = report.size_skus;
-          const group = Array.isArray(ids) && ids.length ? [...ids].sort().join(',') : '';
-          if (!groups.has(group)) groups.set(group, []);
-          groups.get(group).push(report);
-        }
-        // The latest cumulative interval report describes a single variant and ad composition.
-        const currentGroup = scope && Object.keys(scope).length > 1 && !['stopped','completed'].includes(doc.status)
-          ? Object.keys(scope).sort().join(',') : [...groups.keys()].at(-1) || '';
-        const continued = {"ozon-6603001327-20270105": ["B", "2026-12-27T05:43:00+00:00", 24, 2], "ozon-6603001350-20261226": ["A", "2026-12-27T05:58:00+00:00", 243, 14], "ozon-6603001533-20261226": ["A", "2026-12-27T05:29:00+00:00", 313, 21]}[doc.id];
-        const join = continued && continued[0]===key;
-        const previous = join && groups.get('')?.slice().reverse().find(r=>r.rows.at(-1)?.end===continued[1]);
-        const priorRows = previous ? previous.rows.filter(r=>r.variant===key) : [];
-        const merge = join && confirmedViews(previous?[previous]:[],key)===continued[2] &&
-          priorRows.reduce((n,r)=>n+r.clicks,0)===continued[3];
+        const {groups,scope,merge,currentGroup,read}=measurement(doc,key);
         function results(target, group, current) {
-          const batch = groups.get(group) || [];
-          const report = batch.at(-1);
-          const combine = current && merge && group;
-          const rows = [...(combine ? priorRows : []), ...(report?.rows || [])].filter(r=>r.variant===key).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+          const {combine,rows,seen}=read(group,current);
           const start = group ? rows[0]?.start : events.find(e=>e.variant===key)?.actual_at;
           target.append(el('p','План '+date(v.planned_start)+' · Факт '+date(start)));
           if (group) target.append(el('p','Размеры замера: '+group.split(',').map(id=>scope?.[id] || 'SKU '+id).sort().join(', ')));
@@ -361,8 +403,7 @@ window.PultMarketTests = (() => {
           const views=sum('views'), clicks=sum('clicks'), spend=sum('expense');
           const metrics=el('dl');
           for(const [label,value] of Object.entries({'Показы':num(views),'Клики':num(clicks),'CTR, %':num(views>0 && clicks!=null?100*clicks/views:null),'Корзины':num(sum('carts')),'Прямые заказы':num(sum('direct_orders')),'Расход, ₽':num(spend),'CPC, ₽':num(clicks>0 && spend!=null?spend/clicks:null),'Период':valid?periodLabel(rows):'—'})) metrics.append(el('dt',label),el('dd',value));
-          if (threshold && current) addProgress(target,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,
-            combine ? confirmedViews(report ? [previous,report] : [previous],key) : confirmedViews(group ? (report ? [report] : []) : batch,key));
+          if (threshold && current) addProgress(target,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,seen);
           target.append(metrics);
         }
         results(box,currentGroup,true);
@@ -534,6 +575,11 @@ window.PultMarketTests = (() => {
       window.PultTraffic.wake();
     }
   return {mount(fetcher,session){window.PultTraffic?.subscribe((v,quiet)=>{if(quiet&&v.name==='tests'&&active&&signedIn())window.PultTraffic.live('tests',()=>refresh(null,true));});request=fetcher;signedIn=session;
+    // Only check for new revisions while the tests view is visible.
+    setInterval(()=>{
+      if(active && signedIn() && stamp && window.PultTraffic?.current().name==='tests')
+        window.PultTraffic.live('tests',()=>refresh(null,true));
+    },10000);
     document.getElementById('reload-tests').onclick=revisit;
     window.addEventListener('pult-session',revisit);
     window.addEventListener('storage',e=>{

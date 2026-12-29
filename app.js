@@ -641,7 +641,7 @@ function render() {
     const stale = Date.now() - Date.parse(apiReport.observed_at) > 75*60000;
     byId("source-status").textContent = "WB API · продажи и возвраты · обновлено " + rateUpdateFormat.format(new Date(apiReport.observed_at)) + " (Екатеринбург)" + (stale ? " · данные устарели" : "");
     document.querySelector("#overview-panel .profit h2").textContent = "Оценка по продажам до операционных расходов";
-    byId("coverage").textContent = apiGaps.length ? "Расчёт неполный: " + apiGaps.slice(0,3).join("; ") : "Оценка текущих продаж по нормативам · не прогноз по заказам и не итог реализации";
+    byId("coverage").textContent = apiGaps.length ? "Расчёт неполный: " + apiGaps.slice(0,3).join("; ") : "Оценка текущих продаж по нормативам · не прогноз прибыли по заказам и не итог реализации";
     byId("metric-details").hidden = false;
     byId("metric-details").textContent = "Выкупы: " + apiRows.reduce((a,r)=>a+r.quantity,0) + " · возвраты: " + apiRows.reduce((a,r)=>a+r.returns_quantity,0) + ". Себестоимость — по месяцам. Комиссия, логистика и эквайринг — нормативы по артикулам; реклама — день Москвы. Окончательная прибыль уточняется по отчётам реализации WB." + ' Операционные расходы здесь не вычитаются.';
     if (apiGaps.length) byId("metric-profit").textContent = "—";
@@ -649,7 +649,7 @@ function render() {
   if (useFinancial) {
     document.querySelector('#overview-panel .profit h2').textContent = 'Прибыль по продажам до операционных расходов';
     byId('source-status').textContent = 'Дневные отчёты реализации WB · день Москвы' + (salesReadAt ? ' · источник обновлён ' + rateUpdateFormat.format(salesReadAt) + ' (Екатеринбург)' : ' · ожидаем источник');
-    byId('coverage').textContent = count===days ? 'Продажи по отчёту реализации · не прогноз заказов · без повторного вычитания комиссии и эквайринга' : 'Отчёт получен за ' + count + ' из ' + days + ' дней. Полный итог пока не рассчитан.';
+    byId('coverage').textContent = count===days ? 'Продажи по отчёту реализации · не прогноз прибыли по заказам · без повторного вычитания комиссии и эквайринга' : 'Отчёт получен за ' + count + ' из ' + days + ' дней. Полный итог пока не рассчитан.';
     byId('metric-details').hidden = false;
     byId('metric-details').textContent = 'Выкупы: ' + selected.reduce((s,r)=>s+(r.quantity??0),0) + ' · возвраты: ' + selected.reduce((s,r)=>s+(r.returns_quantity??0),0) + '. Выручка и себестоимость — за вычетом возвратов. Комиссия включает эквайринг: он уже удержан из суммы к перечислению. Операционные расходы здесь не вычитаются. Фактическая чистая прибыль с ними — в разделе «Продажи». Начисления WB могут уточняться.';
   }
@@ -669,7 +669,7 @@ function render() {
     ? "Загрузите выдуманный пример или добавьте пробную запись."
     : "Проверьте выбранный период и состояние подключения.";
   byId("records-table").hidden = count === 0;
-  if (useApi) byId("journal-note").textContent = "Оценка по текущим продажам и возвратам. Это не прогноз по заказам. Прогноз прибыли по заказам этим экраном не рассчитывается.";
+  if (useApi) byId("journal-note").textContent = "Оценка по текущим продажам и возвратам. Это не прогноз прибыли по заказам. Прогноз прибыли по заказам этим экраном не рассчитывается.";
   if (useFinancial) byId('journal-note').textContent = 'Отчёт реализации WB и месячная себестоимость. Операционные расходы исключены; чистая прибыль с ними — в разделе «Продажи». Период — Москва.';
   if(readOwnerSession()){
     byId('metric-details').hidden=false;
@@ -686,24 +686,24 @@ let wbOrderForecastModel=null;
 import('./wb-order-forecast.mjs').then(m=>{wbOrderForecastModel=m;render();});
 function renderWBOrderForecast(start,end){
   const state=window.PultWBFinance?.state(),orders=window.PultOrders?.summary('wb',days===0?'today':String(days)),range={start,end};
-  const result=wbOrderForecastModel?.forecastWBOrders(state?.parameters,state?.order_forecast_source,orders?.history,range,orders?.snapshot?.advertising)??{net:null,lines:{},rows:[],days:[],gaps:['Загружаем прогноз по заказам…']};
-  document.querySelector('#overview-panel .profit h2').textContent='Прогноз по заказам до операционных расходов';
-  byId('overview-title').textContent='Прогноз по заказам Wildberries';
+  const result=wbOrderForecastModel?.forecastWBOrders(state?.parameters,state?.order_forecast_source,orders?.history,range,orders?.snapshot?.advertising)??{net:null,lines:{},rows:[],days:[],gaps:['Загружаем прогноз прибыли по заказам…']};
+  document.querySelector('#overview-panel .profit h2').textContent='Прогноз прибыли по заказам до операционных расходов';
+  byId('overview-title').textContent='Прогноз прибыли по заказам Wildberries';
   const mapping={profit:result.net,'revenue-before':result.lines.revenue,revenue:result.lines.buyer,commission:result.lines.commission,cost:result.lines.cost};
   for(const [key,value]of Object.entries(mapping))byId('metric-'+key).textContent=money(result.net===null?null:value);
   for(const [id,title]of [['revenue-before','Ожидаемая выручка до СПП'],['revenue','Ожидаемая выручка после СПП'],['cost','Себестоимость ожидаемых выкупов']])byId('metric-'+id).previousElementSibling.textContent=title;
   byId('metric-operations').closest('article').hidden=true;
-  byId('coverage').textContent=result.net===null?'Прогноз не рассчитан: '+result.gaps.slice(0,3).join('; '):'Ожидается '+new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(result.expected)+' продаж после возвратов · прогноз';
+  byId('coverage').textContent=result.net===null?'Прогноз прибыли не рассчитан: '+result.gaps.slice(0,3).join('; '):'Ожидается '+new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(result.expected)+' продаж после возвратов по прогнозу выкупа';
   byId('source-status').textContent='Заказы WB · день Москвы · '+(orders?.note??'ожидаем источник')+' · параметры таблицы '+(result.observed_at?rateUpdateFormat.format(new Date(result.observed_at)):'ещё не получены');
   byId('metric-details').hidden=false;
   const forecastExplanation='Заказы × процент выкупа каждого артикула из «ЮнитТехничкаРНП», с ограничением по уже известным отменам. Возвраты после выкупа оценены по последним 30 завершённым дням (при отсутствии выкупов — по той же категории, затем доступной истории артикула; выборка указана в разборе): выручка и себестоимость уменьшаются, обратная доставка учтена один раз. Выручка — по ценам заказов. Логистика уже включает невыкупы; второй раз не вычитается. Скидка СПП для налогов — по фактическому соотношению цен за 30 дней, при отсутствии истории — по ценам таблицы. Себестоимость — по месяцам, при пустом месяце берётся предыдущий. Некорректный резерв 100% выкупа заменён фактическим средним той же категории; связанная логистика пересчитана по тарифам доставки. Источник указан в разборе. Реклама — фактическая за московский день, хранение — дневной норматив. Налоги учтены. Операционные расходы исключены. Это прогнозная оценка; фактическая прибыль — в «Продажах».';
-  byId('metric-details').textContent='Прогноз по заказам с учётом выкупа, возвратов, рекламы и налогов. До операционных расходов. Фактическая прибыль — в разделе «Продажи».';
-  let detail=byId('wb-order-forecast-detail');if(!detail){detail=document.createElement('details');detail.id='wb-order-forecast-detail';byId('metric-details').after(detail);}detail.replaceChildren();const summary=document.createElement('summary');summary.textContent='Как рассчитан прогноз WB';detail.append(summary);const explanation=document.createElement('p');explanation.textContent=forecastExplanation;detail.append(explanation);
+  byId('metric-details').textContent='Прогноз прибыли по заказам с учётом выкупа, возвратов, рекламы и налогов. До операционных расходов. Фактическая прибыль — в разделе «Продажи».';
+  let detail=byId('wb-order-forecast-detail');if(!detail){detail=document.createElement('details');detail.id='wb-order-forecast-detail';byId('metric-details').after(detail);}detail.replaceChildren();const summary=document.createElement('summary');summary.textContent='Как рассчитан прогноз прибыли WB';detail.append(summary);const explanation=document.createElement('p');explanation.textContent=forecastExplanation;detail.append(explanation);
   const dl=document.createElement('dl');dl.className='profit-totals';for(const [key,label]of [['revenue','Ожидаемая выручка до СПП'],['commission','Комиссия WB'],['cost','Себестоимость ожидаемых выкупов'],['logistics','Логистика с невыкупами'],['acquiring','Эквайринг'],['tax','НДС и УСН'],['storage','Хранение — норматив'],['ads','Реклама — факт']]){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=money(result.net===null?null:result.lines[key]);dl.append(dt,dd);}detail.append(dl);
   if(result.rows.length){const scroll=document.createElement('div');scroll.className='wb-parameters-scroll';const table=document.createElement('table'),head=table.createTHead().insertRow();for(const title of ['Артикул','Заказы','Выкуп, %','Возвраты, %','Выборка выкупов','Ожидается после возвратов','Месяц себестоимости']){const th=document.createElement('th');th.textContent=title;head.append(th);}const body=table.createTBody();for(const r of result.rows){const tr=body.insertRow();for(const v of [r.article,r.quantity,r.buyout===undefined?'—':(r.buyout*100).toFixed(2)+(r.buyout_basis?.startsWith('category:')?' · '+r.buyout_basis.slice(9):''),r.return_rate===undefined?'—':(r.return_rate*100).toFixed(2),r.return_sample===undefined?'—':r.return_sample+(r.return_basis==='available_history'?' · история артикула':r.return_basis?.startsWith('category:')?' · '+r.return_basis.slice(9)+' · 30 дней':' · артикул · 30 дней'),r.expected.toFixed(2),r.cost_month??'—'])tr.insertCell().textContent=v;}scroll.append(table);detail.append(scroll);}
   const rows=result.days.map(d=>({date:d.date,profit:d.net,'revenue-before':result.net===null?null:d.lines.revenue,revenue:result.net===null?null:d.lines.buyer,commission:result.net===null?null:d.lines.commission,cost:result.net===null?null:d.lines.cost,operations:null}));
-  renderRows(rows,true);document.querySelector('#records-table thead th:nth-child(2)').textContent='Прогноз по заказам до операционных расходов';for(const cell of document.querySelectorAll('#records-table th,#records-table td'))if(cell.textContent==='Операционные расходы'||cell.dataset.label==='Операционные расходы')cell.hidden=true;
-  byId('records-table').hidden=!rows.length;byId('journal-note').textContent='Прогноз по заказам. Дни и статьи не заменяются фактической прибылью продаж.';
+  renderRows(rows,true);document.querySelector('#records-table thead th:nth-child(2)').textContent='Прогноз прибыли по заказам до операционных расходов';for(const cell of document.querySelectorAll('#records-table th,#records-table td'))if(cell.textContent==='Операционные расходы'||cell.dataset.label==='Операционные расходы')cell.hidden=true;
+  byId('records-table').hidden=!rows.length;byId('journal-note').textContent='Прогноз прибыли по заказам. Дни и статьи не заменяются фактической прибылью продаж.';
   const chartStart=shiftDate(end,-6),chart=wbOrderForecastModel?.forecastWBOrders(state?.parameters,state?.order_forecast_source,orders?.history,{start:chartStart,end},orders?.snapshot?.advertising);
   updateChart(chart?.net!==null?chart?.days.map(d=>({date:d.date,revenue:d.lines.buyer}))??[]:[],end);document.querySelector('#overview-panel .trend figcaption').textContent='Ожидаемая выручка после СПП за 7 дней';
 }
@@ -1504,7 +1504,7 @@ async function openRecovery(session) {
     recoveryForm.querySelector('[type="submit"]').disabled = false;
   } catch {
     if (attempt !== recoveryGeneration) return;
-    byId("recovery-error").textContent = "Ссылка недействительна или истекла. Закрой окно и запроси новую ссылку через «Создать или восстановить пароль».";
+    byId("recovery-error").textContent = "Ссылка недействительна или истекла. Закройте окно и запросите новую ссылку через «Создать или восстановить пароль».";
   }
 }
 byId("owner-recover").addEventListener("click", async () => {
@@ -1522,9 +1522,9 @@ byId("owner-recover").addEventListener("click", async () => {
       body:JSON.stringify({email:email.value.trim()}),
     });
     if (!response.ok) throw Error("recovery_failed");
-    if (attempt === ownerLoginGeneration) byId("owner-error").textContent = "Если адрес подключён к Пульту, на него придёт письмо. Открой ссылку и задай свой пароль. Проверь также папку «Спам».";
+    if (attempt === ownerLoginGeneration) byId("owner-error").textContent = "Если адрес подключён к Пульту, на него придёт письмо. Откройте ссылку и задайте свой пароль. Проверьте также папку «Спам».";
   } catch {
-    if (attempt === ownerLoginGeneration) byId("owner-error").textContent = "Не удалось запросить письмо. Проверь интернет и попробуй позже.";
+    if (attempt === ownerLoginGeneration) byId("owner-error").textContent = "Не удалось запросить письмо. Проверьте интернет и попробуйте позже.";
   } finally {button.disabled = false;}
 });
 recoveryForm.addEventListener("submit", async event => {
@@ -1551,7 +1551,7 @@ recoveryForm.addEventListener("submit", async event => {
     recoveryDialog.close();
     finishOwnerLogin(session);
   } catch {
-    if (attempt === recoveryGeneration) byId("recovery-error").textContent = "Не удалось подтвердить сохранение пароля. Попробуй войти с новым паролем; если не получится — запроси новую ссылку.";
+    if (attempt === recoveryGeneration) byId("recovery-error").textContent = "Не удалось подтвердить сохранение пароля. Попробуйте войти с новым паролем; если не получится — запросите новую ссылку.";
   } finally {
     recoveryForm.reset();
     if (attempt === recoveryGeneration) button.disabled = false;

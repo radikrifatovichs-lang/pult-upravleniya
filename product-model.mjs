@@ -56,7 +56,7 @@ export function productSales(market,snapshot,orders,article,range,now=Date.now()
 }
 export function productForecast(snapshot,orders,article,range,now=Date.now()){
  const o=selectArticleOrders('ozon',orders,article,range),spend=articleAds('ozon',orders,article,range,now),base=snapshot?.finance?.profit;
- if(!base||o.quantity===null)return {net:null,cost:null,ads:spend,reason:o.reason??'Нет параметров прогноза.'};
+ if(!base||o.quantity===null)return {net:null,cost:null,ads:spend,reason:o.reason??'Нет параметров прогноза прибыли.'};
  const inputs={...base,other_daily:0,monthly:Object.fromEntries(Object.keys(base.monthly??{}).map(k=>[k,{operating:0,payment:0,interest:0,payment_treatment:'expense'}]))};
  const result=forecastProfit(inputs,{rows:o.rows},range,spend===null?null:spend/100,now,orders?.campaign_orders??orders);
  return {net:result.net===null?null:Math.round(result.net*100),cost:result.net===null?null:Math.round(result.lines.cost*100),ads:spend,lines:result.lines,reason:result.gaps.join('; '),expected:result.expected};

@@ -77,7 +77,7 @@ export function forecastProfit(inputs,orders,range,ads,now=Date.now(),history=nu
  if(inputs.window.available_start>inputs.window.start)warnings.push('В месячном окне есть данные только с '+inputs.window.available_start);
  if(rows.some(r=>r.kind==='Плановый выкуп (допущение)'))warnings.push('Использован плановый процент, а не фактический выкуп. Автоматический переход на факт после '+inputs.buyout_policy.actual_not_before+' при наличии 30 дней истории.');
  if(rows.some(r=>r.kind&&r.kind!=='Артикул'&&r.kind!=='Плановый выкуп (допущение)'))warnings.push('При выборке меньше 10 завершённых покупок: группа, затем магазин; источник указан по каждому артикулу');
- warnings.push('Отменённые заказы исключены из ожидаемой выручки; их логистика оценена отдельно по доле отказов ПВЗ среди месячных отмен. Резерв прочих услуг основан на фактических начислениях; прогноз предварительный.');
+ warnings.push('Отменённые заказы исключены из ожидаемой выручки; их логистика оценена отдельно по доле отказов ПВЗ среди месячных отмен. Резерв прочих услуг основан на фактических начислениях; прогноз прибыли предварительный.');
  const expenses=Object.entries(lines).filter(([k])=>k!=='revenue').reduce((s,[,v])=>s+v,0);
  return {net:gaps.length?null:lines.revenue-expenses,subtotal:lines.revenue-expenses,gaps:[...new Set(gaps)],warnings,lines,rows,quantity,expected,days,observed_at:inputs.observed_at,window:inputs.window};
 }

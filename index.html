@@ -53,7 +53,7 @@
     <div class="view-toolbar">
       <button id="sections-toggle" type="button" aria-controls="sections-menu" aria-expanded="false">☰　Все разделы</button>
       <nav id="sections-menu" class="view-nav" aria-label="Разделы Пульта">
-        <button class="button" id="show-overview" aria-controls="overview-panel" aria-pressed="true" type="button">Прогноз по заказам</button>
+        <button class="button" id="show-overview" aria-controls="overview-panel" aria-pressed="true" type="button">Прогноз прибыли по заказам</button>
         <button class="button" id="show-sales" aria-controls="sales-panel" aria-pressed="false" type="button">Продажи</button>
         <button class="button" id="show-campaigns" aria-controls="campaigns-panel" aria-pressed="false" type="button">Кампании</button>
         <button class="button" id="show-parameters" aria-controls="wb-parameters-panel" aria-pressed="false" type="button">Параметры WB</button>
@@ -105,7 +105,7 @@
     </section>
     <section id="tests-panel" hidden><h1>А/Б тесты Ozon</h1><button type="button" class="button" id="reload-tests">Обновить</button><div id="tests-feed" aria-live="polite"></div></section>
     <section id="ozon-panel" aria-labelledby="ozon-title" hidden>
-      <div class="approvals-head"><div><div class="market"><span aria-hidden="true">O</span>Ozon</div><h1 id="ozon-title">Прогноз по заказам Ozon</h1><p id="ozon-subtitle"></p></div></div>
+      <div class="approvals-head"><div><div class="market"><span aria-hidden="true">O</span>Ozon</div><h1 id="ozon-title">Прогноз прибыли по заказам Ozon</h1><p id="ozon-subtitle"></p></div></div>
       <p id="ozon-status" class="campaign-note" role="status"></p>
       <div id="ozon-campaign-period" class="ozon-filters" hidden><label>С<input id="ozon-campaign-start" aria-label="Начало периода кампаний Ozon" type="date" required></label><label>По<input id="ozon-campaign-end" aria-label="Конец периода кампаний Ozon" type="date" required></label></div>
       <nav id="ozon-periods" class="campaign-lists" aria-label="Период Ozon">
@@ -148,7 +148,7 @@
     </section>
     <section id="approvals-panel" aria-labelledby="approvals-title" hidden>
       <div class="approvals-head">
-        <div><h1 id="approvals-title">Согласования</h1><p>Предложения Гермеса и твои решения — в одном месте.</p></div>
+        <div><h1 id="approvals-title">Согласования</h1><p>Предложения Гермеса и Ваши решения — в одном месте.</p></div>
         <button class="button button-quiet" id="approvals-refresh" type="button">Обновить</button>
       </div>
       <div class="approvals-layout">
@@ -365,7 +365,7 @@
   <dialog id="owner-dialog" aria-labelledby="owner-title">
     <form id="owner-form">
       <h2 id="owner-title">Войти в Пульт</h2>
-      <p>Войди один раз. Пульт запомнит вход на этом устройстве.</p>
+      <p>Войдите один раз. Пульт запомнит вход на этом устройстве.</p>
       <label>Электронная почта<input type="email" name="email" autocomplete="username" required></label>
       <label>Пароль Пульта<input type="password" name="password" autocomplete="current-password" required></label>
       <button class="button button-quiet" id="owner-recover" type="button">Создать или восстановить пароль</button>
@@ -397,9 +397,9 @@
   <dialog id="owner-recovery-dialog" aria-labelledby="recovery-title">
     <form id="owner-recovery-form">
       <h2 id="recovery-title">Задать пароль Пульта</h2>
-      <p>Придумай свой пароль — не короче 8 символов. После сохранения вход запомнится на этом устройстве.</p>
+      <p>Придумайте свой пароль — не короче 8 символов. После сохранения вход запомнится на этом устройстве.</p>
       <label>Новый пароль<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
-      <label>Повтори пароль<input type="password" name="confirm" autocomplete="new-password" minlength="8" required></label>
+      <label>Повторите пароль<input type="password" name="confirm" autocomplete="new-password" minlength="8" required></label>
       <p id="recovery-error" class="form-error" role="alert"></p>
       <div class="button-row dialog-actions">
         <button class="button button-outline" type="button" data-close>Отмена</button>

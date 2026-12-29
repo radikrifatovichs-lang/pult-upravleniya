@@ -12,8 +12,8 @@ export function validateWBOrderSource(s){
 export function forecastWBOrders(params,source,orders,range,advertising,now=Date.now(),article=null){
  const gaps=new Set(),lines=Object.fromEntries(['revenue','buyer','commission','cost','logistics','acquiring','tax','storage','ads'].map(k=>[k,0])),rows=[],days=[];
  const fail=reason=>({net:null,lines,rows,days,expected:null,gaps:[reason]});
- try{validateWBOrderSource(source);}catch{return fail('Параметры прогноза WB ещё не получены.');}
- const age=now-Date.parse(source.observed_at);if(age< -60000||age>26*3600000)return fail('Параметры прогноза WB устарели.');
+ try{validateWBOrderSource(source);}catch{return fail('Параметры прогноза прибыли WB ещё не получены.');}
+ const age=now-Date.parse(source.observed_at);if(age< -60000||age>26*3600000)return fail('Параметры прогноза прибыли WB устарели.');
  if(!params?.products||!params?.costs||!params?.settings||!orders?.complete||orders.period?.timezone!=='Europe/Moscow'||!Array.isArray(orders.rows)||orders.price_basis!=='seller_price_before_marketplace_subsidy')return fail('Полные заказы WB с ценами до СПП ещё не получены.');
  if(!num(Date.parse(orders.observed_at))||now-Date.parse(orders.observed_at)>75*60000||now<Date.parse(orders.observed_at)-60000)return fail('Заказы WB устарели.');
  if(!/^20\d\d-\d\d-\d\d$/.test(range?.start??'')||!/^20\d\d-\d\d-\d\d$/.test(range?.end??'')||!num(Date.parse(range.start))||!num(Date.parse(range.end))||range.start>range.end||range.start<orders.period.start||range.end>orders.period.end||Date.parse(range.end)-Date.parse(range.start)>61*DAY)return fail('Нет полного периода заказов WB.');

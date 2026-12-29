@@ -13,7 +13,7 @@ window.PultWBFinance=(()=>{
   const generation=epoch;loading=(async()=>{try{const s=await api.request();if(generation!==epoch||!api.hasSession())return false;
    if(quiet&&(saveIntent||!window.PultTraffic.idle()||!window.PultTraffic.current().finance||window.PultTraffic.same(state,s)))return false;
    const update=()=>{state=s;saveIntent=null;render();window.dispatchEvent(new Event('pult-wb-finance'));};
-   if(quiet)window.PultTraffic.stable(update);else update();return true;}catch{if(generation===epoch){status('Не удалось обновить. Показаны последние полученные данные. Не повторяй сохранение, пока результат не проверен.');}return false;}finally{if(generation===epoch)loading=null;}})();return loading;
+   if(quiet)window.PultTraffic.stable(update);else update();return true;}catch{if(generation===epoch){status('Не удалось обновить. Показаны последние полученные данные. Не повторяйте сохранение, пока результат не проверен.');}return false;}finally{if(generation===epoch)loading=null;}})();return loading;
  }
  function table(headers){const wrap=n('div');wrap.className='wb-parameters-scroll';const t=n('table');const thead=t.createTHead(),tr=thead.insertRow();headers.forEach(s=>{const h=n('th',s);h.scope='col';tr.append(h);});wrap.append(t);return {wrap,t,body:t.createTBody()};}
  function editCost(product){
@@ -22,10 +22,10 @@ window.PultWBFinance=(()=>{
   form.onsubmit=async e=>{e.preventDefault();const amount=Math.round(Number(value.value)*100);if(value.value===''||!Number.isSafeInteger(amount)||amount<0)return;const p=structuredClone(state.parameters);p.costs=p.costs.filter(x=>x.product_id!==product.product_id||x.month!==m.value);p.costs.push({product_id:product.product_id,month:m.value,value:amount,source:{kind:'owner_site',entered_at:new Date().toISOString()}});await save(p,error,submit,dialog);};dialog.showModal();
  }
  async function save(parameters,error,button,dialog){
-  if(saveIntent){error.textContent='Предыдущее сохранение требует сверки. Обнови параметры; повторная запись не отправлена.';return;}
+  if(saveIntent){error.textContent='Предыдущее сохранение требует сверки. Обновите параметры; повторная запись не отправлена.';return;}
   button.disabled=true;saveIntent={operation:'parameters_save',parameters,expected_revision:state.revision,request_id:crypto.randomUUID()};
   try{const answer=await api.request(saveIntent);if(!answer.ok)throw Error('not_saved');const s=await api.request();if(s.revision<answer.revision)throw Error('not_verified');state=s;saveIntent=null;dialog.close();render();window.dispatchEvent(new Event('pult-wb-finance'));}
-  catch(e){error.textContent=e.status===409?'Данные уже изменились. Закрой форму и обнови раздел.':'Исход сохранения проверяется. Не повторяй запись. Закрой форму и нажми «Обновить параметры».';button.disabled=true;}
+  catch(e){error.textContent=e.status===409?'Данные уже изменились. Закройте форму и обновите раздел.':'Исход сохранения проверяется. Не повторяйте запись. Закройте форму и нажмите «Обновить параметры».';button.disabled=true;}
  }
  function editSetting(key,product){
   const list=product?state.parameters.norms:state.parameters.settings,found=list.filter(x=>x.key===key&&(!product||x.product_id===product.product_id)).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0];
@@ -33,7 +33,7 @@ window.PultWBFinance=(()=>{
  }
  function render(){
   const r=root();if(!r)return;r.replaceChildren(n('h1','Параметры WB'));const message=n('p');message.id='wb-parameters-status';message.setAttribute('role','status');r.append(message);
-  if(!api?.hasSession()){message.textContent='Войди в Пульт для просмотра себестоимости и расходов.';return;}
+  if(!api?.hasSession()){message.textContent='Войдите в Пульт для просмотра себестоимости и расходов.';return;}
   const reload=n('button','Обновить параметры');reload.type='button';reload.onclick=()=>void refresh();r.append(reload);const operations=n('button','Операции WB · ПНЛ и ДДС');operations.type='button';operations.onclick=()=>window.PultWBOperations?.open();r.append(operations);
   if(!state){message.textContent='Загружаем параметры…';return;}
   message.textContent='Версия '+state.revision+' · данные доступны только после входа. Изменения сохраняются в истории.';

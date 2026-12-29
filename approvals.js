@@ -60,14 +60,14 @@ window.PultApprovals = (() => {
     if(item.status==="pending") {
       node.append(el("p","approval-deadline",expired(item)?"Гермесу нужно заново проверить предложение и подготовить новую версию.":"Ответить до "+time(item.expires_at)));
       const actions=el("div","approval-actions");
-      for(const [decision,label,cls] of [["approve","Делай","approval-approve"],["reject","Не делай","approval-reject"],["revise","Свой вариант","approval-revise"]]) {
+      for(const [decision,label,cls] of [["approve","Выполнить","approval-approve"],["reject","Отклонить","approval-reject"],["revise","Свой вариант","approval-revise"]]) {
         const b=button(label,cls,()=>decision==="revise"?openDraft(item,node):decide(item,decision));
         b.dataset.decision=decision;b.disabled=!mayAnswer(item);actions.append(b);
       }
-      node.append(actions,el("p","approval-hint","«Делай» разрешает только действие и значения из этой карточки."));
+      node.append(actions,el("p","approval-hint","Кнопка «Выполнить» разрешает только действие и значения из этой карточки."));
       if(drafts.has(item.id)) appendDraft(item,node);
     }
-    if(item.comment)node.append(el("h3","approval-action-title","Твой вариант"),el("p","approval-comment",item.comment));
+    if(item.comment)node.append(el("h3","approval-action-title","Ваш вариант"),el("p","approval-comment",item.comment));
     if(item.status==="approved")node.append(el("p","approval-receipt",needsRefresh?"Срок согласования истёк. Действие не начато; Гермес заново проверит предложение.":"Решение сохранено. Гермес ещё не начал выполнение."));
     if(item.status==="changes_requested")node.append(el("p","approval-receipt","Гермес подготовит новое предложение. Изменения ещё не разрешены."));
     if(item.status==="executing")node.append(el("p","approval-receipt","Гермес начал выполнение "+time(item.started_at)+". Ожидаем результат проверки."));
@@ -81,14 +81,14 @@ window.PultApprovals = (() => {
   }
   function appendDraft(item,node) {
     const form=el("form","approval-draft"),id="approval-comment-"+item.id;
-    const label=el("label","","Твои указания");label.htmlFor=id;
+    const label=el("label","","Ваши указания");label.htmlFor=id;
     const textarea=el("textarea");textarea.id=id;textarea.required=true;textarea.maxLength=4000;textarea.rows=4;
     textarea.value=drafts.get(item.id);textarea.disabled=!mayAnswer(item);
     textarea.placeholder="Что изменить в предложении?";
     textarea.addEventListener("input",()=>drafts.set(item.id,textarea.value));
     const submit=el("button","button button-primary","Передать вариант");submit.type="submit";submit.disabled=!mayAnswer(item);
     form.append(label,textarea,submit);
-    form.addEventListener("submit",event=>{event.preventDefault();if(!textarea.value.trim()){textarea.setCustomValidity("Напиши, что нужно изменить.");textarea.reportValidity();return;}textarea.setCustomValidity("");void decide(item,"revise",textarea.value.trim());});
+    form.addEventListener("submit",event=>{event.preventDefault();if(!textarea.value.trim()){textarea.setCustomValidity("Напишите, что нужно изменить.");textarea.reportValidity();return;}textarea.setCustomValidity("");void decide(item,"revise",textarea.value.trim());});
     textarea.addEventListener("input",()=>textarea.setCustomValidity(""));node.append(form);
   }
   function render() {
@@ -96,7 +96,7 @@ window.PultApprovals = (() => {
     const signed=api.hasSession() && !needsSignIn;
     if(!signed){cached=[];items=[];drafts.clear();ready=false;}
     $("approvals-refresh").disabled=loading||busy||!navigator.onLine||!signed;
-    $("approvals-status").textContent=!signed?"Для просмотра согласований войди через кнопку в шапке сайта.":
+    $("approvals-status").textContent=!signed?"Для просмотра согласований войдите через кнопку в шапке сайта.":
       !navigator.onLine?"Нет интернета. Решения недоступны до подключения и обновления.":message;
     $("approvals-status").classList.toggle("approval-error",signed && !ready && !loading);
     const pending=items.filter(item=>item.status==="pending"&&!expired(item));
@@ -111,7 +111,7 @@ window.PultApprovals = (() => {
     if(!signed)$("approvals-list").replaceChildren();
     else if(selected.length)$("approvals-list").replaceChildren(...selected.map(card));
     else $("approvals-list").replaceChildren(el("p","approval-empty",loading?"Загружаем согласования…":ready?
-      filter==="history"?"Здесь появятся отклонённые, выполненные и заменённые предложения. Показаны последние 200 записей истории.":"В этом разделе пока нет согласований. Новые предложения Гермеса появятся здесь.":"Нажми «Обновить», чтобы загрузить согласования."));
+      filter==="history"?"Здесь появятся отклонённые, выполненные и заменённые предложения. Показаны последние 200 записей истории.":"В этом разделе пока нет согласований. Новые предложения Гермеса появятся здесь.":"Нажмите «Обновить», чтобы загрузить согласования."));
   }
   let pendingLoad=null;
  function load(keepMessage){if(loading&&pendingLoad)return pendingLoad;const pending=performLoad(keepMessage);pendingLoad=pending;return pending.finally(()=>{if(pendingLoad===pending)pendingLoad=null;});}
@@ -141,8 +141,8 @@ window.PultApprovals = (() => {
       return true;
     }catch(error){
       if(attempt!==generation)return;
-      redraw=true;if([400,401,403].includes(error.status)){needsSignIn=true;cached=[];items=[];message="Войди в Пульт заново.";}
-      else message="Не удалось загрузить согласования. Нажми «Обновить». Ответы пока недоступны.";
+      redraw=true;if([400,401,403].includes(error.status)){needsSignIn=true;cached=[];items=[];message="Войдите в Пульт заново.";}
+      else message="Не удалось загрузить согласования. Нажмите «Обновить». Ответы пока недоступны.";
       return false;
     }finally{if(attempt===generation){loading=false;if(redraw){if(quiet)window.PultTraffic.stable(render);else{render();focusLinkedCard();}}}}
   }
@@ -153,13 +153,13 @@ window.PultApprovals = (() => {
       const data=await api.request({operation:"decide",id:item.id,content_hash:item.content_hash,decision,comment},()=>attempt===generation);
       if(attempt!==generation||!api.hasSession())return;
       cached=[];items=items.map(i=>i.id===item.id?data.item:i);drafts.delete(item.id);
-      message=decision==="approve"?"Решение сохранено. Ожидаем выполнения Гермесом.":decision==="reject"?"Решение сохранено. Предложение отклонено и перенесено в историю.":"Твой вариант сохранён. Ожидаем нового предложения.";
+      message=decision==="approve"?"Решение сохранено. Ожидаем выполнения Гермесом.":decision==="reject"?"Решение сохранено. Предложение отклонено и перенесено в историю.":"Ваш вариант сохранён. Ожидаем нового предложения.";
     }catch(error){
       if(attempt!==generation)return;
       ready=false;
-      if(error.status===409){busy=false;await load("Карточка изменилась или решение уже сохранено. Проверь актуальный результат.");return;}
+      if(error.status===409){busy=false;await load("Карточка изменилась или решение уже сохранено. Проверьте актуальный результат.");return;}
       if([400,401,403].includes(error.status))needsSignIn=true;
-      message="Ответ сервера не получен. Нажми «Обновить» и проверь решение перед повторной попыткой.";
+      message="Ответ сервера не получен. Нажмите «Обновить» и проверьте решение перед повторной попыткой.";
     }finally{if(attempt===generation){busy=false;render();}}
   }
   function focusLinkedCard() {
