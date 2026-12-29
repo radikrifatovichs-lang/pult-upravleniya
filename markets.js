@@ -73,7 +73,7 @@ window.PultMarkets=(()=>{
   if(!Number.isFinite(age)||age< -60000||age>26*3600000||!operationsReport?.operating_by_day)return {value:null,note:'Нет свежего журнала операций Ozon.'};
   let value=0;
   for(const [day,amount] of Object.entries(operationsReport.operating_by_day)){
-   if(day>=range.start&&day<=range.end)value+=amount;
+   if(day>=range.start&&day<=range.end){if(!Number.isFinite(amount))return {value:null,note:'Нет суммы операции Ozon.'};value+=amount;}
   }
   return {value,note:'По дате платежа · «РР_WBOY_OZON-3.5» → «Операции».'};
  }
@@ -146,15 +146,15 @@ window.PultMarkets=(()=>{
    $('ozon-note').textContent='Прогноз прибыли по заказам рассчитывается моделью сайта и не подменяет строку прибыли «Дневной (РНП)». Операционные расходы исключены. Фактическая прибыль по продажам с операционными расходами — в разделе «Продажи».';
   }else{
    let completeness=finance?window.PultFinanceCompleteness?.assess(finance,snapshot?.buyouts,r)??{ready:false,reason:'Полнота финансов ещё не подтверждена.'}:{ready:false,reason:actual?.reason??'Полнота финансов ещё не подтверждена.'};
+   if(period!=='today'&&completeness.ready&&snapshot.buyouts?.complete!==true)completeness={ready:false,reason:'Нет полного отчёта за период.'};
    if(period!=='today'&&completeness.ready&&Date.parse(snapshot?.buyouts?.observed_at)<Date.parse(r.end+'T00:00:00+03:00')+86400000)completeness={ready:false,reason:'Снимок получен до окончания дня.'};
    const result=salesProfit(finance,completeness,r,sum);
    const direct=available()&&!snapshot.buyouts_error?sellerTotals(snapshot.buyouts,r):null;
-   const unchecked=period!=='today'&&(!snapshot?.selfcheck?.checks?.ozon_weekly||!snapshot?.profit_proofs?.ozon);
-   const notice=unchecked?(snapshot?.selfcheck?.issues?.some(x=>x.includes('Недельная динамика · расхождение'))?'Обнаружены расхождения с таблицей Ozon2027 → Недельная динамика. ':'Данные с таблицей не сверены. Ozon2027 → Недельная динамика. '):'';
-   if(period!=='today')waitProfit=profitWait(snapshot,r,result.net);
-   const provisional=!!(direct&&unchecked&&completeness.ready&&Number.isFinite(result.net)&&waitProfit&&snapshot.selfcheck?.warnings?.includes('Ozon Seller API · предварительно без сверки с таблицей'));
-
-   const archive=!waitProfit&&!completeness.ready&&available()?archivedSales(snapshot,r):null;
+   const label=period==='today'?'':reconciliation(snapshot,r,result.net);
+   const provisional=!!(label&&label!=='Со сверкой'&&completeness.ready&&Number.isFinite(result.net));
+   const notice=label?'Ozon · '+label+' · «Ozon2027» → «Недельная динамика». ':'';
+   if(period!=='today'&&!Number.isFinite(result.net))waitProfit=result.netNote;
+   const archive=!completeness.ready&&available()?archivedSales(snapshot,r):null;
    if(reserveModule)reserve=backup(reserveModule.chooseSources({view,range:r,ready:completeness.ready,archive}),completeness.ready?{sales:sum(36),returns:sum(41),before:Math.round(sum(38)*100),buyer:Math.round(sum(39)*100)}:{});
    const {margin,net,netNote}=provisional?{...result,netNote:notice+result.netNote}:waitProfit?{margin:null,net:null,netNote:waitProfit}:result;
    metric(root,provisional?'Чистая прибыль · предварительно':'Чистая прибыль',rub(net),(completeness.ready&&!waitProfit?'Вычтены затраты продаж, налоги, реклама, общие расходы и проценты. ':'')+netNote);
@@ -170,7 +170,7 @@ window.PultMarkets=(()=>{
     metric(root,'К перечислению по начислениям',rub(direct[100]),'Ozon Seller API · до себестоимости и налогов');
     $('ozon-note').prepend(n('strong','Ozon Seller API · '+when(snapshot.buyouts.observed_at)+' ЕКБ. '));
    }
-   if(waitProfit&&!provisional)$('ozon-note').prepend(n('strong',waitProfit+' '));
+   if(waitProfit&&completeness.ready)$('ozon-note').prepend(n('strong',waitProfit+' '));
    if(notice)$('ozon-note').prepend(n('strong',notice));
    if(!completeness.ready)$('ozon-note').prepend(n('strong',completeness.reason+' Итог прибыли пока не подтверждён. '));
   }
@@ -328,9 +328,16 @@ window.PultMarkets=(()=>{
    return window.PultFinanceCompleteness.pending('Ozon',r,s?.profit_proofs?.ozon,s?.buyouts?.observed_at,
      Number.isFinite(net)&&!s?.buyouts_error&&s?.buyouts?.complete===true&&s?.selfcheck?.checks?.ozon_weekly===true);
  }
+ function reconciliation(s,r,net){
+   if(s?.selfcheck?.issues?.some(x=>x.includes('Недельная динамика · расхождение')))return 'Есть расхождения с таблицей';
+   const proof=s?.profit_proofs?.ozon;
+   return r.start===r.end&&proof?.day===r.end&&s?.selfcheck?.checks?.ozon_weekly===true&&
+     Date.parse(proof.source)===Date.parse(s?.buyouts?.observed_at)&&!profitWait(s,r,net)
+     ?'Со сверкой':'Без сверки с таблицей';
+ }
  function totalSales(data,r){
    const s=data?.snapshot;
-   const missing=reason=>({reason:profitWait(s,r,null)||reason});
+   const missing=reason=>({reason:'Ozon · '+reason});
    if(!s||s.buyouts_error)return missing('Ozon · нет подтверждённого отчёта.');
    const actual=window.PultFinanceActual.project(s.finance,s.buyouts,r);
    if(!actual.finance)return missing(actual.reason);
@@ -339,8 +346,12 @@ window.PultMarkets=(()=>{
    const sum=row=>{const vs=f.daily[row-25];return vs?.length===f.daily[0].length&&vs.every(Number.isFinite)?vs.reduce((a,b)=>a+b,0):null;};
    const cents=x=>Number.isFinite(x)?Math.round(x*100):null;
    const profit=salesProfit(f,check,r,sum,data.ledger??null);
-   const wait=profitWait(s,r,profit.net);
-   return {values:[cents(sum(38)),cents(sum(39)),sum(36),sum(41),wait?null:cents(profit.net)],reason:wait||(profit.net===null?profit.netNote:'')};
+   const closed=Date.parse(s.buyouts.observed_at)>=Date.parse(r.end+'T00:00:00+03:00')+86400000;
+   const net=closed&&s.buyouts.complete===true?cents(profit.net):null;
+   const label=reconciliation(s,r,net);
+   return {values:[cents(sum(38)),cents(sum(39)),sum(36),sum(41),net],label,
+     reason:'Ozon · '+label+(net===null?' · '+(!closed||!s.buyouts.complete?'Нет полного отчёта за закрытый период.':profit.netNote):'')};
+
  }
  return {wbProof:()=>chosen==='wb'?snapshot?.profit_proofs?.wb:null,totalSales,globalApprovals(){chosen='wb';generation++;loading=false;snapshot=null;render();},stockState:()=>chosen==='wb'?{data:snapshot?.stocks,error:snapshot?.stocks_error,buyouts:snapshot?.buyouts,buyouts_error:snapshot?.buyouts_error}:{},refresh:()=>view==='controls'?refreshControls():chosen==='ozon'&&view==='campaigns'?refreshCampaigns():load(),market:()=>chosen,mount(options){api=options;window.PultOzonActions?.mount({request:(body,current)=>api.action(body,current),canAct:()=>chosen==='ozon'&&api.hasSession()&&navigator.onLine&&!loading,refresh:()=>load()});try{chosen=localStorage.getItem(KEY)==='ozon'?'ozon':'wb';}catch{}
   if(location.hash.startsWith('#ozon/'))chosen='ozon';else if(/^#(tests|campaigns|approvals|sales|controls)/.test(location.hash))chosen='wb';

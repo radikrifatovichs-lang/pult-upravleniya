@@ -403,7 +403,9 @@ function renderTotal(){
   for(const button of panel.querySelectorAll('[data-span]'))button.setAttribute('aria-pressed',String(button.dataset.span===totalPeriod));
   const wb=totalWB(records,r), oz=window.PultMarkets.totalSales(totalOzon,r);
   const waitWB=salesPhase==='loading'?'WB · обновляем данные':wbWaiting(r,totalOzon?.snapshot?.profit_proofs?.wb??null);
-  if(waitWB&&wb)wb[4]=null;
+  const wbChecked=!!wb&&Number.isSafeInteger(wb[4])&&!waitWB&&start===end&&totalOzon?.snapshot?.profit_proofs?.wb?.day===end&&totalOzon.snapshot.profit_proofs.wb.net_minor===wb[4];
+  if(waitWB&&wb&&(!Number.isFinite(Date.parse(wbProfitStamp))||Date.parse(wbProfitStamp)>Date.now()+60000||Date.parse(wbProfitStamp)<Date.parse(end+'T00:00:00+03:00')+DAY||records.some(d=>d.date>=start&&d.date<=end&&!Array.isArray(d.gaps))))wb[4]=null;
+  const profitLabels=[wbChecked?'Со сверкой':'Без сверки с таблицей',oz.label,wbChecked&&oz.label==='Со сверкой'?'Со сверкой':'Без полной сверки с таблицей'];
   const rows=Array.from({length:5},(_,i)=>{
     const a=wb?.[i],b=oz.values?.[i];
     return [a,b,Number.isSafeInteger(a)&&Number.isSafeInteger(b)?a+b:null];
@@ -411,7 +413,7 @@ function renderTotal(){
   rows.splice(4,0,rows[2].map((v,i)=>Number.isSafeInteger(v)&&Number.isSafeInteger(rows[3][i])?v-rows[3][i]:null));
   const el=(tag,txt)=>{const node=document.createElement(tag);node.textContent=txt;return node;};
   const date=totalDate(start)+(end===start?'':' – '+totalDate(end))+' · Москва';
-  status.textContent=[date,waitWB,!wb&&salesPhase!=='loading'?(last?'WB · данные по '+totalDate(last):'WB · отчёт не получен'):'',totalLoading?'Загружаем Ozon…':oz.reason,rows[0][2]===null?'Общая выручка появится после подтверждения данных обеих площадок.':''].filter(Boolean).join(' · ');
+  status.textContent=[date,Number.isSafeInteger(wb?.[4])?'WB · '+profitLabels[0]:waitWB,!wb&&salesPhase!=='loading'?(last?'WB · данные по '+totalDate(last):'WB · отчёт не получен'):'',totalLoading?'Загружаем Ozon…':oz.reason,rows[0][2]===null?'Общая выручка появится после подтверждения данных обеих площадок.':''].filter(Boolean).join(' · ');
   if(!loading && wb && oz.values){
     totalDisplayOwner=session.user?.id;
     area.dataset.period=totalPeriod;
@@ -423,13 +425,13 @@ function renderTotal(){
   const labels=['Выручка до СПП','Выручка после СПП','Продано, шт.','Возвраты, шт.','После возвратов, шт.','Чистая прибыль'];
   const highlights=el('div','');highlights.className='ranan-kpis';
   for(const i of [0,4,5]){
-    const card=el('article','');card.append(el('span',labels[i]),el('strong',format(rows[i][2],i)));highlights.append(card);
+    const card=el('article','');card.append(el('span',labels[i]),el('strong',format(rows[i][2],i)));if(i===5&&Number.isSafeInteger(rows[i][2]))card.append(el('small',profitLabels[2]));highlights.append(card);
   }
   const table=el('table',''),head=table.createTHead().insertRow(),body=table.createTBody();
   for(const text of ['Показатель','Wildberries','Ozon','Итого RANAN'])head.append(el('th',text));
   rows.forEach((row,i)=>{
     const tr=body.insertRow();tr.append(el('th',labels[i]));
-    row.forEach((v,j)=>{const td=tr.insertCell();td.dataset.label=head.cells[j+1].textContent;td.textContent=format(v,i);});
+    row.forEach((v,j)=>{const td=tr.insertCell();td.dataset.label=head.cells[j+1].textContent;td.textContent=format(v,i);if(i===5&&Number.isSafeInteger(v)&&profitLabels[j])td.append(el('br',''),el('small',profitLabels[j]));});
   });
   area.append(highlights,table,el('p','Возвраты уже вычтены из выручки. Прочерк означает, что показатель не подтверждён.'),
     el('p','Данные источников · ЕКБ · WB '+totalStamp(salesReadAt)+' · Ozon '+totalStamp(totalOzon?.snapshot?.buyouts?.observed_at)));
