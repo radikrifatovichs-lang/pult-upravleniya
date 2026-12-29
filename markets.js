@@ -148,20 +148,30 @@ window.PultMarkets=(()=>{
    let completeness=finance?window.PultFinanceCompleteness?.assess(finance,snapshot?.buyouts,r)??{ready:false,reason:'Полнота финансов ещё не подтверждена.'}:{ready:false,reason:actual?.reason??'Полнота финансов ещё не подтверждена.'};
    if(period!=='today'&&completeness.ready&&Date.parse(snapshot?.buyouts?.observed_at)<Date.parse(r.end+'T00:00:00+03:00')+86400000)completeness={ready:false,reason:'Снимок получен до окончания дня.'};
    const result=salesProfit(finance,completeness,r,sum);
+   const direct=available()&&!snapshot.buyouts_error?sellerTotals(snapshot.buyouts,r):null;
+   const unchecked=period!=='today'&&(!snapshot?.selfcheck?.checks?.ozon_weekly||!snapshot?.profit_proofs?.ozon);
+   const notice=unchecked?(snapshot?.selfcheck?.issues?.some(x=>x.includes('Недельная динамика · расхождение'))?'Обнаружены расхождения с таблицей Ozon2027 → Недельная динамика. ':'Данные с таблицей не сверены. Ozon2027 → Недельная динамика. '):'';
    if(period!=='today')waitProfit=profitWait(snapshot,r,result.net);
+   const provisional=!!(direct&&unchecked&&completeness.ready&&Number.isFinite(result.net)&&waitProfit&&snapshot.selfcheck?.warnings?.includes('Ozon Seller API · предварительно без сверки с таблицей'));
+
    const archive=!waitProfit&&!completeness.ready&&available()?archivedSales(snapshot,r):null;
    if(reserveModule)reserve=backup(reserveModule.chooseSources({view,range:r,ready:completeness.ready,archive}),completeness.ready?{sales:sum(36),returns:sum(41),before:Math.round(sum(38)*100),buyer:Math.round(sum(39)*100)}:{});
-   const {margin,net,netNote}=waitProfit?{margin:null,net:null,netNote:waitProfit}:result;
-   metric(root,'Чистая прибыль',rub(net),(completeness.ready&&!waitProfit?'Вычтены затраты продаж, налоги, реклама, общие расходы и проценты. ':'')+netNote);
+   const {margin,net,netNote}=provisional?{...result,netNote:notice+result.netNote}:waitProfit?{margin:null,net:null,netNote:waitProfit}:result;
+   metric(root,provisional?'Чистая прибыль · предварительно':'Чистая прибыль',rub(net),(completeness.ready&&!waitProfit?'Вычтены затраты продаж, налоги, реклама, общие расходы и проценты. ':'')+netNote);
    if(archive){
     if(archive.net!==null)metric(root,'Чистая прибыль · архив',rub(archive.net),'Данные устарели. Начисления на '+when(archive.stamp)+' ЕКБ. Сумма может измениться.');
     for(const [label,row] of [['Выручка до СПП',38],['Выручка после СПП',39],['Комиссия Ozon',98],['Логистика',96],['Реклама по начислениям',106],['Себестоимость продаж',103],['Налоги',105],['Продажи, шт.',36],['Возвраты, шт.',41]]){
      metric(root,label+' · архив',label.endsWith('шт.')?num(archive.total(row)):rub(archive.total(row)),'Архив Ozon API · '+when(archive.stamp)+' ЕКБ');
     }
    }
-   for(const [label,row] of [['Маржа после рекламы и налогов',54],['Выручка до СПП',38],['Выручка после СПП',39],['Комиссия Ozon',98],['Логистика',96],['Реклама по начислениям',106],['Себестоимость продаж',103],['Налоги',105],['Продажи, шт.',36],['Возвраты, шт.',41]]){const value=!completeness.ready?null:row===54?margin:sum(row);metric(root,label,label.endsWith('шт.')?num(value):rub(value),label.startsWith('Маржа')?'Вычтены: себестоимость, комиссия, логистика, эквайринг, услуги Ozon, реклама и налоги.':null);if(row===103)metric(root,'Операционные расходы',rub(operating.value),operating.note);}
+   for(const [label,row] of [['Маржа после рекламы и налогов',54],['Выручка до СПП',38],['Выручка после СПП',39],['Комиссия Ozon',98],['Логистика',96],['Реклама по начислениям',106],['Себестоимость продаж',103],['Налоги',105],['Продажи, шт.',36],['Возвраты, шт.',41]]){const value=!completeness.ready?direct?.[row]??null:row===54?margin:sum(row);metric(root,label,label.endsWith('шт.')?num(value):rub(value),label.startsWith('Маржа')?'Вычтены: себестоимость, комиссия, логистика, эквайринг, услуги Ozon, реклама и налоги.':null);if(row===103)metric(root,'Операционные расходы',rub(operating.value),operating.note);}
    $('ozon-note').textContent='Продажи, возвраты и начисления — Ozon Seller API. Себестоимость и ставки налогов — «РР_WBOY_OZON-3.5», вкладка «Юнит»; операционные расходы — вкладка «Операции» по дате платежа. Прибыль предварительная: начисления могут уточняться. Для всех периодов используется один дневной расчёт, долг повторно не вычитается. «—» означает, что подтверждённых данных недостаточно.';
-   if(waitProfit)$('ozon-note').prepend(n('strong',waitProfit+' '));
+   if(direct){
+    metric(root,'К перечислению по начислениям',rub(direct[100]),'Ozon Seller API · до себестоимости и налогов');
+    $('ozon-note').prepend(n('strong','Ozon Seller API · '+when(snapshot.buyouts.observed_at)+' ЕКБ. '));
+   }
+   if(waitProfit&&!provisional)$('ozon-note').prepend(n('strong',waitProfit+' '));
+   if(notice)$('ozon-note').prepend(n('strong',notice));
    if(!completeness.ready)$('ozon-note').prepend(n('strong',completeness.reason+' Итог прибыли пока не подтверждён. '));
   }
   reserve?.draw(root);
@@ -291,6 +301,29 @@ window.PultMarkets=(()=>{
  }
  function reset(){operationsReport=null;marketAttempted=false;reserveCache?.clear();controlsSeq++;controlsBusy=false;controlsMessage='';window.PultOzonActions?.update(null);commands=[];generation++;loading=false;snapshot=null;message='';render();if(api.hasSession()&&window.PultTraffic.current().marketData)void load();}
  function select(m){if(!['wb','ozon'].includes(m))return;marketAttempted=false;controlsSeq++;controlsBusy=false;controlsMessage='';window.PultOzonActions?.update(null);commands=[];chosen=m;if(view==='total')view='sales';try{localStorage.setItem(KEY,m);}catch{}generation++;loading=false;snapshot=null;if(view==='approvals'&&m==='wb')view='overview';api.show(view);}
+ // Only independently reconciled Seller totals. No estimated unit cost, taxes or overhead.
+ function sellerTotals(b,r,now=Date.now()){
+  const age=now-Date.parse(b?.observed_at),start=Date.parse(r.start),end=Date.parse(r.end);
+  if(b?.market!=='ozon'||b.version!==1||b.complete!==true||b.period?.timezone!=='Europe/Moscow'||b.price_basis!=='seller_before_marketplace_discount'||!Array.isArray(b.rows)||!Array.isArray(b.days)||!(age>=-60000&&age<5400000)||!(end>=start&&end-start<=30*86400000)||r.start<b.period.start||r.end>b.period.end)return null;
+  const fields={38:'seller_minor',39:'buyer_minor',96:'logistics_minor',98:'commission_minor',106:'ads_minor',99:'acquiring_minor',100:'net_accrual_minor'};
+  const out={36:0,41:0},seen=new Set();
+  for(let t=start;t<=end;t+=86400000){
+   const day=new Date(t).toISOString().slice(0,10),ds=b.days.filter(d=>d.date===day),d=ds[0],f=d?.finance;
+   if(ds.length!==1||d.complete!==true||d.error||d.finance_error||f?.version!==1||f.net_accrual_minor!==d.net_accrual_minor||!Object.values(fields).every(k=>Number.isSafeInteger(f[k])))return null;
+   if(day<new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(now)&&Date.parse(b.observed_at)<t+21*3600000)return null;
+   let net=0;
+   for(const row of b.rows.filter(x=>x.date===day)){
+    const key=day+':'+row.product_id;
+    if(seen.has(key)||!/^\d+$/.test(row.product_id)||![row.sold_quantity,row.returned_quantity,row.sales_minor,row.returns_minor].every(v=>Number.isSafeInteger(v)&&v>=0)||row.net_minor!==row.sales_minor-row.returns_minor)return null;
+    seen.add(key);net+=row.net_minor;out[36]+=row.sold_quantity;out[41]+=row.returned_quantity;
+   }
+   if(net!==f.seller_minor)return null;
+   for(const [key,name] of Object.entries(fields))out[key]=(out[key]??0)+f[name];
+  }
+  if(!Object.values(out).every(Number.isSafeInteger))return null;
+  for(const key of Object.keys(fields))out[key]/=100;
+  return out;
+ }
  function profitWait(s,r,net){
    return window.PultFinanceCompleteness.pending('Ozon',r,s?.profit_proofs?.ozon,s?.buyouts?.observed_at,
      Number.isFinite(net)&&!s?.buyouts_error&&s?.buyouts?.complete===true&&s?.selfcheck?.checks?.ozon_weekly===true);

@@ -63,8 +63,9 @@ export function selectReserve(data,range,article='',history=null,now=Date.now())
   const last=rows.reduce((a,r)=>r.date>a?r.date:a,'');
   const result={days,last,unresolved,covered};
   for(const field of fields){
-   const total=covered&&matches.every(r=>Number.isFinite(r[field]))?
-    matches.reduce((s,r)=>s+r[field],0):null;
+   const included=field==='cost'?matches.filter(r=>!(r.id===''&&r.article===''&&r.sales===0&&r.returns===0&&r.cost===null)):matches;
+   const total=covered&&included.length>0&&included.every(r=>Number.isFinite(r[field]))?
+    included.reduce((s,r)=>s+r[field],0):null;
    const value=field==='spend'&&total!==null?Math.round(total*100):total;
    result[field]=Number.isSafeInteger(value)?value:null;
   }
