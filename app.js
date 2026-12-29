@@ -495,7 +495,6 @@ function showView(view) {
   }
   byId("ozon-panel").hidden = !ozon || combined || ['approvals','controls','financials','tests','booking'].includes(view);
   byId("market-controls").hidden = view !== "controls";
-  byId("update-app").hidden = view === "controls";
   byId("show-controls").setAttribute("aria-pressed",String(view === "controls"));
   byId("show-approvals").hidden = true;
   window.PultMarkets?.show(view);
@@ -1837,57 +1836,59 @@ function waitForAppActivation(worker) {
 const appWorkers = location.protocol !== "file:" && "serviceWorker" in navigator ? navigator.serviceWorker : null;
 const pageWorker = appWorkers?.controller;
 const registerAppWorker = () => appWorkers.register("./sw.js", { updateViaCache: "none" });
-if (appWorkers) registerAppWorker().catch(error => console.warn("Не удалось подготовить офлайн-версию приложения.", error));
+// A reload always starts the regular data loaders. Keep a consistent offline release.
+if (appWorkers) {
+  let edited = false;
+  document.addEventListener('input', () => { edited = true; }, true);
+  registerAppWorker().then(async registration => {
+    if (!pageWorker) return;
+    const worker = registration.installing ?? registration.waiting ?? registration.active;
+    if (!worker || worker === pageWorker) return;
+    await waitForAppActivation(worker);
+    if (edited || document.querySelector('dialog[open]') || document.hidden) return;
+    if (appWorkers.controller === worker) location.reload();
+  }).catch(error => console.warn('Не удалось проверить версию Пульта.', error));
+}
 
-async function checkAppUpdate() {
-  if (!appWorkers) return false;
-  const registration = await appWorkers.getRegistration() ?? await registerAppWorker();
-  await registration.update();
-  const worker = registration.installing ?? registration.waiting ?? registration.active;
-  if (!worker) throw new Error("No app version available");
-  if (worker === pageWorker && worker.state === "activated") return false;
-  await waitForAppActivation(worker);
-  return true;
-}
-async function refreshSiteData() {
-  if(!byId('total-panel').hidden){
-    if(!readOwnerSession())return false;
-    const ok=await refreshOwnerDashboard();
-    await totalPending;
-    return ok!==false && salesPhase==='ready' && !totalLoading && !!totalOzon?.snapshot;
+// In tests, handle the gesture even in standalone browsers without native pull-to-refresh.
+(() => {
+  const panel = byId('tests-panel'), status = byId('app-update-status');
+  const atTop = () => !panel.hidden && window.scrollY <= 0 && !document.querySelector('dialog[open]')
+    && (window.visualViewport?.scale ?? 1) === 1;
+  let start, ready = false, pulling = false;
+  function reset() {
+    start = null;
+    if (pulling) status.textContent = '';
+    ready = pulling = false;
   }
-  const results = await Promise.allSettled([
-    readOwnerSession() ? refreshOwnerDashboard() : source && authorized() ? refreshSheet() : Promise.resolve(true),
-    loadRates(),
-  ]);
-  // A completed dashboard request notifies the other sections about the current session.
-  // Await their shared requests instead of starting duplicate reads.
-  results.push(...await Promise.allSettled([
-    window.PultMarkets.refresh(), window.PultCampaigns.refresh(), window.PultApprovals.refresh(), window.PultOrders.refresh(),
-  ]));
-  return results.every(result => result.status === "fulfilled" && result.value !== false);
-}
-byId("update-app").addEventListener("click", async () => {
-  const button = byId("update-app"), status = byId("app-update-status");
-  if (!navigator.onLine) {
-    status.textContent = "Нет интернета. Подключитесь к сети и попробуйте снова.";
-    return;
-  }
-  button.disabled = true;
-  status.textContent = "Обновляем данные и проверяем версию приложения…";
-  const [data, app] = await Promise.allSettled([refreshSiteData(), checkAppUpdate()]);
-  if (app.status === "fulfilled" && app.value) {
-    status.textContent = "Открываем обновлённое приложение…";
+  document.addEventListener('touchstart', e => {
+    reset();
+    if (!atTop() || e.touches.length !== 1 || e.target.closest('input,textarea,select,[contenteditable],dialog')) return;
+    for (let node=e.target; node && node!==document.body; node=node.parentElement)
+      if (node.scrollTop > 0) return;
+    start = e.touches[0];
+  }, {passive:true});
+  document.addEventListener('touchmove', e => {
+    if (!start) return;
+    if (!atTop() || e.touches.length !== 1 || !e.cancelable) return reset();
+    const dx = e.touches[0].clientX - start.clientX, dy = e.touches[0].clientY - start.clientY;
+    if (dy <= 0 || Math.abs(dx) >= dy) return reset();
+    e.preventDefault();
+    pulling = true;
+    ready = dy >= 85;
+    status.textContent = ready ? 'Обновление при отпускании' : 'Ещё немного вниз для обновления';
+  }, {passive:false});
+  document.addEventListener('touchcancel', reset);
+  document.addEventListener('touchend', () => {
+    const reload = ready && atTop();
+    reset();
+    if (!reload) return;
+    if (!navigator.onLine) { status.textContent = 'Нет подключения к интернету.'; return; }
+    status.textContent = 'Обновляем данные…';
     location.reload();
-    return;
-  }
-  status.textContent = app.status === "rejected"
-    ? "Обновление данных завершено. Проверить новую версию приложения не удалось."
-    : data.status === "fulfilled" && data.value
-      ? "Данные обновлены. Установлена последняя версия приложения."
-      : "Обновление завершено. Часть данных недоступна — подробности в соответствующем разделе.";
-  button.disabled = false;
-});
+  });
+  window.addEventListener('hashchange', reset);
+})();
 
 window.addEventListener("hashchange", () => { const recovery = takeRecoveryCallback(); if (recovery) void openRecovery(recovery); });
 

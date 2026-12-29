@@ -64,11 +64,7 @@ window.PultTraffic=(()=>{
     const view=current;
     const valid=()=>view===current&&navigator.onLine&&!document.hidden;
     inflight.add(name);
-    Promise.resolve().then(()=>read(valid)).then(ok=>{
-      if(!valid()||ok===false)return;
-      const button=document.getElementById('update-app');
-      if(button&&ok===true)button.title='Последняя проверка · '+new Date().toLocaleTimeString('ru-RU',{timeZone:'Asia/Yekaterinburg'})+' ЕКБ';
-    }).catch(()=>{}).finally(()=>inflight.delete(name));
+    Promise.resolve().then(()=>read(valid)).catch(()=>{}).finally(()=>inflight.delete(name));
   }
   function view(name,market){
     const orders=['overview','sales','campaigns'].includes(name);

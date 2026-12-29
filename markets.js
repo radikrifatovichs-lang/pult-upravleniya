@@ -300,7 +300,7 @@ window.PultMarkets=(()=>{
   finally{if(controlsSeq===attempt){controlsBusy=false;render();}}
  }
  function reset(){operationsReport=null;marketAttempted=false;reserveCache?.clear();controlsSeq++;controlsBusy=false;controlsMessage='';window.PultOzonActions?.update(null);commands=[];generation++;loading=false;snapshot=null;message='';render();if(api.hasSession()&&window.PultTraffic.current().marketData)void load();}
- function select(m){if(!['wb','ozon'].includes(m))return;marketAttempted=false;controlsSeq++;controlsBusy=false;controlsMessage='';window.PultOzonActions?.update(null);commands=[];chosen=m;if(view==='total')view='sales';try{localStorage.setItem(KEY,m);}catch{}generation++;loading=false;snapshot=null;if(view==='approvals'&&m==='wb')view='overview';api.show(view);}
+ function select(m, destination){if(!['wb','ozon'].includes(m))return;marketAttempted=false;controlsSeq++;controlsBusy=false;controlsMessage='';window.PultOzonActions?.update(null);commands=[];chosen=m;if(view==='total')view='sales';try{localStorage.setItem(KEY,m);}catch{}generation++;loading=false;snapshot=null;if(view==='approvals'&&m==='wb')view='overview';api.show(destination ?? view);}
  // Only independently reconciled Seller totals. No estimated unit cost, taxes or overhead.
  function sellerTotals(b,r,now=Date.now()){
   const age=now-Date.parse(b?.observed_at),start=Date.parse(r.start),end=Date.parse(r.end);
@@ -355,6 +355,12 @@ window.PultMarkets=(()=>{
  }
  return {wbProof:()=>chosen==='wb'?snapshot?.profit_proofs?.wb:null,totalSales,globalApprovals(){chosen='wb';generation++;loading=false;snapshot=null;render();},stockState:()=>chosen==='wb'?{data:snapshot?.stocks,error:snapshot?.stocks_error,buyouts:snapshot?.buyouts,buyouts_error:snapshot?.buyouts_error}:{},refresh:()=>view==='controls'?refreshControls():chosen==='ozon'&&view==='campaigns'?refreshCampaigns():load(),market:()=>chosen,mount(options){api=options;window.PultOzonActions?.mount({request:(body,current)=>api.action(body,current),canAct:()=>chosen==='ozon'&&api.hasSession()&&navigator.onLine&&!loading,refresh:()=>load()});try{chosen=localStorage.getItem(KEY)==='ozon'?'ozon':'wb';}catch{}
   if(location.hash.startsWith('#ozon/'))chosen='ozon';else if(/^#(tests|campaigns|approvals|sales|controls)/.test(location.hash))chosen='wb';
+  window.addEventListener('hashchange',()=>{
+    if(location.hash!=='#tests' && location.hash!=='#ozon/tests')return;
+    const market=location.hash==='#tests'?'wb':'ozon';
+    if(chosen!==market)select(market,'tests');
+    else api.show('tests');
+  });
   for(const b of document.querySelectorAll('[data-market]'))b.addEventListener('click',()=>select(b.dataset.market));
   for(const id of ['ozon-campaign-start','ozon-campaign-end'])$(id).addEventListener('input',()=>{campaignStart=$('ozon-campaign-start').value;campaignEnd=$('ozon-campaign-end').value;render();});
   for(const b of document.querySelectorAll('[data-ozon-period]'))b.addEventListener('click',()=>{period=b.dataset.ozonPeriod;render();});

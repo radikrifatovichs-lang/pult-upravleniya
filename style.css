@@ -444,8 +444,6 @@ main.shell {padding-block:28px 56px}
 #sections-menu .button:before {content:"";width:18px;height:18px;flex:none;background:currentColor;mask:var(--symbol) center/contain no-repeat}
 #sections-menu button:hover {background:#f4f8f6}
 #sections-menu button[aria-pressed=true] {background:var(--soft);color:var(--accent);font-weight:700}
-#update-app {position:absolute;top:18px;right:calc(var(--edge) + 160px);padding:0 16px;min-height:40px;background:var(--accent);color:white;border-radius:8px;font-size:14px;font-weight:500}
-#update-app:before {content:"↻";margin-right:8px}
 main.shell h1 {font-size:clamp(26px,2.5vw,36px);letter-spacing:-.035em;line-height:1.16;font-weight:650;margin:0}
 main.shell .market {display:none}
 main.shell :is(.overview-head,.approvals-head,.finance-reports-heading) {align-items:start;margin-top:6px}
@@ -494,11 +492,9 @@ main.shell [data-sign=loss]{color:#ba3446}
   #sections-menu {position:static;width:100%;padding:8px;border:1px solid var(--line);border-radius:12px}
   #sections-toggle[aria-expanded=false]+#sections-menu {display:none}
   main.shell {padding-top:10px}
-  #update-app {position:static;margin-left:auto;float:right;min-height:36px}
   .view-toolbar {display:grid;grid-template-columns:1fr auto}
   #sections-toggle {text-align:left}
   #sections-menu {grid-area:2/1/3/-1}
-  #update-app {grid-area:1/2}
 }
 @media(max-width:760px) {
   :root {--edge:16px}
@@ -525,7 +521,6 @@ main.shell [data-sign=loss]{color:#ba3446}
 .topbar .market-switch button {border-radius:0;justify-content:center}
 main.shell .button-outline,.product-controls :is(input,select) {border-color:var(--line)}
 main.shell .button-outline:hover,#sections-toggle:hover {color:var(--accent)}
-#tests-panel #reload-tests {margin:14px 0;background:white;color:var(--accent);border-color:var(--line)}
 #tests-feed details {border-color:var(--line);border-radius:var(--round)}
 #tests-feed summary {color:var(--accent);line-height:1.6;overflow-wrap:anywhere}
 #tests-feed summary small,.test-photos dt {color:var(--muted)}
@@ -585,3 +580,5 @@ main.shell #ozon-periods button[aria-pressed=true] {background:var(--accent);col
 .topbar .market-switch button{flex:0 0 auto}
 .topbar .market-switch #show-total{flex-basis:100%;padding:6px}
 }
+
+html:has(#tests-panel:not([hidden])) { overscroll-behavior-y: contain; }

@@ -565,7 +565,7 @@ window.PultMarketTests = (() => {
         return row;
       }));
       applyTabs();
-    } catch (error) {if(current()&&[401,403].includes(error.status)&&error.message!=='session_changed'){clear();refreshing=false;feed().textContent='Нужен повторный вход в Пульт.';return;}if(current()&&!quiet) feed().textContent='Не удалось загрузить тесты. Нажмите «Обновить».';}
+    } catch (error) {if(current()&&[401,403].includes(error.status)&&error.message!=='session_changed'){clear();refreshing=false;feed().textContent='Нужен повторный вход в Пульт.';return;}if(current()&&!quiet) feed().textContent='Не удалось загрузить тесты. Можно перезагрузить страницу браузера.';}
     finally{if(quiet)checking=false;else if(generation===version)refreshing=false;}
   }
   function revisit(){
@@ -580,7 +580,6 @@ window.PultMarketTests = (() => {
       if(active && signedIn() && stamp && window.PultTraffic?.current().name==='tests')
         window.PultTraffic.live('tests',()=>refresh(null,true));
     },10000);
-    document.getElementById('reload-tests').onclick=revisit;
     window.addEventListener('pult-session',revisit);
     window.addEventListener('storage',e=>{
       if(!e.key||e.key==='pult-upravleniya:owner-session:v1'){

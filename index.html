@@ -63,7 +63,6 @@
         <button class="button" id="show-controls" aria-controls="market-controls" aria-pressed="false" type="button">На контроле</button>
         <button class="button" id="show-approvals" hidden aria-controls="approvals-panel" aria-pressed="false" type="button">Согласования <span id="approvals-count" class="approval-count" hidden></span></button>
       </nav>
-      <button class="button button-quiet" id="update-app" type="button">Обновить</button>
     </div>
     <p id="app-update-status" class="app-update-status" role="status"></p>
     <section id="wb-parameters-panel" hidden aria-label="Параметры WB"></section>
@@ -103,7 +102,7 @@
       </form>
       <h2>Поиск и результаты</h2><div id="bk-jobs" aria-live="polite"></div>
     </section>
-    <section id="tests-panel" hidden><h1>А/Б тесты Ozon</h1><button type="button" class="button" id="reload-tests">Обновить</button><div id="tests-feed" aria-live="polite"></div></section>
+    <section id="tests-panel" hidden><h1>А/Б тесты Ozon</h1><div id="tests-feed" aria-live="polite"></div></section>
     <section id="ozon-panel" aria-labelledby="ozon-title" hidden>
       <div class="approvals-head"><div><div class="market"><span aria-hidden="true">O</span>Ozon</div><h1 id="ozon-title">Прогноз прибыли по заказам Ozon</h1><p id="ozon-subtitle"></p></div></div>
       <p id="ozon-status" class="campaign-note" role="status"></p>
