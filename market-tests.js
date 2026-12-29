@@ -237,9 +237,40 @@ window.PultMarketTests = (() => {
         }
         return {groups,scope,merge,currentGroup,read};
   }
-  function progressSummary(doc,events,wb) {
+  function latestWB(doc) {
+    return doc.events.filter(e=>e.simulated===false && e.display_confirmed===true &&
+      ['measurement_start','switch'].includes(e.type) && Number.isFinite(Date.parse(e.actual_at)))
+      .sort((a,b)=>Date.parse(a.actual_at)-Date.parse(b.actual_at)).at(-1);
+  }
+  function previewWB(doc) {
+    const event=latestWB(doc), ads=doc.linked_ads||[];
+    if(!event || ads.length!==1 || ads[0].state!==9 || doc.stages)return;
+    const day=ads[0].daily, variant=doc.plan.variants[event.variant];
+    if(!day || !variant || !Number.isSafeInteger(day.views) || day.views<0)return;
+    const start=Date.parse(day.day+'T00:00:00+03:00'), at=Date.parse(day.at);
+    if(!(at>=start && at<start+86400000 && at>=Date.parse(event.actual_at)))return;
+    const target=variant.min_impressions ?? doc.plan.impression_limit_per_photo;
+    const result=variant.result;
+    const prior=result?.ad_impressions_verified===true && Number.isSafeInteger(result.views) &&
+      result.views>=0 && Date.parse(result.end)<=start ? result.views : null;
+    // A calendar-day total cannot be split at an intraday cover switch.
+    const countable=Date.parse(event.actual_at)<=start && (!result || prior!==null) &&
+      Number.isSafeInteger(target) && target>0;
+    return {key:event.variant,day,target,seen:countable?(prior??0)+day.views:null};
+  }
+  function previewBar(box,preview) {
+    const {seen,target}=preview;
+    if(seen===null)return;
+    const bar=el('progress');
+    bar.max=target;bar.value=Math.min(seen,target);
+    bar.style.cssText='width:104px;max-width:100%;accent-color:#105d4c;margin:0';
+    bar.setAttribute('aria-label','Предварительный прогресс по показам');
+    box.append(el('span','Предварительно · '+num(seen)+' из '+num(target)+' показов'),bar,
+      el('span',seen<target?'До порога ещё '+num(target-seen):'Порог набран по предварительным данным · ждём проверки'));
+  }
+  function progressSummary(doc,events,wb,preview) {
     const variants=Object.entries(doc.plan.variants);
-    const key=wb ? doc.events.filter(e=>e.simulated===false&&e.display_confirmed===true&&['measurement_start','switch'].includes(e.type)&&Number.isFinite(Date.parse(e.actual_at))).sort((a,b)=>Date.parse(a.actual_at)-Date.parse(b.actual_at)).at(-1)?.variant : events.at(-1)?.variant;
+    const key=wb ? latestWB(doc)?.variant : events.at(-1)?.variant;
     let tested=0, current;
     for(const [id,v] of variants){
       const target=v.min_impressions ?? doc.plan.impression_limit_per_photo;
@@ -255,6 +286,12 @@ window.PultMarketTests = (() => {
     if(current){
       const {letter,seen,target,end}=current;
       const label='Фото '+letter;
+      if(preview && preview.seen!==null){
+        block.append(el('span',label));
+        previewBar(block,preview);
+        if(seen!==null)block.append(el('span','Зачтено '+num(seen)));
+        return block;
+      }
       block.append(el('span',label+' · '+(seen===null?'цель '+num(target)+' показов · ожидаем замер':num(seen)+' из '+num(target)+' показов')));
       if(seen!==null){
         const bar=el('progress');bar.max=target;bar.value=Math.min(seen,target);
@@ -283,7 +320,8 @@ window.PultMarketTests = (() => {
     const timing = 'План '+planned+' · Факт '+actualText+' ЕКБ';
     headline.append(el('small',timing));
     row.append(headline, el('p',wb ? 'Артикул WB '+doc.plan.product.nm_id : 'SKU '+doc.plan.product.sku));
-    if (threshold) row.append(el('p','Смена фото по достижении порога рекламных показов, без привязки к суткам.'));
+    const preview=wb && threshold && category(doc)==='running' ? previewWB(doc) : null;
+    if (threshold) row.append(el('p',wb ? 'Фото меняется после проверки показов. Предварительные данные товара не входят в зачёт фото.' : 'Смена фото по достижении порога рекламных показов, без привязки к суткам.'));
     if (editable) {
       const form = el('form'), label = el('label','Порог показов на фото '), input = el('input');
       input.type = 'number'; input.min = '1'; input.step = '1'; input.required = true;
@@ -320,7 +358,7 @@ window.PultMarketTests = (() => {
       }
     }
     if (wb && !doc.stages && doc.method) row.append(el('p',doc.method));
-    if (wb && !doc.stages && doc.notes) row.append(el('p',doc.notes));
+    if (wb && !doc.stages && doc.notes) row.append(el('p',threshold ? doc.notes.replace(/Почасовой контроль до [^ ]+/g,'').trim() : doc.notes));
     const copy=el('span'), thumb=el('span');
     const [numNode,titleNode,stateNode,timeNode]=headline.children;
     headline.style.cssText='display:flex;align-items:center;gap:12px;overflow-wrap:anywhere';
@@ -335,7 +373,7 @@ window.PultMarketTests = (() => {
     titleNode.style.display='block';copy.append(titleNode);
     if(early(doc))copy.append(el('small','Причина — '+(doc.stop_reason||doc.early_reason||'не указана')));
     if(!done && threshold && category(doc)==='running'){
-      const summary=progressSummary(doc,events,wb);
+      const summary=progressSummary(doc,events,wb,preview);
       if(summary)copy.append(summary);
     }
     const ads=doc.linked_ads||[];
@@ -346,7 +384,7 @@ window.PultMarketTests = (() => {
         if(day)copy.append(el('small','Товар в кампании · '+day.day.split('-').reverse().join('.')+' МСК · показы '+num(day.views)+
           ' · клики '+num(day.clicks)+' · данные на '+date(day.at)+' ЕКБ · отдельно от результата фото'));
       }
-      if(!doc.plan.variants.A?.result && String(doc.notes||'').includes('Полные сутки МСК'))
+      if(/полн[^ ]* сут/i.test(doc.notes||''))
         copy.append(el('small','Зачёт по фото после полных суток с неизменной обложкой по Москве.'));
     }
     if(!ads.length)copy.append(el('small','Кампания не подтверждена'));
@@ -391,10 +429,23 @@ window.PultMarketTests = (() => {
                 box.append(el('strong','Лидер по CTR · '+pair(stage)));
               box.append(el('strong',pair(stage)+' · '+stage.method),wbMetrics(result));
             }
-          } else box.append(wbMetrics(v.result));
+          } else {
+            if(preview?.key===key){
+              const {day}=preview;
+              const panel=el('section');
+              panel.style.cssText='padding:10px;border-radius:10px;background:#edf8f4;overflow-wrap:anywhere;display:grid;gap:6px';
+              panel.append(el('strong','Предварительно · товар в кампании'),
+                el('small','Данные на '+date(day.at)+' ЕКБ'),
+                wbMetrics({...day,period:day.day.split('-').reverse().join('.')+' МСК'}));
+              if(preview.seen===null)panel.append(el('small','Данные за день нельзя целиком отнести к этому фото.'));
+              else previewBar(panel,preview);
+              box.append(panel,el('strong',v.result?'Подтверждено по фото':'Фото ожидает подтверждённого замера'));
+            }
+            if(v.result || preview?.key!==key)box.append(wbMetrics(v.result||{}));
+          }
           if (threshold) {
             box.append(el('p','Факт '+date(v.actual_start || events.find(e=>e.variant===key)?.actual_at)+' ЕКБ'));
-            addProgress(box,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,v.result?.ad_impressions_verified===true ? v.result.views : null);
+            if(v.result || preview?.key!==key)addProgress(box,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,v.result?.ad_impressions_verified===true ? v.result.views : null);
           }
           photos.append(box);
           continue;
