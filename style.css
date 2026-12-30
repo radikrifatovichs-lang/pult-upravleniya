@@ -581,7 +581,14 @@ main.shell #ozon-periods button[aria-pressed=true] {background:var(--accent);col
 .topbar .market-switch #show-total{flex-basis:100%;padding:6px}
 }
 
-html:has(#tests-panel:not([hidden])) { overscroll-behavior-y: contain; }
+html { overscroll-behavior-y: contain; }
+.app-update-status:not(:empty) {
+  position:fixed; top:calc(env(safe-area-inset-top, 0px) + 12px); left:50%;
+  transform:translateX(-50%); z-index:10000; pointer-events:none;
+  width:max-content; max-width:calc(100vw - 32px); text-align:center;
+  padding:10px 16px; margin:0; color:white; background:#105b4b;
+  border-radius:18px; box-shadow:0 4px 16px #0c302a26; font-weight:600;
+}
 
 /* Completed photo tests, visible while details are closed. */
 #tests-feed .archive-grid {

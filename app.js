@@ -1374,7 +1374,11 @@ async function refreshOwnerDashboard(newSession) {
     return await pending;
   } finally {
     if (ownerRefresh === pending) ownerRefresh = null;
-    window.dispatchEvent(new Event("pult-session"));
+    window.dispatchEvent(new CustomEvent("pult-session", {
+      detail: { dashboardOnly: !newSession && (readOwnerSession()?.access_token === session.access_token ||
+        window.PultTraffic.sameSession({ key: PULT_SESSION_KEY, oldValue: JSON.stringify(session),
+          newValue: JSON.stringify(readOwnerSession()) })) }
+    }));
   }
 }
 
@@ -1730,7 +1734,7 @@ byId("show-parameters").addEventListener("click", () => showView("parameters"));
 byId('show-booking').addEventListener('click',()=>showView('booking'));
 window.PultBooking.mount((body,current)=>requestOwnerQueue(body,current,'pult-booking'),()=>Boolean(readOwnerSession()));
 for(const section of ['prices','promotions'])byId('show-'+section).addEventListener('click',()=>showView(section));
-window.addEventListener('pult-session',()=>{if(!byId('pricing-panel').hidden)showView('overview')});
+window.addEventListener('pult-session',e=>{if(!e.detail?.dashboardOnly && !byId('pricing-panel').hidden)showView('overview')});
 byId('show-tests').addEventListener('click',()=>showView('tests'));
 window.PultMarketTests.mount((query,current,body)=>requestOwnerQueue(body,current,'pult-abtests'+query),()=>Boolean(readOwnerSession()));
 byId('show-financials').addEventListener('click',()=>showView('financials'));
@@ -1902,49 +1906,110 @@ if (appWorkers) {
     const worker = registration.installing ?? registration.waiting ?? registration.active;
     if (!worker || worker === pageWorker) return;
     await waitForAppActivation(worker);
-    if (edited || document.querySelector('dialog[open]') || document.hidden) return;
+    if (manualUpdate || edited || document.querySelector('dialog[open]') || document.hidden) return;
     if (appWorkers.controller === worker) location.reload();
   }).catch(error => console.warn('Не удалось проверить версию Пульта.', error));
 }
 
-// In tests, handle the gesture even in standalone browsers without native pull-to-refresh.
+// One manual refresh for the whole app. Never trigger a campaign scan or replay a form.
+let manualUpdate = false;
 (() => {
-  const panel = byId('tests-panel'), status = byId('app-update-status');
-  const atTop = () => !panel.hidden && window.scrollY <= 0 && !document.querySelector('dialog[open]')
-    && (window.visualViewport?.scale ?? 1) === 1;
-  let start, ready = false, pulling = false;
+  const status = byId('app-update-status');
+  const drafts = new Set();
+  let start, ready = false, pulling = false, hideTimer, revision = 0;
+  function monitorInput(e) {
+    revision++;
+    const el = e.target;
+    if (el.closest('dialog') || el.type === 'search') return;
+    if (el.matches('textarea,[contenteditable],input[type=number],input[type=file]') ||
+        el.closest('form')) drafts.add(el);
+  }
+  document.addEventListener('input', monitorInput, true);
+  document.addEventListener('change', monitorInput, true);
+  function unsafe() {
+    for (const el of drafts) {
+      if (!el.isConnected) { drafts.delete(el); continue; }
+      if (el.isContentEditable || el.tagName === 'SELECT' ||
+          (['checkbox','radio'].includes(el.type) ? el.checked !== el.defaultChecked :
+            el.value !== el.defaultValue)) return true;
+    }
+    return !!document.querySelector('dialog[open],form[aria-busy="true"],[contenteditable]:focus');
+  }
+  function show(text, temporary = false) {
+    clearTimeout(hideTimer);
+    status.textContent = text;
+    if (temporary) hideTimer = setTimeout(() => { status.textContent = ''; }, 4500);
+  }
+  const atTop = () => window.scrollY <= 0 && !document.hidden &&
+    !document.querySelector('dialog[open]') && (window.visualViewport?.scale ?? 1) === 1;
   function reset() {
     start = null;
-    if (pulling) status.textContent = '';
+    if (pulling) show('');
     ready = pulling = false;
+  }
+  async function refresh() {
+    if (manualUpdate) return;
+    if (unsafe()) return show('Есть несохранённые изменения. Обновление отложено.', true);
+    if (!navigator.onLine) return show('Нет связи. Сохранённые данные остаются на экране.', true);
+    manualUpdate = true;
+    const path = location.href, initial = revision;
+    show('Проверяем версию Пульта…');
+    let timeout;
+    try {
+      if (appWorkers) {
+        async function activate() {
+          const reg = (await appWorkers.getRegistration()) || await registerAppWorker();
+          if (!reg.installing && !reg.waiting) await reg.update();
+          const next = reg.installing || reg.waiting || reg.active;
+          if (!next) throw Error('Worker unavailable');
+          if (next.state !== 'activated') await waitForAppActivation(next);
+        }
+        await Promise.race([activate(), new Promise((_, reject) => {
+          timeout = setTimeout(() => reject(Error('Update timed out')), 24000);
+        })]);
+      }
+      if (!navigator.onLine || !atTop() || unsafe() || initial !== revision || path !== location.href) {
+        manualUpdate = false;
+        return show('Обновление прервано. Текущий экран сохранён.', true);
+      }
+      show('Обновляем сайт и данные…');
+      location.reload();
+    } catch {
+      manualUpdate = false;
+      show('Не удалось проверить версию. Текущий экран сохранён.', true);
+    } finally { clearTimeout(timeout); }
   }
   document.addEventListener('touchstart', e => {
     reset();
-    if (!atTop() || e.touches.length !== 1 || e.target.closest('input,textarea,select,[contenteditable],dialog')) return;
-    for (let node=e.target; node && node!==document.body; node=node.parentElement)
-      if (node.scrollTop > 0) return;
-    start = e.touches[0];
+    if (manualUpdate || !atTop() || e.touches.length !== 1 ||
+        e.target.closest('input,textarea,select,[contenteditable],dialog,iframe') ||
+        window.getSelection()?.toString()) return;
+    for (let el=e.target; el && el!==document.body; el=el.parentElement)
+      if (el.scrollTop > 0) return;
+    const t = e.touches[0];
+    start = {x:t.clientX,y:t.clientY,id:t.identifier};
   }, {passive:true});
   document.addEventListener('touchmove', e => {
     if (!start) return;
-    if (!atTop() || e.touches.length !== 1 || !e.cancelable) return reset();
-    const dx = e.touches[0].clientX - start.clientX, dy = e.touches[0].clientY - start.clientY;
-    if (dy <= 0 || Math.abs(dx) >= dy) return reset();
+    const t=e.touches[0];
+    if (!atTop() || e.touches.length !== 1 || t.identifier !== start.id || !e.cancelable) return reset();
+    const dx = Math.abs(t.clientX-start.x), dy = t.clientY-start.y;
+    if (dy<=0 || dx>=dy) return reset();
     e.preventDefault();
     pulling = true;
     ready = dy >= 85;
-    status.textContent = ready ? 'Обновление при отпускании' : 'Ещё немного вниз для обновления';
+    show(ready ? 'Обновление при отпускании' : 'Ещё немного вниз для обновления');
   }, {passive:false});
   document.addEventListener('touchcancel', reset);
-  document.addEventListener('touchend', () => {
-    const reload = ready && atTop();
+  document.addEventListener('touchend', e => {
+    const reload = ready && !e.touches.length && atTop();
     reset();
-    if (!reload) return;
-    if (!navigator.onLine) { status.textContent = 'Нет подключения к интернету.'; return; }
-    status.textContent = 'Обновляем данные…';
-    location.reload();
+    if (reload) void refresh();
   });
   window.addEventListener('hashchange', reset);
+  window.addEventListener('pageshow', e => {
+    if (e.persisted) { manualUpdate = false; reset(); show(''); }
+  });
 })();
 
 window.addEventListener("hashchange", () => { const recovery = takeRecoveryCallback(); if (recovery) void openRecovery(recovery); });
