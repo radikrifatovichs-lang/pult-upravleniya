@@ -601,3 +601,4 @@ html:has(#tests-panel:not([hidden])) { overscroll-behavior-y: contain; }
   background: #f2f5f4; display: grid; place-items: center;
 }
 .archive-grid b {font-size: 14px; color: var(--accent)}
+.archive-grid .archive-cell[data-current] {background:#e8f6f1;color:#105d4c}

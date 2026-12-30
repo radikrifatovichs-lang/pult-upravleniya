@@ -309,7 +309,7 @@ window.PultMarketTests = (() => {
     const views=sum('views'), clicks=sum('clicks'), spend=sum('expense');
     return {valid,sum,views,clicks,spend};
   }
-  function archiveGrid(doc,winner) {
+  function archiveGrid(doc,winner,currentKey,preview) {
     const grid=el('span');
     grid.className='archive-grid';
     grid.setAttribute('role','group');
@@ -321,6 +321,10 @@ window.PultMarketTests = (() => {
       const label=v.letter||key;
       if(winner?.key===key)cell.dataset.winner='yes';
       cell.append(el('strong',label+(winner?.key===key?' · '+winner.label.split(' · ')[0].replace(' по CTR',''):'')));
+      if(key===currentKey){
+        cell.dataset.current='yes';
+        cell.firstChild.textContent=label+' · Текущее';
+      }
       const img=el('img');
       const missing=()=>{
         const fallback=el('span','Нет фото');
@@ -343,7 +347,13 @@ window.PultMarketTests = (() => {
         for(const {stage,result} of v.rounds){
           cell.append(el('strong',pair(stage)));metrics(result||{});
         }
-      }else if(doc.market==='wb')metrics(v.result||{});
+      }else if(doc.market==='wb'){
+        if(v.result || preview?.key!==key || preview.seen===null)metrics(v.result||{});
+        if(preview?.key===key && preview.seen!==null){
+          cell.append(el('span',preview.day.day.split('-').reverse().join('.')+' МСК · предварительно'));
+          metrics(preview.day);
+        }
+      }
       else{
         metrics(intervalTotals(measurement(doc,key).read().rows));
       }
@@ -415,7 +425,7 @@ window.PultMarketTests = (() => {
     copy.style.cssText='flex:1;min-width:0;margin:0;line-height:1.45';
     thumb.style.cssText='flex:none;width:60px;height:80px;margin:0;background:#f1f5f4;border-radius:7px;overflow:hidden';
     const first=doc.plan.variants.A||Object.values(doc.plan.variants)[0];
-    if(!done&&first?.asset_sha256){
+    if(category(doc)==='planned'&&first?.asset_sha256){
       const img=el('img');img.alt='Первое фото';img.dataset.hash=first.asset_sha256;
       img.style.cssText='width:60px;height:80px;object-fit:contain';thumb.append(img);observer.observe(img);
     }else thumb.textContent='Нет фото';
@@ -449,9 +459,10 @@ window.PultMarketTests = (() => {
     copy.append(timeNode);
     const arrow=el('span','⌄');arrow.setAttribute('aria-hidden','true');arrow.style.margin='0';
     row.addEventListener('toggle',()=>arrow.textContent=row.open?'⌃':'⌄');
-    if(done){
+    if(category(doc)!=='planned'){
+      const currentKey=done?null:(wb?latestWB(doc):events.at(-1))?.variant;
       headline.style.flexWrap='wrap';
-      headline.replaceChildren(copy,arrow,archiveGrid(doc,winner));
+      headline.replaceChildren(copy,arrow,archiveGrid(doc,winner,currentKey,preview));
     }else headline.replaceChildren(thumb,copy,arrow);
     const photos = el('div'); photos.className = 'test-photos';
     row.append(photos);
@@ -571,7 +582,7 @@ window.PultMarketTests = (() => {
     if(market!=='ozon'||row.querySelector('form')||next.querySelector('form'))return false;
     const oldNodes=[...row.querySelectorAll('*')], fresh=[...next.querySelectorAll('*')];
     if(oldNodes.length!==fresh.length||oldNodes.some((n,i)=>n.tagName!==fresh[i].tagName||
-        n.dataset.control!==fresh[i].dataset.control||n.dataset.winner!==fresh[i].dataset.winner||n.dataset.hash!==fresh[i].dataset.hash||n.childElementCount!==fresh[i].childElementCount))return false;
+        n.dataset.current!==fresh[i].dataset.current||n.dataset.control!==fresh[i].dataset.control||n.dataset.winner!==fresh[i].dataset.winner||n.dataset.hash!==fresh[i].dataset.hash||n.childElementCount!==fresh[i].childElementCount))return false;
     fresh.forEach((n,i)=>{
       const old=oldNodes[i];
       if(n.tagName==='IMG'){observer.unobserve(n);return;}
