@@ -245,7 +245,7 @@ window.PultMarkets=(()=>{
   if(chosen==='wb')window.PultProducts?.snapshot('wb',snapshot);
   document.documentElement.dataset.marketTheme=chosen;
   const ozon=chosen==='ozon';$('show-overview').textContent='Прогноз прибыли по заказам';for(const b of document.querySelectorAll('[data-market]'))b.setAttribute('aria-pressed',String(view!=='total'&&chosen===b.dataset.market));
-  renderControls();if(!ozon||view==='controls'||view==='tests'||view==='booking'||view==='total')return;
+  renderControls();if(!ozon||view==='controls'||view==='prices'||view==='promotions'||view==='tests'||view==='booking'||view==='total')return;
   $('ozon-title').textContent=({overview:'Прогноз прибыли по заказам',sales:'Продажи',campaigns:'Кампании',approvals:'Согласования'}[view]??'Сводка')+' Ozon';
   $('ozon-subtitle').textContent=view==='campaigns'?'Результаты рекламы и действующий контроль кампаний.':'Показатели Ozon из отдельного источника.';
   $('ozon-status').textContent=!api.hasSession()?'Войдите в Пульт через кнопку в шапке сайта.':view==='campaigns'&&message?message:loading?'Загружаем Ozon…':snapshot?(view==='campaigns'?'Статусы кампаний: '+when(snapshot.campaigns_observed_at??snapshot.observed_at)+' · Статистика: '+when(snapshot.statistics_observed_at??snapshot.observed_at):'Обновлено: '+when(view==='sales'?snapshot.buyouts?.observed_at:snapshot.observed_at)):message||'Данные Ozon ещё не загружены.';
@@ -356,8 +356,10 @@ window.PultMarkets=(()=>{
 
  }
  return {wbProof:()=>chosen==='wb'?snapshot?.profit_proofs?.wb:null,totalSales,globalApprovals(){chosen='wb';generation++;loading=false;snapshot=null;render();},stockState:()=>chosen==='wb'?{data:snapshot?.stocks,error:snapshot?.stocks_error,buyouts:snapshot?.buyouts,buyouts_error:snapshot?.buyouts_error}:{},refresh:()=>view==='controls'?refreshControls():chosen==='ozon'&&view==='campaigns'?refreshCampaigns():load(),market:()=>chosen,mount(options){api=options;window.PultOzonActions?.mount({request:(body,current)=>api.action(body,current),canAct:()=>chosen==='ozon'&&api.hasSession()&&navigator.onLine&&!loading,refresh:()=>load()});try{chosen=localStorage.getItem(KEY)==='ozon'?'ozon':'wb';}catch{}
-  if(location.hash.startsWith('#ozon/'))chosen='ozon';else if(/^#(tests|campaigns|approvals|sales|controls)/.test(location.hash))chosen='wb';
+  if(location.hash.startsWith('#ozon/'))chosen='ozon';else if(/^#(prices|promotions|tests|campaigns|approvals|sales|controls)/.test(location.hash))chosen='wb';
   window.addEventListener('hashchange',()=>{
+    const pricingRoute=/^#(ozon[/])?(prices|promotions)$/.exec(location.hash);
+    if(pricingRoute)return select(pricingRoute[1]?'ozon':'wb',pricingRoute[2]);
     if(location.hash!=='#tests' && location.hash!=='#ozon/tests')return;
     const market=location.hash==='#tests'?'wb':'ozon';
     if(chosen!==market)select(market,'tests');
@@ -369,5 +371,5 @@ window.PultMarkets=(()=>{
   for(const b of document.querySelectorAll('[data-ozon-list]'))b.addEventListener('click',()=>{bucket=b.dataset.ozonList;render();});
   for(const id of ['ozon-search','ozon-payment'])$(id).addEventListener('input',render);
   window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(window.PultTraffic.sameSession(e))return;if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('pult-ozon-contract',render);window.addEventListener('pult-orders',()=>{if(view==='overview'||view==='campaigns')render();});window.addEventListener('pult-profit',()=>{if(view==='overview'||view==='sales')render();});window.addEventListener('offline',render);window.PultTraffic.subscribe((v,quiet)=>{if(v.marketData){if(quiet)window.PultTraffic.live('markets',background);else void load();}});
- },show(v){if(chosen==='ozon'&&loading&&v!==view){generation++;loading=false;}if(v!=='controls'){controlsSeq++;controlsBusy=false;controlsMessage='';}view=v;if(period==='month'&&view!=='sales')period='7';if(period==='today'&&!['overview','sales'].includes(view))period='1';render();},start(){const route=location.hash.slice(1).replace(/^ozon\//,'').split(/[/?&]/)[0];api.show(['total','overview','sales','campaigns','approvals','controls','parameters','financials','tests','booking'].includes(route)?route:'overview');}};
+ },show(v){if(chosen==='ozon'&&loading&&v!==view){generation++;loading=false;}if(v!=='controls'){controlsSeq++;controlsBusy=false;controlsMessage='';}view=v;if(period==='month'&&view!=='sales')period='7';if(period==='today'&&!['overview','sales'].includes(view))period='1';render();},start(){const route=location.hash.slice(1).replace(/^ozon\//,'').split(/[/?&]/)[0];api.show(['total','overview','sales','campaigns','approvals','controls','parameters','financials','tests','booking','prices','promotions'].includes(route)?route:'overview');}};
 })();

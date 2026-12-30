@@ -472,6 +472,8 @@ function showView(view) {
   byId('tests-panel').querySelector('h1').textContent = 'А/Б тесты ' + (testsMarket === 'ozon' ? 'Ozon' : 'Wildberries');
   byId('show-tests').setAttribute('aria-pressed', String(view === 'tests'));
   byId('tests-panel').hidden = view !== 'tests';
+  for(const section of ['prices','promotions'])byId('show-'+section).setAttribute('aria-pressed',String(section===view));
+  window.PriceView.show(view,testsMarket,(_,current)=>requestOwnerQueue(undefined,current,'pult-prices?market='+testsMarket));
   window.PultMarketTests.show(view === 'tests', testsMarket);
   byId('finance-reports-panel').hidden=view!=='financials';
   byId('show-financials').hidden=false;
@@ -496,7 +498,7 @@ function showView(view) {
     byId(name + "-panel").hidden = ozon || name !== view;
     byId("show-" + name).setAttribute("aria-pressed", String(name === view));
   }
-  byId("ozon-panel").hidden = !ozon || combined || ['approvals','controls','financials','tests','booking'].includes(view);
+  byId("ozon-panel").hidden = !ozon || combined || ['approvals','controls','financials','tests','booking','prices','promotions'].includes(view);
   byId("market-controls").hidden = view !== "controls";
   byId("show-controls").setAttribute("aria-pressed",String(view === "controls"));
   byId("show-approvals").hidden = true;
@@ -1687,6 +1689,8 @@ byId("show-sales").addEventListener("click", () => showSales(true));
 byId("show-parameters").addEventListener("click", () => showView("parameters"));
 byId('show-booking').addEventListener('click',()=>showView('booking'));
 window.PultBooking.mount((body,current)=>requestOwnerQueue(body,current,'pult-booking'),()=>Boolean(readOwnerSession()));
+for(const section of ['prices','promotions'])byId('show-'+section).addEventListener('click',()=>showView(section));
+window.addEventListener('pult-session',()=>{if(!byId('pricing-panel').hidden)showView('overview')});
 byId('show-tests').addEventListener('click',()=>showView('tests'));
 window.PultMarketTests.mount((query,current,body)=>requestOwnerQueue(body,current,'pult-abtests'+query),()=>Boolean(readOwnerSession()));
 byId('show-financials').addEventListener('click',()=>showView('financials'));

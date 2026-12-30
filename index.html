@@ -23,6 +23,9 @@
   <script src="campaigns.js" defer></script>
   <script src="booking.js" defer></script>
   <script src="staff.js" defer></script>
+  <link rel="stylesheet" href="pricing.css">
+  <script src="pricing.js" defer></script>
+  <script src="price-view.js" defer></script>
   <script src="market-tests.js" defer></script>
   <script src="ozon-management.js" defer></script>
   <script src="finance-completeness.js" defer></script>
@@ -58,6 +61,8 @@
         <button class="button" id="show-campaigns" aria-controls="campaigns-panel" aria-pressed="false" type="button">Кампании</button>
         <button class="button" id="show-parameters" aria-controls="wb-parameters-panel" aria-pressed="false" type="button">Параметры WB</button>
         <button type="button" class="button" id="show-booking" aria-controls="booking-panel" hidden>Поставки</button>
+        <button type="button" class="button" id="show-prices" aria-controls="pricing-panel">Цены</button>
+        <button type="button" class="button" id="show-promotions" aria-controls="pricing-panel">Акции</button>
         <button type="button" class="button" id="show-tests" aria-controls="tests-panel" hidden>А/Б тесты</button>
         <button class="button" id="show-financials" aria-controls="finance-reports-panel" aria-pressed="false" type="button">Финансы</button>
         <button class="button" id="show-controls" aria-controls="market-controls" aria-pressed="false" type="button">На контроле</button>
@@ -102,6 +107,7 @@
       </form>
       <h2>Поиск и результаты</h2><div id="bk-jobs" aria-live="polite"></div>
     </section>
+    <section id="pricing-panel" hidden></section>
     <section id="tests-panel" hidden><h1>А/Б тесты Ozon</h1><div id="tests-feed" aria-live="polite"></div></section>
     <section id="ozon-panel" aria-labelledby="ozon-title" hidden>
       <div class="approvals-head"><div><div class="market"><span aria-hidden="true">O</span>Ozon</div><h1 id="ozon-title">Прогноз прибыли по заказам Ozon</h1><p id="ozon-subtitle"></p></div></div>

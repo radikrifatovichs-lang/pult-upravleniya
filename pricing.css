@@ -1,0 +1,34 @@
+#pricing-panel{--ink:#172e2a;--accent:#105b49;--line:#dce6e1;--muted:#536963;color:var(--ink);font:15px/1.45 Arial,sans-serif;min-width:0;max-width:100%;font-variant-numeric:tabular-nums}
+#pricing-panel *{box-sizing:border-box}
+#pricing-panel :is(h1,h2,p){margin:0 0 12px;letter-spacing:-.02em}
+#pricing-panel h1{font-size:clamp(27px,3vw,39px)}
+#pricing-panel :is(button,input,select){font:inherit;color:inherit;background:white;border-radius:8px;border:1px solid #c6d7d1;padding:9px 12px;min-height:40px;max-width:100%}
+#pricing-panel button{cursor:pointer;font-weight:600}
+#pricing-panel button:hover{border-color:var(--accent);background:#edf7f4}
+#pricing-panel :is(button[aria-pressed=true],.primary){background:var(--accent);color:white}
+#pricing-panel button:disabled{opacity:.52;cursor:default}
+#pricing-panel .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+#pricing-panel .bar input{flex:1;min-width:min(220px,100%)}
+#pricing-panel .sheet{overflow:auto;border:1px solid var(--line);border-radius:12px;max-height:66vh;background:white}
+#pricing-panel table{border-collapse:separate;border-spacing:0;width:100%;font-size:14px;text-align:right;white-space:nowrap}
+#pricing-panel :is(th,td){padding:12px;text-align:right;border-bottom:1px solid var(--line)}
+#pricing-panel th{background:#eaf1ee;position:sticky;top:0;z-index:2;font-size:13px;color:#35574f}
+#pricing-panel :is(th,td):first-child{position:sticky;left:0;text-align:left;background:#fff;box-shadow:1px 0 var(--line);white-space:normal;overflow-wrap:anywhere;min-width:165px;max-width:220px;z-index:1}
+#pricing-panel th:first-child{background:#eaf1ee;z-index:3}
+#pricing-panel td button.link{padding:0;border:0;text-align:left;color:var(--accent);background:transparent;min-height:25px;overflow-wrap:anywhere;max-width:200px}
+#pricing-panel small{display:block;color:var(--muted);font-weight:400;font-size:13px}
+#pricing-panel .ok{color:#09624b;background:#e1f4e9}
+#pricing-panel .bad{color:#a22c37;background:#ffefed}
+#pricing-panel .warn{color:#774607;background:#fff2ca}
+#pricing-panel .sub td{background:#f2f8f6}
+#pricing-panel dialog{border:0;border-radius:16px;width:min(680px,96vw);color:var(--ink);padding:22px;max-height:90vh;overflow:auto}
+#pricing-panel dialog::backdrop{background:#0c282681}
+#pricing-panel .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px;margin:14px 0}
+#pricing-panel label{color:var(--muted);font-size:14px}
+#pricing-panel label input{width:100%;margin-top:4px}
+#pricing-panel input:disabled{background:#f1f4f3}
+#pricing-panel input[type=checkbox]{min-height:18px;width:18px;accent-color:var(--accent)}
+#pricing-panel .notice{padding:10px 14px;border-radius:8px;margin:10px 0}
+#pricing-panel dialog h2{overflow-wrap:anywhere}
+#pricing-panel .wide{white-space:normal;min-width:175px;text-align:left}
+@media(max-width:600px){#pricing-panel :is(td,th):first-child{min-width:128px;max-width:132px}#pricing-panel :is(td,th){padding:9px 6px}#pricing-panel .bar button{font-size:13px;padding:7px}#pricing-panel dialog{padding:14px}#pricing-panel .sheet{max-height:60vh}}
