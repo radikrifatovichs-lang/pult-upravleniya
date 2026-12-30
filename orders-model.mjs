@@ -38,12 +38,13 @@ export function campaignTotals(snapshot,range,productIds,spend,now=Date.now()){
  if(!snapshot?.campaign_orders||!Array.isArray(productIds)||!productIds.length||!productIds.every(x=>/^\d+$/.test(String(x)))||!DATE.test(range?.start)||!DATE.test(range?.end)||range.start>range.end)return unavailable;
  const s=validateOrderSnapshot(snapshot.campaign_orders,'Europe/Moscow'),age=now-Date.parse(s.observed_at);
  if(s.market!==snapshot.market||s.as_of!==snapshot.as_of||s.observed_at!==snapshot.observed_at)return {...unavailable,reason:'Источник общих заказов не соответствует площадке.'};
- if(age< -60000||age>40*60000)return {...unavailable,reason:'Данные общих заказов устарели.'};
+ const delayed=s.market==='wb'&&age>40*60000;
+ if(age< -60000||age>(s.market==='wb'?90:40)*60000)return {...unavailable,reason:'Данные общих заказов устарели.'};
  if(range.start<s.period.start||range.end>s.period.end)return {...unavailable,reason:'Источник общих заказов не покрывает выбранный период.'};
  const ids=new Set(productIds.map(String));let quantity=0,cancelled=0,minor=0,unknown=false;
  for(const r of s.rows){if(!ids.has(r.product_id)||r.date<range.start||r.date>range.end)continue;quantity+=r.quantity;cancelled+=r.cancelled_quantity;if(r.price_minor===null)unknown=true;else minor+=r.quantity*r.price_minor;}
  const amount=unknown?null:minor/100,expense=typeof spend==='number'&&Number.isFinite(spend)&&spend>=0?spend:null;
- return {quantity,cancelled_quantity:cancelled,amount,cost:expense!==null&&quantity>0?expense/quantity:null,drr:expense!==null&&amount>0?expense/amount*100:null,observed_at:s.observed_at,reason:unknown?'Часть заказов без подтверждённой цены; общий ДРР не рассчитан.':null};
+ return {...(delayed?{delayed:true}:{}),quantity,cancelled_quantity:cancelled,amount,cost:expense!==null&&quantity>0?expense/quantity:null,drr:expense!==null&&amount>0?expense/amount*100:null,observed_at:s.observed_at,reason:unknown?'Часть заказов без подтверждённой цены; общий ДРР не рассчитан.':null};
 }
 // Seller model scope is independent of the advertised-size list and stock quantities.
 export function ozonModelProductIds(campaign,stocks,snapshot=null){

@@ -86,8 +86,16 @@ window.PultCampaigns=(()=>{
  }
  function attributionCell(m){const td=cell(fmt(m.orders),rub(m.cpo)+' рекламы на заказ всего');td.append(node('small','','Основной товар: '+fmt(m.directOrders)+' · Другие варианты карточки: '+fmt(m.multicardOrders)+' · Другие товары: '+fmt(m.associatedOrders)),node('small','','Реклама на прямой заказ товара: '+rub(m.directCpo)));td.title='Всего (продвигаемый товар + другие варианты карточки + другие товары). Расход только direct, один раз.';return td;}
  function buyoutDrrCell(t,error){const td=cell(pct(t.drr),t.reason||(t.net_minor==null?'Выкупы ещё не получены':'Выкупы − возвраты: '+rub(t.net_minor/100)));if(error||t.observed_at)td.append(node('small','',error||'Выкупы: '+time(t.observed_at)+' · предварительно'));td.dataset.buyoutDrr='true';td.title='Все размеры, реклама и органика. По датам продаж/возвратов WB. Данные: '+time(t.observed_at);return td;}
- function allOrdersCell(t){const td=cell(fmt(t.quantity),rub(t.cost)+' за заказ');td.dataset.allOrders='quantity';if(t.cancelled_quantity>0)td.append(node('small','','Из них отменено: '+fmt(t.cancelled_quantity)));td.title=t.reason||'Все полученные заказы товаров кампании, рекламные и обычные. Расход этой кампании / все заказы. Данные: '+time(t.observed_at);return td;}
- function allDrrCell(t){const td=cell(pct(t.drr),t.amount==null?'Нет суммы общих заказов':'Заказано: '+rub(t.amount));td.dataset.allOrders='drr';td.title=t.reason||'Расход этой кампании / сумма всех заказов её товаров до СПП × 100%. Москва. Заказы: '+time(t.observed_at);return td;}
+ function orderStatus(td,t){
+  if(t.delayed || (t.quantity==null && t.reason)){
+   const note=node('small','',t.delayed?'⚠️ Предварительно · заказы на '+time(t.observed_at)+' ЕКБ':t.reason);
+   note.style.color='#904500';
+   td.append(note);
+  }
+  return td;
+ }
+ function allOrdersCell(t){const td=cell(fmt(t.quantity),rub(t.cost)+' за заказ');td.dataset.allOrders='quantity';if(t.cancelled_quantity>0)td.append(node('small','','Из них отменено: '+fmt(t.cancelled_quantity)));td.title=t.reason||'Все полученные заказы товаров кампании, рекламные и обычные. Расход этой кампании / все заказы. Данные: '+time(t.observed_at);return orderStatus(td,t);}
+ function allDrrCell(t){const td=cell(pct(t.drr),t.amount==null?'Нет суммы общих заказов':'Заказано: '+rub(t.amount));td.dataset.allOrders='drr';td.title=t.reason||'Расход этой кампании / сумма всех заказов её товаров до СПП × 100%. Москва. Заказы: '+time(t.observed_at);return orderStatus(td,t);}
  function closeActionDialog(){modalVersion++;$('campaign-action-dialog').close();}
  function dialogBase(title){const d=$('campaign-action-dialog');modalVersion++;const header=node('div','campaign-dialog-header'),heading=node('h2','',title),close=btn('Закрыть',closeActionDialog,'button button-quiet');heading.id='campaign-action-title';close.setAttribute('aria-label','Закрыть окно');header.append(heading,close);d.replaceChildren(header);if(!d.open)d.showModal();return d;}
 
