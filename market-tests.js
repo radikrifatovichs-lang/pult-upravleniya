@@ -303,6 +303,56 @@ window.PultMarketTests = (() => {
     }
     return block;
   }
+  function intervalTotals(rows) {
+    const valid = rows.length && rows.every((r,i)=>Date.parse(r.end)>Date.parse(r.start) && (!i || Date.parse(r.start)>=Date.parse(rows[i-1].end)));
+    const sum = k => valid && rows.every(r=>Number.isFinite(r[k])) ? rows.reduce((a,r)=>a+r[k],0) : null;
+    const views=sum('views'), clicks=sum('clicks'), spend=sum('expense');
+    return {valid,sum,views,clicks,spend};
+  }
+  function archiveGrid(doc,winner) {
+    const grid=el('span');
+    grid.className='archive-grid';
+    grid.setAttribute('role','group');
+    grid.setAttribute('aria-label','Результаты обложек');
+    const cells=[];
+    for(const [key,v] of Object.entries(doc.plan.variants)){
+      const cell=el('span');
+      cell.className='archive-cell';
+      const label=v.letter||key;
+      if(winner?.key===key)cell.dataset.winner='yes';
+      cell.append(el('strong',label+(winner?.key===key?' · '+winner.label.split(' · ')[0].replace(' по CTR',''):'')));
+      const img=el('img');
+      const missing=()=>{
+        const fallback=el('span','Нет фото');
+        fallback.className='missing-photo';
+        if(img.parentNode)img.replaceWith(fallback);else cell.append(fallback);
+      };
+      if(v.asset_sha256){
+        img.alt='Фото '+label;img.dataset.hash=v.asset_sha256;
+        img.onerror=missing;cell.append(img);observer.observe(img);
+      }else missing();
+      let score=-1;
+      function metrics({views,clicks}={}){
+        const valid=Number.isSafeInteger(views)&&views>=0;
+        const ctr=valid&&views>0&&Number.isSafeInteger(clicks)&&clicks>=0&&clicks<=views ? clicks/views : null;
+        if(ctr!==null&&!doc.stages)score=ctr;
+        cell.append(el('span',valid?'Показы '+num(views):'Нет замера'),
+          el('b',ctr===null?'CTR —':'CTR '+(100*ctr).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+'%'));
+      }
+      if(doc.stages){
+        for(const {stage,result} of v.rounds){
+          cell.append(el('strong',pair(stage)));metrics(result||{});
+        }
+      }else if(doc.market==='wb')metrics(v.result||{});
+      else{
+        metrics(intervalTotals(measurement(doc,key).read().rows));
+      }
+      cells.push({cell,score});
+    }
+    grid.append(...cells.sort((a,b)=>b.score-a.score).map(x=>x.cell));
+    return grid;
+  }
+
   function card(doc, current, numbers, editable) {
     const events = doc.events.filter(e => e.simulated !== true && e.actual_at &&
       ((e.type === 'switch' && e.display_confirmed === true) || (e.type === 'measurement_start' && e.confirmed === true)))
@@ -365,7 +415,7 @@ window.PultMarketTests = (() => {
     copy.style.cssText='flex:1;min-width:0;margin:0;line-height:1.45';
     thumb.style.cssText='flex:none;width:60px;height:80px;margin:0;background:#f1f5f4;border-radius:7px;overflow:hidden';
     const first=doc.plan.variants.A||Object.values(doc.plan.variants)[0];
-    if(first?.asset_sha256){
+    if(!done&&first?.asset_sha256){
       const img=el('img');img.alt='Первое фото';img.dataset.hash=first.asset_sha256;
       img.style.cssText='width:60px;height:80px;object-fit:contain';thumb.append(img);observer.observe(img);
     }else thumb.textContent='Нет фото';
@@ -399,7 +449,10 @@ window.PultMarketTests = (() => {
     copy.append(timeNode);
     const arrow=el('span','⌄');arrow.setAttribute('aria-hidden','true');arrow.style.margin='0';
     row.addEventListener('toggle',()=>arrow.textContent=row.open?'⌃':'⌄');
-    headline.replaceChildren(thumb,copy,arrow);
+    if(done){
+      headline.style.flexWrap='wrap';
+      headline.replaceChildren(copy,arrow,archiveGrid(doc,winner));
+    }else headline.replaceChildren(thumb,copy,arrow);
     const photos = el('div'); photos.className = 'test-photos';
     row.append(photos);
     row.dataset.liveId=doc.id;row.dataset.group=category(doc);
@@ -458,9 +511,7 @@ window.PultMarketTests = (() => {
           target.append(el('p','План '+date(v.planned_start)+' · Факт '+date(start)));
           if (group) target.append(el('p','Размеры замера: '+group.split(',').map(id=>scope?.[id] || 'SKU '+id).sort().join(', ')));
           if (combine) target.append(el('p','До расширения — исходный размер. Показы учтены в итоге.'));
-          const valid = rows.length && rows.every((r,i)=>Date.parse(r.end)>Date.parse(r.start) && (!i || Date.parse(r.start)>=Date.parse(rows[i-1].end)));
-          const sum = k => valid && rows.every(r=>Number.isFinite(r[k])) ? rows.reduce((a,r)=>a+r[k],0) : null;
-          const views=sum('views'), clicks=sum('clicks'), spend=sum('expense');
+          const {valid,sum,views,clicks,spend}=intervalTotals(rows);
           const metrics=el('dl');
           for(const [label,value] of Object.entries({'Показы':num(views),'Клики':num(clicks),'CTR, %':num(views>0 && clicks!=null?100*clicks/views:null),'Корзины':num(sum('carts')),'Прямые заказы':num(sum('direct_orders')),'Расход, ₽':num(spend),'CPC, ₽':num(clicks>0 && spend!=null?spend/clicks:null),'Период':valid?periodLabel(rows):'—'})) metrics.append(el('dt',label),el('dd',value));
           if (threshold && current) addProgress(target,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,seen);
