@@ -54,14 +54,24 @@ window.PultMarkets=(()=>{
   if(controlsMessage&&api?.hasSession())$('controls-status').append(n('span',' '+controlsMessage));
   if(snapshot?.selfcheck){$('controls-status').append(n('span',' Самопроверка: '+(snapshot.selfcheck.passed?'пройдена':'обнаружена ошибка')+' · '+when(snapshot.selfcheck.checked_at)+'.'));if(!snapshot.selfcheck.passed)$('controls-status').append(n('strong',' '+(snapshot.selfcheck.issues??[]).join('; ')));}
   const root=$('controls-cards');root.replaceChildren();if(!available())return;
-  const rows=(snapshot.controls??[]).map(c=>({scope_count:c.campaign_ids?.length??0,section:c.section,title:c.title,summary:c.summary,scope:c.campaign_ids?.length?'Кампании: '+(c.campaign_names?.length?c.campaign_names:c.campaign_ids).join('; '):c.scope_label||'Охват в задании не указан',schedule:scheduleText(c.schedule)||'Не указано',state:c.completed?'Завершено':!c.enabled?'На паузе':c.running?'Выполняется':c.last_status==='error'?'Ошибка проверки':c.last_status==='data_verified'?'Данные проверены':c.last_status==='recovered'?'Проверено после восстановления':c.last_status==='ok'?'Включено · успешно':'Запланировано',error:c.last_status==='error',lastLabel:c.last_status==='data_verified'?'Плановый запуск (ошибка): ':'Проверено: ',last:c.last_run,next:c.enabled?c.next_run:null,paused:!c.enabled}));
+  const rows=(snapshot.controls??[]).map(c=>({scope_count:c.campaign_ids?.length??0,section:c.section,title:c.title,summary:c.summary,scope:c.campaign_ids?.length?'Кампании: '+(c.campaign_names?.length?c.campaign_names:c.campaign_ids).join('; '):c.scope_label||'Охват в задании не указан',schedule:scheduleText(c.schedule)||'Не указано',state:c.completed?'Завершено':!c.enabled?'На паузе':c.running?(c.last_status==='error'?'Сбой · идёт повторная проверка':'Выполняется'):c.last_status==='error'?'Сбой при последней проверке':c.last_status==='data_verified'?'Данные проверены':c.last_status==='recovered'?'Проверено после восстановления':c.last_status==='ok'?'Включено · успешно':'Запланировано',error:c.last_status==='error'&&c.enabled&&!c.completed,lastLabel:c.last_status==='data_verified'?'Плановый запуск (ошибка): ':'Проверено: ',last:c.last_run,next:c.enabled?c.next_run:null,paused:!c.enabled}));
   for(const b of snapshot.bidders??[])rows.push({section:'Реклама',title:b.kind==='clusters'?'Ставки поисковых кластеров':'Бидер WB',summary:b.strategy?.summary||(b.kind==='clusters'?'WB '+b.strategy.nm_id+' · '+(b.strategy.query==='*'?'все активные кластеры':b.strategy.query)+' · '+(b.strategy.mode==='cluster_position'?'место '+b.strategy.targetPosition+' · Москва · максимум '+rub(b.strategy.maxBid/100):b.strategy.metric.toUpperCase()+' '+b.strategy.threshold+' ₽'):'Стратегия: '+(b.strategy?.metric??'по согласованным правилам')),scope:'Кампания '+b.campaign_id,schedule:b.strategy?.intervalMinutes?'Каждые '+b.strategy.intervalMinutes+' мин':'По расписанию действующего бидера',state:({running:'Работает',paused:'На паузе',error:'Ошибка'}[b.state]??'Требует проверки'),error:b.state==='error',last:b.last_success,next:b.next_check,paused:b.state==='paused'});
   if(!rows.length){root.append(n('p','В этом разделе нет подтверждённых задач на контроле.','campaign-note'));return;}
-  const table=n('div',undefined,'control-task-list');
+  const table=n('div',undefined,'control-task-list'),other=n('div',undefined,'control-task-list'),rest=n('details');
+  const count=rows.filter(r=>r.error).length;
   for(const r of rows){const task=n('article',undefined,'control-task'),top=n('div',undefined,'control-task-top'),info=n('div'),state=n('span',r.state,r.error?'form-error control-task-state':r.paused?'control-paused control-task-state':'control-state control-task-state');info.append(n('small',r.section),n('h3',r.title));top.append(info,state);task.append(top,n('p',r.summary,'control-task-summary'));
    if(r.scope&&r.scope!=='Охват в задании не указан'){if(r.scope.length>160){const details=n('details',undefined,'control-task-scope');details.append(n('summary',r.scope_count?'Кампании: '+r.scope_count:'Товары и охват'),n('p',r.scope));task.append(details);}else task.append(n('p',r.scope,'control-task-scope'));}
-   const times=n('div',undefined,'control-task-times');times.append(n('span',r.schedule),n('span',(r.lastLabel||'Проверено: ')+when(r.last)),n('span','Следующая: '+(r.paused?'выключена':r.next?when(r.next):'не указана')));task.append(times);table.append(task);
-  }root.append(n('p','Задач: '+rows.length+' · время: Екатеринбург','control-table-note'),table);
+   const times=n('div',undefined,'control-task-times');times.append(n('span',r.schedule),n('span',(r.lastLabel||'Проверено: ')+when(r.last)),n('span','Следующая: '+(r.paused?'выключена':r.next?when(r.next):'не указана')));task.append(times);(r.error?table:other).append(task);
+  }
+  const checkedAt=Date.parse(snapshot.controls_observed_at??snapshot.observed_at);
+  const stale=!Number.isFinite(checkedAt)||Date.now()-checkedAt>(snapshot.controls_observed_at?120000:900000)||!snapshot.controls||!navigator.onLine||controlsMessage.startsWith('Не удалось');
+  root.append(n('p',stale?'Статус может быть устаревшим':snapshot.selfcheck?.passed===false&&!count?'Есть ошибка самопроверки раздела':count?'Ошибки без подтверждения восстановления · '+count+' · Екатеринбург':'По последней проверке открытых ошибок нет','control-table-note'),table);
+  if(other.childElementCount){
+   rest.open=!!root.dataset.expanded;
+   rest.append(n('summary','Остальные задачи · '+other.childElementCount),other);
+   rest.ontoggle=()=>{if(rest.isConnected)root.dataset.expanded=rest.open?'1':''};
+   root.append(rest);
+  }
 
 
  }
