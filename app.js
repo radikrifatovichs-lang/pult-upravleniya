@@ -21,8 +21,8 @@ let initialRecovery = takeRecoveryCallback();
 const DATA_KEY = "pult-upravleniya:demo:v1";
 const SOURCE_KEY = "pult-upravleniya:sheet:v1";
 const SHEET_SNAPSHOT_KEY = "pult-upravleniya:sheet-snapshot:v1";
-const SALES_SNAPSHOT_KEY = "pult-upravleniya:sales-snapshot:v1";
-const MONTHLY_SALES_KEY = "pult-upravleniya:monthly-sales:v1";
+const SALES_SNAPSHOT_KEY = "pult-upravleniya:sales-snapshot:v2";
+const MONTHLY_SALES_KEY = "pult-upravleniya:monthly-sales:v2";
 const DAY = 86_400_000;
 const ZONE = "Asia/Yekaterinburg";
 const fields = ["revenue", "profit", "costs", "ads"];
@@ -32,7 +32,7 @@ const RNP_SNAPSHOT_PROFIT_VERSION = 39;
 // Dates, revenue after discount, margin after ads, ads, selling costs, revenue before discount,
 // commission, and cost of goods.
 const RNP_SOURCE_ROWS = [25, 47, 62, 74, 123, 46, 118, 122];
-const SALES_RANGE = "'Недельная динамика'!E9:U94";
+const SALES_RANGE = "'Недельная динамика'!B9:U96";
 const MONTHLY_SALES_RANGES = ["'P&L26'!C3:Y3", "'P&L26'!C175:Y175"];
 const SALES_FIRST_ROW = 9;
 const labels = {
@@ -41,8 +41,8 @@ const labels = {
   costs: "Затраты", ads: "Реклама", commission: "Комиссия WB", cost: "Себестоимость", operations: "Операционные расходы",
 };
 const salesFields = {
-  margin: 68, "revenue-before": 11, revenue: 12, commission: 18, ads: 27,
-  cost: 28, operations: 32, penalties: 25, net: 94,
+  margin: 96, "revenue-before": 11, revenue: 12, commission: 18, ads: 28,
+  cost: 29, operations: 33, penalties: 25, net: 96,
 };
 const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", timeZone: "UTC" });
 const monthFormat = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -525,6 +525,7 @@ function renderTodaySales() {
   byId("retry-sales").hidden = true;
   byId("sales-status").textContent = s ? "WB API · обновлено " + rateUpdateFormat.format(new Date(s.observed_at)) + " · Екатеринбург · каждый час" + (Date.now() - Date.parse(s.observed_at) > 75 * 60000 ? " · Сведения устарели" : "") : readOwnerSession() ? "Продажи за сегодня ещё не получены. Обновление каждый час." : "Войдите в Пульт, чтобы увидеть продажи за сегодня.";
   for (const field of Object.keys(salesFields)) byId("sales-" + field).textContent = money(s?.fields[field] ?? null);
+  wbRates(s ? [s.fields] : [],1,!!s?.gaps?.length);
   for (const item of document.querySelectorAll("#sales-panel .sales-coverage")) item.hidden = true;
   byId("sales-today-counts").hidden = !s;
   byId("sales-today-counts").textContent = s ? "Выкупы: " + s.quantity + " шт. · Возвраты: " + s.returns_quantity + " шт. Выручка указана за вычетом возвратов." : "";
@@ -540,6 +541,35 @@ function weeklySalesEnd(rows, requested) {
   return week.length === 7 && new Set(week).size === 7 ? last : requested;
 }
 
+// WB daily history stores net of tax and ledger expenses in kopecks.
+// Legacy margin is pre-tax. Never use it to reconstruct the after-tax rate.
+function wbAfterTax(row) {
+  if (row.gaps?.length || !Number.isSafeInteger(row.net) || !Number.isSafeInteger(row.operations)) return null;
+  const amount = row.net + row.operations;
+  return Number.isSafeInteger(amount) ? amount : null;
+}
+function salesRate(amount, revenue) {
+  return Number.isFinite(amount) && Number.isFinite(revenue) && revenue !== 0
+    ? (amount/revenue).toLocaleString('ru-RU',{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2}) : '—';
+}
+function wbRates(rows, count, blocked, monthlyNet) {
+  const complete = !blocked && rows.length === count && count > 0 &&
+    new Set(rows.map(r=>r.date)).size === count && rows.every(r=>!r.gaps?.length);
+  const sum = key => complete && rows.every(r=>Number.isSafeInteger(r[key]))
+    ? rows.reduce((a,r)=>a+r[key],0) : null;
+  const revenue = sum('revenue-before'), net = sum('net'), margin = sum('margin');
+  const matches = monthlyNet === undefined || (Number.isSafeInteger(monthlyNet) &&
+    Number.isSafeInteger(net) && Math.abs(monthlyNet-net)<=100);
+  const note = byId('sales-net-rate');
+  const rate = salesRate(margin,revenue);
+  byId('sales-margin').dataset.rate = rate;
+  note.textContent = 'Чистая маржа · '+salesRate(matches ? monthlyNet ?? net : null,revenue);
+  if (monthlyNet !== undefined) {
+    note.textContent += matches && Number.isSafeInteger(margin) ?
+      ' · Маржа после рекламы и налогов '+money(margin)+' · Маржинальность '+rate :
+      ' · Для расчёта долей нужны полные сопоставимые данные месяца';
+  }
+}
 function renderSales() {
   renderTotal();
   const requested = source?.managed&&salesPeriod==='1'
@@ -606,11 +636,15 @@ function renderSales() {
     || (phase !== "error" && phase !== "connect");
   retry.textContent = (source?.managed ? readOwnerSession() : authorized()) ? "Повторить" : "Загрузить продажи";
   if (isMonthly) {
+    const days = salesRows.filter(r=>r.date>=monthStart && r.date<=end);
+    wbRates(days,Math.round((Date.parse(end)-Date.parse(monthStart))/86400000)+1,
+      salesPhase!=='ready'||phase!=='ready',thisMonth?.net??null);
     byId("sales-net").textContent = money(thisMonth?.net ?? null);
     byId("sales-net-coverage").hidden = true;
     return;
   }
 
+  wbRates(selected,salesDays,!!waitProfit);
   const distinctDays = new Set(selected.map(row => row.date)).size;
   for (const field of Object.keys(salesFields)) {
     const amounts = waitProfit&&['net','margin'].includes(field)?[]:selected.map((row) => row[field]).filter(Number.isInteger);
@@ -945,6 +979,10 @@ function parseSalesSheet(rows) {
       const amount = rows[row - SALES_FIRST_ROW]?.[index];
       record[field] = Number.isFinite(amount) ? Math.round(amount * 100) : null;
     }
+    // B33 controls whether the sheet subtracts overhead in row 96.
+    const enabled = rows[33-SALES_FIRST_ROW]?.[0];
+    record.margin = enabled === true ? wbAfterTax(record) : enabled === false ? record.net : null;
+    if (enabled !== true || !Number.isSafeInteger(record.operations)) record.net = null;
     records.set(date, record);
   });
   return [...records.values()];
@@ -1247,7 +1285,9 @@ function dashboardKey(data) {
 }
 function applyOwnerDashboard(data) {
   const overview = parseRnpSheet(data.forecast.valueRanges);
-  const sales = Array.isArray(data.sales.records) ? data.sales.records.filter(row => validDate(row.date)) : parseSalesSheet(data.sales.values);
+  const sales = Array.isArray(data.sales.records) ? data.sales.records.filter(row => validDate(row.date)).map(row=>({
+    ...row, margin: wbAfterTax(row)
+  })) : parseSalesSheet(data.sales.values);
   const monthStart = currentMonthStart();
   const [starts, profits] = data.month.valueRanges;
   const monthIndex = (starts.values?.[0] ?? []).findIndex((value) => sheetDate(value) === monthStart);
@@ -1959,6 +1999,7 @@ window.addEventListener("storage", event => { if ((event.key === PULT_SESSION_KE
       const strong=block('strong',value.textContent);
       if(field==='margin') tint(strong);
       card.replaceChildren(block('h2',value.previousElementSibling.textContent),strong);
+      if(field==='margin') card.append(block('small','Маржинальность · '+(value.dataset.rate||'—')));
       const note=byId('sales-'+field+'-coverage');
       if(!note.hidden) card.append(block('small',note.textContent));
     }

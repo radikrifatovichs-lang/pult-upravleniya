@@ -167,8 +167,11 @@ window.PultMarkets=(()=>{
    const archive=!completeness.ready&&available()?archivedSales(snapshot,r):null;
    if(reserveModule)reserve=backup(reserveModule.chooseSources({view,range:r,ready:completeness.ready,archive}),completeness.ready?{sales:sum(36),returns:sum(41),before:Math.round(sum(38)*100),buyer:Math.round(sum(39)*100)}:{});
    const {margin,net,netNote}=provisional?{...result,netNote:notice+result.netNote}:waitProfit?{margin:null,net:null,netNote:waitProfit}:result;
+   const salesRevenue = completeness.ready ? sum(38) : null;
+   const share = amount => Number.isFinite(amount) && Number.isFinite(salesRevenue) && salesRevenue !== 0
+     ? (amount/salesRevenue).toLocaleString('ru-RU',{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2}) : '—';
    metric(root,!Number.isFinite(net)?'⚠️ Чистая прибыль · данные неполные':
-    provisional||period==='today'?'⚠️ Чистая прибыль · предварительно':'Чистая прибыль',rub(net),[label!=='Со сверкой'&&window.PultFinanceCompleteness.confirmationTime(r),
+    provisional||period==='today'?'⚠️ Чистая прибыль · предварительно':'Чистая прибыль',rub(net),['Чистая маржа · '+share(net),label!=='Со сверкой'&&window.PultFinanceCompleteness.confirmationTime(r),
     (completeness.ready&&!waitProfit?'Вычтены затраты продаж, налоги, реклама, общие расходы и проценты. ':'')+netNote].filter(Boolean).join(' '));
    if(archive){
     if(archive.net!==null)metric(root,'Чистая прибыль · архив',rub(archive.net),'Данные устарели. Начисления на '+when(archive.stamp)+' ЕКБ. Сумма может измениться.');
@@ -176,7 +179,7 @@ window.PultMarkets=(()=>{
      metric(root,label+' · архив',label.endsWith('шт.')?num(archive.total(row)):rub(archive.total(row)),'Архив Ozon API · '+when(archive.stamp)+' ЕКБ');
     }
    }
-   for(const [label,row] of [['Маржа после рекламы и налогов',54],['Выручка до СПП',38],['Выручка после СПП',39],['Комиссия Ozon',98],['Логистика',96],['Реклама по начислениям',106],['Себестоимость продаж',103],['Налоги',105],['Продажи, шт.',36],['Возвраты, шт.',41]]){const value=!completeness.ready?direct?.[row]??null:row===54?margin:sum(row);metric(root,label,label.endsWith('шт.')?num(value):rub(value),label.startsWith('Маржа')?'Вычтены: себестоимость, комиссия, логистика, эквайринг, услуги Ozon, реклама и налоги.':null);if(row===103)metric(root,'Операционные расходы',rub(operating.value),operating.note);}
+   for(const [label,row] of [['Маржа после рекламы и налогов',54],['Выручка до СПП',38],['Выручка после СПП',39],['Комиссия Ozon',98],['Логистика',96],['Реклама по начислениям',106],['Себестоимость продаж',103],['Налоги',105],['Продажи, шт.',36],['Возвраты, шт.',41]]){const value=!completeness.ready?direct?.[row]??null:row===54?margin:sum(row);metric(root,label,label.endsWith('шт.')?num(value):rub(value),label.startsWith('Маржа')?'Маржинальность · '+share(margin)+' · Вычтены: себестоимость, комиссия, логистика, эквайринг, услуги Ozon, реклама и налоги.':null);if(row===103)metric(root,'Операционные расходы',rub(operating.value),operating.note);}
    $('ozon-note').textContent='Продажи, возвраты и начисления — Ozon Seller API. Себестоимость и ставки налогов — «РР_WBOY_OZON-3.5», вкладка «Юнит»; операционные расходы — вкладка «Операции» по дате платежа. Прибыль предварительная: начисления могут уточняться. Для всех периодов используется один дневной расчёт, долг повторно не вычитается. «—» означает, что подтверждённых данных недостаточно.';
    if(direct){
     metric(root,'К перечислению по начислениям',rub(direct[100]),'Ozon Seller API · до себестоимости и налогов');
