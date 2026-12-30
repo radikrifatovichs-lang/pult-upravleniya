@@ -406,6 +406,8 @@ function renderTotal(){
   const wbChecked=!!wb&&Number.isSafeInteger(wb[4])&&!waitWB&&start===end&&totalOzon?.snapshot?.profit_proofs?.wb?.day===end&&totalOzon.snapshot.profit_proofs.wb.net_minor===wb[4];
   if(waitWB&&wb&&(!Number.isFinite(Date.parse(wbProfitStamp))||Date.parse(wbProfitStamp)>Date.now()+60000||Date.parse(wbProfitStamp)<Date.parse(end+'T00:00:00+03:00')+DAY||records.some(d=>d.date>=start&&d.date<=end&&!Array.isArray(d.gaps))))wb[4]=null;
   const profitLabels=[wbChecked?'Со сверкой':'Без сверки с таблицей',oz.label,wbChecked&&oz.label==='Со сверкой'?'Со сверкой':'Без полной сверки с таблицей'];
+  const profitStatus=(j,v)=>!Number.isSafeInteger(v)?'⚠️ Данные неполные':
+    profitLabels[j]==='Со сверкой'?profitLabels[j]:'⚠️ '+(profitLabels[j]||'Без сверки с таблицей');
   const rows=Array.from({length:5},(_,i)=>{
     const a=wb?.[i],b=oz.values?.[i];
     return [a,b,Number.isSafeInteger(a)&&Number.isSafeInteger(b)?a+b:null];
@@ -425,13 +427,13 @@ function renderTotal(){
   const labels=['Выручка до СПП','Выручка после СПП','Продано, шт.','Возвраты, шт.','После возвратов, шт.','Чистая прибыль'];
   const highlights=el('div','');highlights.className='ranan-kpis';
   for(const i of [0,4,5]){
-    const card=el('article','');card.append(el('span',labels[i]),el('strong',format(rows[i][2],i)));if(i===5&&Number.isSafeInteger(rows[i][2]))card.append(el('small',profitLabels[2]));highlights.append(card);
+    const card=el('article','');card.append(el('span',labels[i]),el('strong',format(rows[i][2],i)));if(i===5)card.append(el('small',profitStatus(2,rows[i][2])));highlights.append(card);
   }
   const table=el('table',''),head=table.createTHead().insertRow(),body=table.createTBody();
   for(const text of ['Показатель','Wildberries','Ozon','Итого RANAN'])head.append(el('th',text));
   rows.forEach((row,i)=>{
     const tr=body.insertRow();tr.append(el('th',labels[i]));
-    row.forEach((v,j)=>{const td=tr.insertCell();td.dataset.label=head.cells[j+1].textContent;td.textContent=format(v,i);if(i===5&&Number.isSafeInteger(v)&&profitLabels[j])td.append(el('br',''),el('small',profitLabels[j]));});
+    row.forEach((v,j)=>{const td=tr.insertCell();td.dataset.label=head.cells[j+1].textContent;td.textContent=format(v,i);if(i===5)td.append(el('br',''),el('small',profitStatus(j,v)));});
   });
   area.append(highlights,table,el('p','Возвраты уже вычтены из выручки. Прочерк означает, что показатель не подтверждён.'),
     el('p','Данные источников · ЕКБ · WB '+totalStamp(salesReadAt)+' · Ozon '+totalStamp(totalOzon?.snapshot?.buyouts?.observed_at)));
@@ -513,7 +515,7 @@ function renderTodaySales() {
   const apiDay=report?.records?.find(r=>r.date===dateKey());
   const s = apiDay?{...apiDay,observed_at:report.observed_at}:window.PultOrders?.salesToday();
   byId("sales-ledger").hidden = false;
-  byId("sales-net-title").textContent = "Чистая прибыль — предварительная";
+  byId("sales-net-title").textContent = "⚠️ Чистая прибыль — предварительная";
   byId("sales-net-coverage").hidden = true;
   byId("sales-period").textContent = periodLabel(dateKey(), dateKey());
   for (const toggle of document.querySelectorAll("[data-sales-days]")) toggle.setAttribute("aria-pressed", String(toggle.dataset.salesDays === "today"));
@@ -560,6 +562,15 @@ function renderSales() {
   }
   let phase = isMonthly ? monthlySalesPhase : salesPhase;
   if (isMonthly && phase === "ready" && !thisMonth) phase = "connect";
+  if(source?.managed && phase!=='loading'){
+    const proof=window.PultMarkets?.wbProof?.();
+    const complete=phase==='ready'&&(isMonthly?Number.isSafeInteger(thisMonth?.net):
+      selected.length===salesDays&&new Set(selected.map(row=>row.date)).size===salesDays&&
+      selected.every(row=>Number.isSafeInteger(row.net)&&Array.isArray(row.gaps)&&!row.gaps.length));
+    const checked=complete&&!isMonthly&&salesDays===1&&!waitProfit&&proof?.day===end&&
+      proof.net_minor===selected[0].net&&Date.parse(proof.source)===Date.parse(wbProfitStamp);
+    if(!checked)byId("sales-net-title").textContent=complete?'⚠️ Чистая прибыль · без сверки с таблицей':'⚠️ Чистая прибыль · данные неполные';
+  }
   const readAt = isMonthly ? thisMonth?.loadedAt : salesReadAt;
   const saved = readAt
     ? "Последняя загрузка: " + rateUpdateFormat.format(readAt) + " (Екатеринбург). "
