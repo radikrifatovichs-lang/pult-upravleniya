@@ -56,5 +56,13 @@ globalThis.PultFinanceCompleteness = (() => {
   return market+' · Прибыль за вчера пока не подтверждена. '+schedule+
     (now<plan?'':' Плановое время сводки прошло. Ждём подтверждения данных.');
  }
- return {assess,pending};
+ function confirmationTime(range,now=Date.now()){
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(now);
+  const day=new Date(Date.parse(today)-DAY).toISOString().slice(0,10);
+  if(range.start!==day||range.end!==day)return '';
+  return now<Date.parse(today+'T10:15:00+05:00')
+    ?'Ориентир для подтверждения прибыли — 10:15 ЕКБ.'
+    :'К 10:15 ЕКБ прибыль не подтверждена. Сверка задерживается.';
+ }
+ return {assess,pending,confirmationTime};
 })();

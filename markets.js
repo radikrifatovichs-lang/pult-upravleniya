@@ -158,7 +158,8 @@ window.PultMarkets=(()=>{
    if(reserveModule)reserve=backup(reserveModule.chooseSources({view,range:r,ready:completeness.ready,archive}),completeness.ready?{sales:sum(36),returns:sum(41),before:Math.round(sum(38)*100),buyer:Math.round(sum(39)*100)}:{});
    const {margin,net,netNote}=provisional?{...result,netNote:notice+result.netNote}:waitProfit?{margin:null,net:null,netNote:waitProfit}:result;
    metric(root,!Number.isFinite(net)?'⚠️ Чистая прибыль · данные неполные':
-    provisional||period==='today'?'⚠️ Чистая прибыль · предварительно':'Чистая прибыль',rub(net),(completeness.ready&&!waitProfit?'Вычтены затраты продаж, налоги, реклама, общие расходы и проценты. ':'')+netNote);
+    provisional||period==='today'?'⚠️ Чистая прибыль · предварительно':'Чистая прибыль',rub(net),[label!=='Со сверкой'&&window.PultFinanceCompleteness.confirmationTime(r),
+    (completeness.ready&&!waitProfit?'Вычтены затраты продаж, налоги, реклама, общие расходы и проценты. ':'')+netNote].filter(Boolean).join(' '));
    if(archive){
     if(archive.net!==null)metric(root,'Чистая прибыль · архив',rub(archive.net),'Данные устарели. Начисления на '+when(archive.stamp)+' ЕКБ. Сумма может измениться.');
     for(const [label,row] of [['Выручка до СПП',38],['Выручка после СПП',39],['Комиссия Ozon',98],['Логистика',96],['Реклама по начислениям',106],['Себестоимость продаж',103],['Налоги',105],['Продажи, шт.',36],['Возвраты, шт.',41]]){

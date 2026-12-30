@@ -427,7 +427,8 @@ function renderTotal(){
   const labels=['Выручка до СПП','Выручка после СПП','Продано, шт.','Возвраты, шт.','После возвратов, шт.','Чистая прибыль'];
   const highlights=el('div','');highlights.className='ranan-kpis';
   for(const i of [0,4,5]){
-    const card=el('article','');card.append(el('span',labels[i]),el('strong',format(rows[i][2],i)));if(i===5)card.append(el('small',profitStatus(2,rows[i][2])));highlights.append(card);
+    const card=el('article','');card.append(el('span',labels[i]),el('strong',format(rows[i][2],i)));if(i===5)card.append(el('small',[profitStatus(2,rows[i][2]),
+      !loading&&profitLabels[2]!=='Со сверкой'&&window.PultFinanceCompleteness.confirmationTime(r)].filter(Boolean).join(' · ')));highlights.append(card);
   }
   const table=el('table',''),head=table.createTHead().insertRow(),body=table.createTBody();
   for(const text of ['Показатель','Wildberries','Ozon','Итого RANAN'])head.append(el('th',text));
@@ -569,7 +570,8 @@ function renderSales() {
       selected.every(row=>Number.isSafeInteger(row.net)&&Array.isArray(row.gaps)&&!row.gaps.length));
     const checked=complete&&!isMonthly&&salesDays===1&&!waitProfit&&proof?.day===end&&
       proof.net_minor===selected[0].net&&Date.parse(proof.source)===Date.parse(wbProfitStamp);
-    if(!checked)byId("sales-net-title").textContent=complete?'⚠️ Чистая прибыль · без сверки с таблицей':'⚠️ Чистая прибыль · данные неполные';
+    if(!checked)byId("sales-net-title").textContent=[complete?'⚠️ Чистая прибыль · без сверки с таблицей':'⚠️ Чистая прибыль · данные неполные',
+      !isMonthly&&window.PultFinanceCompleteness.confirmationTime({start,end})].filter(Boolean).join(' · ');
   }
   const readAt = isMonthly ? thisMonth?.loadedAt : salesReadAt;
   const saved = readAt
