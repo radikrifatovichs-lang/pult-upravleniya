@@ -32,3 +32,8 @@
 #pricing-panel dialog h2{overflow-wrap:anywhere}
 #pricing-panel .wide{white-space:normal;min-width:175px;text-align:left}
 @media(max-width:600px){#pricing-panel :is(td,th):first-child{min-width:128px;max-width:132px}#pricing-panel :is(td,th){padding:9px 6px}#pricing-panel .bar button{font-size:13px;padding:7px}#pricing-panel dialog{padding:14px}#pricing-panel .sheet{max-height:60vh}}
+
+#pricing-panel td.wb-ad{white-space:pre-line;min-width:230px;max-width:320px;overflow-wrap:anywhere;text-align:left}
+#pricing-panel tr.low-stock>td{background:#F1F5F9;color:#94A3B8;font-weight:400}
+#pricing-panel tr.low-stock>td :is(button.link,b,small:not(.warn)){color:inherit;font-weight:400}
+#pricing-panel tr.low-stock>td.active-ad{background:#FECACA;color:#991B1B;font-weight:700}

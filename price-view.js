@@ -7,6 +7,34 @@ window.PriceView=(()=>{
  const button=(action,label,attr='')=>`<button type="button" data-do="${action}" ${attr}>${esc(label)}</button>`
  const filters=promos=>['Только в наличии','Маржа < 10%','Убыточные','В рекламе',...(promos?[]:['Расхождения остатков'])]
  const fields={base:'Розничная, ₽',discount:'Скидка, %',cost:'Себестоимость, ₽',handling:'Обработка, ₽',tax:'Налог и НДС, %',logistics:'Логистика, ₽',fee:'Комиссия и др., %'}
+ function wbAds(rows,snapshot){
+  const age=Date.now()-Date.parse(snapshot?.observed_at)
+  const items=snapshot?.items,byProduct=new Map()
+  let complete=Array.isArray(items)&&items.length>0&&age>=-60000&&age<900000
+  if(complete)for(const c of items){
+   if(!Number.isInteger(c?.status)){complete=false;continue}
+   if(c.status!==9)continue
+   if(!c.id||!c.name||!Array.isArray(c.products)||!c.products.length){complete=false;continue}
+   const type=String(c.payment||'').toUpperCase()
+   const name=String(c.name).replace(/\s*\|\s*(?:200|400)\s*[:：].*$/su,'').replace(/\s+/g,' ').trim()
+    .replace(/(^|\s)[СC][РP][СCМM](?=\s|$)/giu,' ').trim().replace(/\s+/g,' ').replace(/^./u,x=>x.toUpperCase()).replace(/^БВБ\s*\|\s*Поиск(?:\s*\|.*)?$/iu,'Поиск БВБ')
+   const label=(['CPC','CPM'].includes(type)?type+' · ':'')+name+' (№'+c.id+')'
+   for(const p of c.products){
+    if(p?.advertised===false)continue
+    if(!p?.nm_id){complete=false;continue}
+    const key=String(p.nm_id)
+    if(!byProduct.has(key))byProduct.set(key,new Map())
+    byProduct.get(key).set(String(c.id),label)
+   }
+  }
+  for(const r of rows){
+   const ads=byProduct.get(String(r.id))
+   r.ad=ads?.size?true:complete&&r.id?false:null
+   r.adLabel=ads?[...ads.values()].join('\n'):r.ad===false?'Рекламы нет':'Нет данных'
+  }
+  const time=Number.isFinite(age)?new Date(snapshot.observed_at).toLocaleString('ru-RU',{timeZone:'Asia/Yekaterinburg'})+' ЕКБ':''
+  return ' · Реклама WB · Кампании '+time+(complete?'':' · нет полных актуальных данных')
+ }
  let generation=0,stop=()=>{}
  function show(view,market,api){
   stop()
@@ -30,8 +58,15 @@ window.PriceView=(()=>{
     const result=await api({action:'list',market},active)
     if(!active()||serial!==seq)return
     if(!result.readonly||result.market!==market||!result.rows||!result.actions)throw Error()
+    let adStamp=''
+    if(market==='wb'&&!promos){
+     let snapshot
+     try{snapshot=(await api({action:'ads',market},active)).snapshot}catch{}
+     if(!active()||serial!==seq)return
+     adStamp=wbAds(result.rows,snapshot)
+    }
     if(data?.at!==result.at)open.clear();data=result;page=Math.min(page,Math.max(0,Math.ceil((promos?data.actions:data.rows).length/40)-1))
-    $('#origin').textContent=(data.demo?'Учебный режим · Изменения остаются в примере · ':'')+(market==='wb'?'U РР ВБ':'U РР ОЗОН')+' → '+title+' · '+data.stamp+(promos?'':' · Витрина по данным книги, без проверки на площадке')
+    $('#origin').textContent=(data.demo?'Учебный режим · Изменения остаются в примере · ':'')+(market==='wb'?'U РР ВБ':'U РР ОЗОН')+' → '+title+' · '+data.stamp+(promos?'':' · Витрина по данным книги, без проверки на площадке')+adStamp
     render()
    }catch{if(active()&&serial===seq){data=null;dialog.close();$('.sheet').replaceChildren();$('#pages').replaceChildren();$('#origin').textContent='Нет связи с источником. Правки недоступны.'}}
   }
@@ -76,9 +111,10 @@ window.PriceView=(()=>{
     const v=r.verified?calc(r):null,children=r.sizes||[],expanded=open.has(i)
     const cells=group==='main'?['<b>'+cash(r.sheetPrice)+'</b>',cash(v?.profit),pct(v?.margin),(typeof r.shelf==='number'?cash(r.shelf):esc(r.shelf)),cash(r.base),fmt(r.discount)+'%',fmt(r.stock)+(r.conflict?'<small class=warn>По размерам '+fmt(r.breakdownTotal)+'</small>':''),esc(r.status),edit(i)]:
      group==='cost'?[cash(r.cost),market==='wb'?'—':cash(r.handling),pct(r.tax),pct(r.fee),cash(r.logistics),pct(v?.shippingShare),pct(v?.costShare),pct(v?.share),edit(i)]:
-     group==='stock'?[fmt(r.stock)+(r.conflict?'<small class=warn>По размерам '+fmt(r.breakdownTotal)+'</small>':''),pct(r.buyout),r.ad?'Да':'Нет',...r.orders.map(fmt),pct(r.orders[0]>0&&Number.isFinite(r.orders[1])?r.orders[1]/r.orders[0]-1:null),edit(i)]:
+     group==='stock'?[fmt(r.stock)+(r.conflict?'<small class=warn>По размерам '+fmt(r.breakdownTotal)+'</small>':''),pct(r.buyout),market==='wb'?esc(r.adLabel):r.ad?'Да':'Нет',...r.orders.map(fmt),pct(r.orders[0]>0&&Number.isFinite(r.orders[1])?r.orders[1]/r.orders[0]-1:null),edit(i)]:
      r.slots.map(s=>esc(typeof s[1]==='number'?fmt(s[1]):s[1])+' / '+esc(s[2]&&typeof s[2]==='number'?fmt(s[2]):s[2])+' / '+(typeof s[3]==='number'?pct(s[3]):esc(s[3])))
-    return `<tr><td>${button('expand',(expanded?'− ':'+ ')+r.article,`class="link" data-id="${i}" aria-expanded="${expanded}"`)}<small>${esc(r.category)+(r.conflict?'<small class=warn>⚠ Остатки '+fmt(r.stock)+' / '+fmt(r.breakdownTotal)+'</small>':'')}</small></td>${cells.map((s,j)=>`<td class="${group==='main'&&j===2?(!v?'':v.margin<0?'bad':v?.margin<.1?'warn':'ok'):''}">${s}</td>`).join('')}</tr>`+
+    const low=market==='wb'&&group!=='slots'&&Number.isFinite(r.stock)&&r.stock<=20
+    return `<tr class="${low?'low-stock':''}"><td>${button('expand',(expanded?'− ':'+ ')+r.article,`class="link" data-id="${i}" aria-expanded="${expanded}"`)}<small>${esc(r.category)+(r.conflict?'<small class=warn>⚠ Остатки '+fmt(r.stock)+' / '+fmt(r.breakdownTotal)+'</small>':'')}</small></td>${cells.map((s,j)=>`<td class="${market==='wb'&&group==='stock'&&j===2?(r.ad?'wb-ad active-ad':'wb-ad'):group==='main'&&j===2?(!v?'':v.margin<0?'bad':v?.margin<.1?'warn':'ok'):''}">${s}</td>`).join('')}</tr>`+
      (!expanded?'':children.length?children.map((x,j)=>`<tr class="sub"><td>Размер ${esc(x.size)}</td><td colspan="${headers.length-1}" style="text-align:left;white-space:normal">Цена из «Акций» ${cash(x.price)} · Остаток ${fmt(x.stock)} шт. · ${esc(x.source)} ${x.independent?button('edit','Расчёт',`data-id="${i}" data-size="${j}"`):''}</td></tr>`).join(''):`<tr><td>Размеры</td><td colspan="${headers.length-1}" style="text-align:left">Нет подтверждённой разбивки</td></tr>`)
    }).join('')
    $('[role=status]').textContent=warning||('Найдено '+list.length+(promos?' · Только просмотр плана. ¹ При неизменном выкупе и сопоставимых затратах.':' · По артикулу открываются размеры'))
