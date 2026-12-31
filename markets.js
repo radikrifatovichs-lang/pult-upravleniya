@@ -213,6 +213,24 @@ window.PultMarkets=(()=>{
   for(let at=Date.parse(r.end);at>=Date.parse(r.start);at-=86400000){const day=new Date(at).toISOString().slice(0,10),weekday=new Intl.DateTimeFormat('ru-RU',{weekday:'short',timeZone:'UTC'}).format(new Date(at));append(body,day.slice(8)+'.'+day.slice(5,7)+'.'+day.slice(0,4)+' ('+weekday+')',campaignDayMetrics(c,rows.filter(x=>x.date===day)),day,day);}
   table.append(body);scroll.append(table);wrap.append(scroll);return wrap;
  }
+ function bonusInfo(c,history,now=Date.now()){
+  const row=history?.[String(c.id)]
+  const key=items=>items.map(String).sort().join(',')
+  const scope=key((c.products??[]).map(p=>p.sku))
+  const known=['55439260','56182219']
+  if(!row&&!/бонус/i.test(c.title)&&!known.includes(String(c.id)))return null
+  const stamp=Date.parse(row?.observed_at)
+  if(!row||!scope||!c.products_complete||!Array.isArray(row.skus)||scope!==key(row.skus)||!Number.isFinite(stamp)||stamp>now)
+   return ['Бонусы · суммы не подтверждены','Performance API · список товаров без сумм']
+  const note='Ozon Seller · бонусы на товар · '+when(row.observed_at)+' ЕКБ'
+  if(row.error||now-stamp>20*60000)return ['Бонусы · '+(row.error?'ошибка загрузки':'данные устарели'),note]
+  if(row.complete===true&&row.expired_confirmed===true&&row.exhausted_confirmed!==true&&row.remaining===0)return ['Бонусы · срок истёк',note]
+  if(row.complete===true&&row.exhausted_confirmed===true&&row.expired_confirmed!==true&&row.remaining===0)return ['Бонусы исчерпаны',note,true]
+  if(row.exhausted_confirmed||row.expired_confirmed)return ['Бонусы · нужна сверка',note]
+  if(row.complete===true&&Number.isFinite(row.remaining)&&Number.isFinite(row.initial)&&row.remaining>0&&row.initial>=row.remaining)
+    return ['Бонусы: осталось '+num(row.remaining)+' из '+num(row.initial),note]
+  return ['Бонусы · суммы не подтверждены',note]
+ }
  function renderCampaigns(){
   const root=$('ozon-campaign-table'),expanded=new Set([...root.querySelectorAll('details[data-campaign-products][open]')].map(e=>e.dataset.campaignProducts)),expandedDays=new Set([...root.querySelectorAll('[data-campaign-days]:not([hidden])')].map(e=>e.dataset.campaignDays));root.replaceChildren();window.PultOzonActions?.update(chosen==='ozon'?snapshot:null,commands);const campaigns=available()?snapshot.campaigns??[]:[];
   for(const b of document.querySelectorAll('[data-ozon-list]')){b.setAttribute('aria-pressed',String(bucket===b.dataset.ozonList));b.querySelector('span').textContent=snapshot?String(campaigns.filter(c=>category(c)===b.dataset.ozonList).length):'—';}
@@ -227,7 +245,14 @@ window.PultMarkets=(()=>{
    for(const key of ['expense','views','clicks','toCart','orders','sales','direct_orders','model_orders','direct_sales','model_sales'])t[key]=c.statistics_available&&daily.length&&daily.every(s=>Number.isFinite(s[key]))?daily.reduce((a,s)=>a+s[key],0):null;
    if(c.ad_order_version!==2){t.orders=null;t.sales=null;}
    const dayRow=n('tr',undefined,'ozon-day-row');dayRow.dataset.campaignDays=String(c.id);dayRow.hidden=!expandedDays.has(String(c.id));dayRow.id='ozon-campaign-days-'+c.id;const dayCell=n('td');dayCell.colSpan=12;if(!dayRow.hidden)dayCell.append(campaignDays(c,r));dayRow.append(dayCell);const title=n('button',c.title,'campaign-name');title.type='button';title.setAttribute('aria-label',c.title);title.setAttribute('aria-expanded',String(!dayRow.hidden));title.setAttribute('aria-controls',dayRow.id);title.addEventListener('click',()=>{dayRow.hidden=!dayRow.hidden;if(!dayRow.hidden&&!dayCell.firstChild)dayCell.append(campaignDays(c,r));title.setAttribute('aria-expanded',String(!dayRow.hidden));});
-   ident.append(title,n('small','Стратегия: '+strategyText(c)),n('small','ID '+c.id));
+   ident.append(title)
+   const bonus=bonusInfo(c,snapshot.bonus_history)
+   if(bonus){
+    const label=n('strong',bonus[0])
+    if(bonus[2])label.style.color='#b31e38'
+    ident.append(label,n('small',bonus[1]))
+   }
+   ident.append(n('small','Стратегия: '+strategyText(c)),n('small','ID '+c.id));
    const tags=n('div',undefined,'campaign-tags');if(c.activity?.reason==='no_promoted_products')tags.append(n('span','Неактивна — нет товаров в продвижении','campaign-tag'));tags.append(n('span',({CPC:'Оплата за клик',CPM:'Оплата за показы',CPO:'Оплата за заказ'}[payment(c)]||payment(c)||c.advObjectType),'campaign-tag'),n('span',placementsText(c),'campaign-tag'));ident.append(tags);if(c.advObjectType==='SKU'){ident.append(n('small',window.PultOzonActions?.budget(c)||'Бюджет ещё не получен'));if(window.PultOzonActions){const actions=window.PultOzonActions.statusButtons(c);actions.prepend(window.PultOzonActions.button(c));ident.append(actions);}}
    const products=n('details');products.dataset.campaignProducts=c.id;products.open=expanded.has(c.id);products.append(n('summary','Товары и показатели'),n('p','Показы: '+num(t.views)+' · CTR: '+(ratio(t.clicks,t.views)===null?'—':num(ratio(t.clicks,t.views)*100)+' %')));
    const sizeIndex=new Map();for(const g of snapshot.stocks?.by_campaign?.[c.id]??[])for(const size of g.sizes??[])sizeIndex.set(String(size.sku),{size:String(size.size),article:g.article});
@@ -251,6 +276,14 @@ window.PultMarkets=(()=>{
    details.append(n('small','Стратегия Ozon: '+strategyText(c)));last.append(details);row.append(last);body.append(row,dayRow);
   }table.append(body);root.append(table);if(window.PultOzonActions)root.append(window.PultOzonActions.history());
   $('ozon-note').textContent='';
+  if(snapshot){
+   const t=Date.parse(snapshot.campaigns_observed_at)
+   const source=n('a','Бонусы в Ozon Seller ↗')
+   source.href='https://seller.ozon.ru/app/advertisement/budget-details/bonuses?tab=spend'
+   source.target='_blank';source.rel='noopener noreferrer'
+   $('ozon-note').append(source)
+   $('ozon-note').append(n('div','Ozon Performance API · каждые 15 мин · кампании '+(Number.isFinite(t)?when(snapshot.campaigns_observed_at)+' ЕКБ'+(Date.now()-t>1200000?' · задержка':''):'без подтверждения')+' · бонусы по товарам — в отчёте Ozon Seller, автоматическая загрузка сумм не подключена'))
+  }
   for(const error of [snapshot?.statistics_error,snapshot?.history_refresh_pending?snapshot?.history_error:null,snapshot?.stocks_error])if(error)$('ozon-note').append(n('strong',error+' '));
  }
 
