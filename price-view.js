@@ -1,7 +1,7 @@
 window.PriceView=(()=>{
  const {names,calc,color,growth}=Pricing
  const esc=x=>String(x??'—').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
- const fmt=x=>Number.isFinite(x)?x.toLocaleString('ru-RU',{maximumFractionDigits:2}):'—'
+ const fmt=x=>Number.isFinite(x)?number.format(x):'—'
  const cash=x=>Number.isFinite(x)?fmt(x)+' ₽':'—'
  const pct=x=>Number.isFinite(x)?fmt(x*100)+'%':'—'
  const button=(action,label,attr='')=>`<button type="button" data-do="${action}" ${attr}>${esc(label)}</button>`
@@ -36,8 +36,47 @@ window.PriceView=(()=>{
   return ' · Реклама WB · Кампании '+time+(complete?'':' · нет полных актуальных данных')
  }
  let generation=0,stop=()=>{}
+ const cache=new Map(),drafts=new Map(),prefs=new Map()
+ function owner(){
+  try{
+   const session=readOwnerSession()
+   if(!session)return null
+   const payload=JSON.parse(atob(session.access_token.split('.')[1].replaceAll('-','+').replaceAll('_','/')))
+   return payload.sub&&payload.session_id&&payload.exp>Date.now()/1000?payload.sub+'/'+payload.session_id:null
+  }catch{return null}
+ }
+ let identity=owner()
+ function clear(){
+  stop();generation++;cache.clear();drafts.clear();identity=owner()
+  document.getElementById('pricing-panel')?.replaceChildren()
+ }
+ window.addEventListener('pult-session',e=>{if(!e.detail?.dashboardOnly||identity!==owner())clear()})
+ window.addEventListener('storage',()=>{if(identity!==owner())clear()})
+ const labels={main:'Цены и маржа',cost:'Структура затрат',stock:'Остатки и заказы',slots:'Акции А1–А5'}
+ const keys=Object.keys(labels)
+ const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2})
+ const cellNumber=v=>number.format(v).replaceAll(' ','')
+ function plan(r,kind,value){
+  if(!Number.isFinite(value))throw Error('Нужно число')
+  const rate=1-r.tax-r.fee-(kind==="margin"?value/100:0)
+  if(kind!=="price"&&rate<=0)throw Error('Маржа недостижима')
+  const target=kind!=="price"?Math.ceil((r.cost+r.handling+r.logistics+(kind==="profit"?value:0))/rate-1e-9):value
+  if(!Number.isSafeInteger(target)||target<=0)throw Error('Цена в целых рублях выше нуля')
+  const options=[{...r,base:Math.floor(target*100/(100-r.discount)+1e-9)}]
+  try{options.unshift(Pricing.goal(r,"price",target))}catch{}
+  const row=options.find(x=>calc(x)?.price===target)
+  if(!row)throw Error('Нужна сверка округления')
+  const v=calc(row)
+  if(kind==='margin'&&v.margin*100+1e-9<value)throw Error('Цель не достигнута')
+  return {row,v}
+ }
  function show(view,market,api){
   stop()
+  if(identity!==owner())clear()
+  const selected=prefs.get(market)||new Set(['main'])
+  prefs.set(market,selected)
+  const bucket=market+'/'+view
+  const checks=Object.entries({all:'Все разделы',...labels}).map(([k,v])=>'<label><input type="checkbox" data-block="'+k+'">'+v+'</label>').join('')
   const n=++generation,root=document.getElementById('pricing-panel'),promos=view==='promotions'
   root.hidden=!promos&&view!=='prices'
   root.replaceChildren()
@@ -47,29 +86,64 @@ window.PriceView=(()=>{
   const title=promos?'Акции':'Цены'
   root.innerHTML=`<h1>${title} · ${names[market]}</h1><p id="origin">Загрузка…</p>
    <div class="bar"><input aria-label="Поиск" placeholder="Поиск по артикулу или акции" type="search">
-   <select aria-label="Блок">${Object.entries(promos?{main:'Текущие',plan:'Мой план',all:'Все с архивом'}:{main:'Цены и маржа',cost:'Структура затрат',stock:'Остатки и заказы',slots:'Акции А1–А5'}).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>${button('refresh','Обновить')}</div>
+   ${promos?'<select aria-label="Блок"><option value="main">Текущие</option><option value="plan">Мой план</option><option value="all">Все с архивом</option></select>':''}${button('refresh','Обновить')}</div>
+   ${promos?'':'<div class="blocks" role="group" aria-label="Разделы">'+checks+'</div>'}
    <div class="bar">${filters(promos).map((x,i)=>button('filter',x,`data-id="${i}" aria-pressed="false"`)).join('')}</div>
+   ${promos?'':'<div class="bar bulk"><label><input type="checkbox" id="pickAll"> Все по фильтру</label><b id="count"></b><select id="metric" aria-label="Общая цель"><option value="margin">Маржа, %</option><option value="profit">Прибыль за шт., ₽</option><option value="price">Цена, ₽</option></select><input inputmode="decimal" id="target" placeholder="Значение" aria-label="Общее значение">'+button('batch','Рассчитать','class="primary"')+button('unpick','Снять выбор')+'<span id="batchNote" role="alert"></span></div>'}
    <div role="status"></div><div class="sheet"></div><div class="bar" id="pages"></div><dialog></dialog>`
   const dialog=$('dialog')
   stop=()=>{clearInterval(timer);watch?.();dialog.close()}
+  let reading=false
+  const source=()=> (market==='wb'?'U РР ВБ':'U РР ОЗОН')+' → '+title+' · '+data.stamp+(data.adStamp||'')
   async function refresh(){
+   if(reading)return
+   reading=true
    const serial=++seq
+   const ads=market==='wb'&&!promos?api({action:'ads',market},active).catch(()=>null):null
+   if(data)$('#origin').textContent=source()+' · Обновление…'
    try{
-    const result=await api({action:'list',market},active)
+    let result
+    try{result=await api({action:'list',market},active)}
+    catch(e){if(!active()||![502,503,504].includes(e.status))throw e
+     result=await api({action:'list',market},active)}
     if(!active()||serial!==seq)return
-    if(!result.readonly||result.market!==market||!result.rows||!result.actions)throw Error()
-    let adStamp=''
-    if(market==='wb'&&!promos){
-     let snapshot
-     try{snapshot=(await api({action:'ads',market},active)).snapshot}catch{}
-     if(!active()||serial!==seq)return
-     adStamp=wbAds(result.rows,snapshot)
-    }
-    if(data?.at!==result.at)open.clear();data=result;page=Math.min(page,Math.max(0,Math.ceil((promos?data.actions:data.rows).length/40)-1))
-    $('#origin').textContent=(data.demo?'Учебный режим · Изменения остаются в примере · ':'')+(market==='wb'?'U РР ВБ':'U РР ОЗОН')+' → '+title+' · '+data.stamp+(promos?'':' · Витрина по данным книги, без проверки на площадке')+adStamp
+    if(!result.readonly||result.market!==market||!Array.isArray(result.rows)||!Array.isArray(result.actions))throw Error()
+    if(data?.at!==result.at)open.clear()
+    data=result
+    if(ads)data.adStamp=wbAds(data.rows,null)
+    if(identity)cache.set(bucket,data)
+    $('#origin').textContent=source()
     render()
-   }catch{if(active()&&serial===seq){data=null;dialog.close();$('.sheet').replaceChildren();$('#pages').replaceChildren();$('#origin').textContent='Нет связи с источником. Правки недоступны.'}}
+    if(ads){
+     const a=await ads
+     if(!active()||serial!==seq)return
+     data.adStamp=wbAds(data.rows,a?.snapshot)
+     $('#origin').textContent=source()
+     if(flags.has(3)||selected.has('stock'))render()
+    }
+   }catch(err){
+    if(!active())return
+    if([401,403].includes(err.status)){clear();root.textContent='Нужен вход в Пульт';return}
+    $('#origin').textContent=data?source()+' · Сбой обновления, показан прежний срез':'Источник временно недоступен. Повторная загрузка по кнопке «Обновить».'
+   }finally{reading=false}
   }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   const countDown=()=>{
    root.querySelectorAll('time[data-end]').forEach(t=>{
     const diff=Number(t.dataset.end)-Date.now()
@@ -77,16 +151,94 @@ window.PriceView=(()=>{
    })
   }
   const good=a=>a.status==='Текущая'&&a.eligible===true&&a.nextProfit>0&&a.profit>0&&a.nextProfit>=a.profit&&a.stock>0
-  const edit=i=>button('edit','Расчёт',`data-id="${i}"`)
+  const edit=i=>button('edit','Исходные данные',`data-id="${i}"`)
+  const ref=r=>JSON.stringify([market,r.key,r.id,r.cost,r.handling,r.logistics,r.fee,r.tax,r.base,r.discount])
+  const picked=new Set()
+  let eligible=[]
+  const allowed=r=>r.verified&&calc(r)?.price===r.sheetPrice&&Number.isFinite(r.sheetPrice)
+  function tally(){
+   const all=$('#pickAll')
+   all.checked=!!eligible.length&&picked.size===eligible.length
+   all.disabled=!eligible.length
+   all.indeterminate=!!picked.size&&!all.checked
+   $('#count').textContent='Выбрано '+picked.size+' из '+eligible.length
+   $('[data-do=batch]').disabled=!picked.size
+   $('[data-do=unpick]').disabled=!picked.size
+   for(const x of root.querySelectorAll('[data-pick]')){
+    x.checked=picked.has(ref(data.rows[+x.dataset.pick]))
+   }
+  }
+  root.onchange=e=>{
+   if(promos||!data)return
+   const x=e.target
+   if(x.id==='pickAll'){
+    picked.clear()
+    if(x.checked)for(const r of eligible)picked.add(ref(r))
+   }else if(x.hasAttribute('data-pick')){
+    const k=ref(data.rows[+x.dataset.pick])
+    if(x.checked)picked.add(k);else picked.delete(k)
+   }else return
+   $('#batchNote').textContent=''
+   tally()
+  }
+  function batch(){
+   const targets=eligible.filter(r=>picked.has(ref(r)))
+   const kind=$('#metric').value,text=$('#target').value.trim().replace(',','.')
+   const note=$('#batchNote')
+   if(!/^-?\d+(?:\.\d+)?$/.test(text)||!targets.length){note.textContent='Нужны строки и число';return}
+   for(const r of targets){
+    try{plan(r,kind,Number(text))}catch(e){note.textContent=r.article+' · '+e.message+' · Группа не изменена';return}
+   }
+   for(const r of targets)drafts.set(ref(r),{kind,text})
+   if(!selected.has('main'))$('.blocks [data-block=main]').click()
+   render()
+   note.textContent='Рассчитано '+targets.length+' · Без отправки'
+  }
+  function update(tr,r){
+   const draft=drafts.get(ref(r))
+   const note=tr.querySelector('.proposal')
+   if(!note)return
+   const before=calc(r)
+   let v=before,row=r,msg='',valid=true
+   if(draft){
+    try{
+     const raw=draft.text.trim().replace(',','.')
+     if(!/^-?\d+(?:\.\d+)?$/.test(raw))throw Error('Ввод числа…')
+     ;({v,row}=plan(r,draft.kind,Number(raw)))
+     msg='Расчёт · '+cash(before.price)+' → '+cash(v.price)+' · '+cash(v.profit)+' · '+pct(v.margin)
+     const risks=Pricing.risks(before,v)
+     if(risks.length)msg+=' · '+risks.join(' · ')
+    }catch(e){valid=false;msg=e.message}
+   }
+   for(const x of tr.querySelectorAll('[data-kind]')){
+    const k=x.dataset.kind
+    const text=k===draft?.kind?draft.text:valid?cellNumber(v[k]*(k==='margin'?100:1)):''
+    if(x.value!==text)x.value=text
+   }
+   for(const [k,val] of Object.entries({base:cash(row.base),discount:fmt(row.discount)+'%',shelf:draft?v.shelf.map(cash).join(' – ')||'—':typeof r.shelf==='number'?cash(r.shelf):r.shelf,share:pct(v.share),shipping:pct(v.shippingShare),cost:pct(v.costShare)})){
+    const x=tr.querySelector('[data-val="'+k+'"]')
+    if(x)x.textContent=valid?val:'—'
+   }
+   const cell=tr.querySelector('[data-kind=margin]')?.closest('td')
+   if(cell)cell.className=!valid?'':v.profit<0?'bad':v.margin<.1?'warn':'ok'
+   note.textContent=msg
+   note.classList.toggle('warn',!valid||v.profit<0)
+   tr.querySelector('[data-do=undo]').hidden=!draft
+  }
+  root.oninput=e=>{
+   const x=e.target,k=x.dataset.kind
+   if(!k||!active())return
+   const r=data.rows[Number(x.dataset.row)]
+   drafts.set(ref(r),{kind:k,text:x.value})
+   update(x.closest('tr'),r)
+  }
+  root.onfocusin=e=>{if(e.target.dataset.kind)e.target.select()}
   function render(){
    if(!data)return
+   const focus=document.activeElement
+   const resume=focus?.dataset.kind&&root.contains(focus)?[focus.dataset.kind,focus.closest('tr').dataset.key,focus.selectionStart]:null
    const {actions,rows}=data
    const byArticle=new Map(rows.map(r=>[r.article,r]))
-   const offers=new Map()
-   for(const a of actions)if(a.status==='Текущая'){
-    if(!offers.has(a.article))offers.set(a.article,[])
-    offers.get(a.article).push(a)
-   }
    const list=(promos?actions:rows).map((r,i)=>[r,i]).filter(([r])=>{
     if(promos&&(group!=='all'&&r.status!=='Текущая'||group==='plan'&&!r.plan))return false
     const m=promos?r.nextMargin:r.verified?calc(r)?.margin:null
@@ -94,8 +246,15 @@ window.PriceView=(()=>{
      (!flags.has(0)||r.stock>0)&&(!flags.has(1)||Number.isFinite(m)&&m<.1)&&(!flags.has(2)||Number.isFinite(m)&&m<0)&&
      (!flags.has(3)||byArticle.get(r.article)?.ad)&&(!flags.has(4)||r.conflict)
    })
-   const headers=promos?['Артикул / размер','План','Сейчас','В акции','Прибыль за шт.','Маржа','Рост заказов¹','Акция','Остаток / всего','Порог / лимит','Начало и конец · ЕКБ','Возврат цены','Участие / ограничения','Источник']:
-   {main:['Артикул','Цена','Прибыль / шт.','Маржа','Витрина','Розничная','Скидка','Остаток','Статус',''],cost:['Артикул','Себестоимость','Обработка','Налог и НДС','Комиссия и др.','Логистика','Доля логистики','Доля себест.','Затраты',''],stock:['Артикул','Остаток','Выкуп','Реклама',...(rows[0]?.dates||['Заказы','Заказы']),'Динамика',''],slots:['Артикул',...Array.from({length:5},(_,i)=>'А'+(i+1)+' · цена / прибыль / маржа')]}[group]
+   if(!promos){
+    eligible=list.map(x=>x[0]).filter(allowed)
+    const included=new Set(eligible.map(ref))
+    for(const k of picked)if(!included.has(k))picked.delete(k)
+   }
+   const promoHeaders=['Артикул / размер','План','Сейчас','В акции','Прибыль за шт.','Маржа','Рост заказов¹','Акция','Остаток / всего','Порог / лимит','Начало и конец · ЕКБ','Возврат цены','Участие / ограничения','Источник']
+   const groups={main:['Артикул','Цена','Прибыль / шт.','Маржа','Витрина','Розничная','Скидка','Остаток','Статус',''],cost:['Артикул','Себестоимость','Обработка','Налог и НДС','Комиссия и др.','Логистика','Доля логистики','Доля себест.','Затраты',''],stock:['Артикул','Остаток','Выкуп','Реклама',...(rows[0]?.dates||['Заказы','Заказы']),'Динамика',''],slots:['Артикул',...Array.from({length:5},(_,i)=>'А'+(i+1)+' · цена / прибыль / маржа')]}
+   const cols=keys.filter(g=>selected.has(g)).flatMap(g=>groups[g].slice(1).map((title,j)=>({title,j,g})).filter(c=>c.title&&!(g==='stock'&&c.j===0&&selected.has('main'))))
+   const headers=promos?promoHeaders:['Артикул',...cols.map(c=>c.title)]
    page=Math.min(page,Math.max(0,Math.ceil(list.length/40)-1))
    const body=list.slice(page*40,page*40+40).map(([r,i])=>{
     if(promos){
@@ -109,17 +268,34 @@ window.PriceView=(()=>{
      <td>${esc(r.restore||'Нет подтверждения')}</td><td class="wide">${esc(r.participation)}<small>${esc(r.reason)}</small></td><td class="wide">${esc(r.source)}</td></tr>`
     }
     const v=r.verified?calc(r):null,children=r.sizes||[],expanded=open.has(i)
-    const cells=group==='main'?['<b>'+cash(r.sheetPrice)+'</b>',cash(v?.profit),pct(v?.margin),(typeof r.shelf==='number'?cash(r.shelf):esc(r.shelf)),cash(r.base),fmt(r.discount)+'%',fmt(r.stock)+(r.conflict?'<small class=warn>По размерам '+fmt(r.breakdownTotal)+'</small>':''),esc(r.status),edit(i)]:
+    const getCells=group=>group==='main'?['<b>'+cash(r.sheetPrice)+'</b>',cash(v?.profit),pct(v?.margin),(typeof r.shelf==='number'?cash(r.shelf):esc(r.shelf)),cash(r.base),fmt(r.discount)+'%',fmt(r.stock)+(r.conflict?'<small class=warn>По размерам '+fmt(r.breakdownTotal)+'</small>':''),esc(r.status),edit(i)]:
      group==='cost'?[cash(r.cost),market==='wb'?'—':cash(r.handling),pct(r.tax),pct(r.fee),cash(r.logistics),pct(v?.shippingShare),pct(v?.costShare),pct(v?.share),edit(i)]:
      group==='stock'?[fmt(r.stock)+(r.conflict?'<small class=warn>По размерам '+fmt(r.breakdownTotal)+'</small>':''),pct(r.buyout),market==='wb'?esc(r.adLabel):r.ad?'Да':'Нет',...r.orders.map(fmt),pct(r.orders[0]>0&&Number.isFinite(r.orders[1])?r.orders[1]/r.orders[0]-1:null),edit(i)]:
      r.slots.map(s=>esc(typeof s[1]==='number'?fmt(s[1]):s[1])+' / '+esc(s[2]&&typeof s[2]==='number'?fmt(s[2]):s[2])+' / '+(typeof s[3]==='number'?pct(s[3]):esc(s[3])))
-    const low=market==='wb'&&group!=='slots'&&Number.isFinite(r.stock)&&r.stock<=50
-    return `<tr class="${low?'low-stock':''}"><td>${button('expand',(expanded?'− ':'+ ')+r.article,`class="link" data-id="${i}" aria-expanded="${expanded}"`)}<small>${esc(r.category)+(r.conflict?'<small class=warn>⚠ Остатки '+fmt(r.stock)+' / '+fmt(r.breakdownTotal)+'</small>':'')}</small></td>${cells.map((s,j)=>`<td class="${market==='wb'&&group==='stock'&&j===2?(r.ad?'wb-ad active-ad':'wb-ad'):group==='main'&&j===2?(!v?'':v.margin<0?'bad':v?.margin<.1?'warn':'ok'):''}">${s}</td>`).join('')}</tr>`+
+
+    const values={},editable=v&&v.price===r.sheetPrice
+    const cells=cols.map(({g,j})=>{
+     const val=(values[g]??=getCells(g))[j]??'—'
+     if(!editable)return val
+     if(g==='main'&&j<3)return '<input class="inline" inputmode="decimal" autocomplete="off" data-kind="'+['price','profit','margin'][j]+'" data-row="'+i+'" aria-label="'+esc(groups.main[j+1]+' · '+r.article)+'">'+(j===2?' %':' ₽')
+     const k=g==='main'?({3:'shelf',4:'base',5:'discount'})[j]:g==='cost'?({5:'shipping',6:'cost',7:'share'})[j]:null
+     return k?'<span data-val="'+k+'">'+val+'</span>':val
+    })
+    const low=market==='wb'&&Number.isFinite(r.stock)&&r.stock<=50
+    return `<tr data-index="${i}" data-key="${esc(r.key)}" class="${low?'low-stock':''}"><td><input type="checkbox" data-pick="${i}" aria-label="Выбрать ${esc(r.article)}" ${editable?'':'disabled'}>${button('expand' ,(expanded?'− ':'+ ')+r.article,`class="link" data-id="${i}" aria-expanded="${expanded}"`)}<small>${esc(r.category)+(r.conflict?'<small class=warn>⚠ Остатки '+fmt(r.stock)+' / '+fmt(r.breakdownTotal)+'</small>':'')}</small>${edit(i)}${editable?'<small class="proposal" aria-live="polite"></small><button data-do="undo" hidden>Сбросить</button>':""}</td>${cells.map((s,j)=>`<td class="${market==='wb'&&cols[j].g==='stock'&&cols[j].j===2?(r.ad?'wb-ad active-ad':'wb-ad'):cols[j].g==='main'&&cols[j].j===2?(!v?'':v.margin<0?'bad':v?.margin<.1?'warn':'ok'):''}">${s}</td>`).join('')}</tr>`+
      (!expanded?'':children.length?children.map((x,j)=>`<tr class="sub"><td>Размер ${esc(x.size)}</td><td colspan="${headers.length-1}" style="text-align:left;white-space:normal">Цена из «Акций» ${cash(x.price)} · Остаток ${fmt(x.stock)} шт. · ${esc(x.source)} ${x.independent?button('edit','Расчёт',`data-id="${i}" data-size="${j}"`):''}</td></tr>`).join(''):`<tr><td>Размеры</td><td colspan="${headers.length-1}" style="text-align:left">Нет подтверждённой разбивки</td></tr>`)
    }).join('')
-   $('[role=status]').textContent=warning||('Найдено '+list.length+(promos?' · Только просмотр плана. ¹ При неизменном выкупе и сопоставимых затратах.':' · По артикулу открываются размеры'))
+   $('[role=status]').textContent=warning||('Найдено '+list.length+(promos?' · Только просмотр плана. ¹ При неизменном выкупе и сопоставимых затратах.':' · Цена, прибыль и маржа редактируются в строке · Расчёт без отправки на площадку'))
    $('.sheet').innerHTML='<table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>'
+   for(const tr of root.querySelectorAll('tr[data-index]')){
+    update(tr,rows[+tr.dataset.index])
+    if(resume&&resume[1]===tr.dataset.key){
+     const x=tr.querySelector('[data-kind='+resume[0]+']')
+     x?.focus({preventScroll:true});x?.setSelectionRange(resume[2],resume[2])
+    }
+   }
    $('#pages').innerHTML=(page?button('prev','Назад'):'')+((page+1)*40<list.length?button('next','Далее'):'')+(promos?'<small>Зелёный — цена проходит порог. Жёлтый — потеря маржи менее 3 п. п. Красный — более 5 п. п.</small>':'')
+   if(!promos)tally()
    countDown()
   }
   function editor(r){
@@ -135,7 +311,10 @@ window.PriceView=(()=>{
    if(!action)return
    if(action==='refresh'){warning='';return refresh()}
    if(!data)return
+   if(action==='batch')return batch()
+   if(action==='unpick'){picked.clear();$('#batchNote').textContent='';return tally()}
    const i=Number(id)
+   if(action==='undo'){const tr=e.target.closest('tr'),r=data.rows[+tr.dataset.index];drafts.delete(ref(r));update(tr,r);return}
    if(action==='edit')return editor(size===undefined?data.rows[i]:data.rows[i].sizes[size])
    if(action==='filter'){
     if(flags.has(i))flags.delete(i);else flags.add(i)
@@ -148,7 +327,24 @@ window.PriceView=(()=>{
    if(action!=='expand')$('.sheet').scrollTop=0
   }
   $('input[type=search]').oninput=e=>{q=e.target.value.toLowerCase().trim();page=0;render()}
-  $('select').onchange=e=>{group=e.target.value;page=0;render()}
+  if(promos)$('select').onchange=e=>{group=e.target.value;page=0;render()}
+  else{
+   const sync=()=>root.querySelectorAll('[data-block]').forEach(x=>{
+    const k=x.dataset.block
+    x.checked=k==='all'?selected.size===keys.length:selected.has(k)
+    x.indeterminate=k==='all'&&selected.size>1&&selected.size<keys.length
+    x.disabled=k!=='all'&&x.checked&&selected.size===1
+   })
+   sync()
+   $('.blocks').onchange=e=>{
+    const k=e.target.dataset.block
+    if(k==='all'){selected.clear();for(const g of e.target.checked?keys:['main'])selected.add(g)}
+    else if(e.target.checked)selected.add(k)
+    else if(selected.size>1)selected.delete(k)
+    sync();render()
+   }
+  }
+  if(identity&&cache.has(bucket)){data=cache.get(bucket);render()}
   timer=setInterval(countDown,30000)
   refresh()
  }

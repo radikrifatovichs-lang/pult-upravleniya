@@ -473,7 +473,7 @@ function showView(view) {
   byId('show-tests').setAttribute('aria-pressed', String(view === 'tests'));
   byId('tests-panel').hidden = view !== 'tests';
   for(const section of ['prices','promotions'])byId('show-'+section).setAttribute('aria-pressed',String(section===view));
-  window.PriceView.show(view,testsMarket,({action},current)=>requestOwnerQueue(undefined,current,action==='ads'?'pult-campaigns':'pult-prices?market='+testsMarket));
+  window.PriceView.show(view,testsMarket,({action},current)=>requestOwnerQueue(undefined,current,action==='ads'?'pult-campaigns':'pult-prices?market='+testsMarket+(view==='prices'?'&mode=grid':'')));
   window.PultMarketTests.show(view === 'tests', testsMarket);
   byId('finance-reports-panel').hidden=view!=='financials';
   byId('show-financials').hidden=false;
