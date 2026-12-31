@@ -631,3 +631,9 @@ html { overscroll-behavior-y: contain; }
   background:#397b6c;
   pointer-events:none;
 }
+
+#tests-feed .finish-panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:6px;margin:9px 0}
+#tests-feed .finish-panel>div{padding:8px 10px;background:#edf5f2;border-radius:7px;font:13px/1.4 Arial,sans-serif;color:#203d36;min-width:0}
+#tests-feed .finish-panel b{display:block;color:#0b5748;font-size:12px}
+#tests-feed .archive-cell[data-winner]>strong,#tests-feed .archive-cell[data-control]>strong{display:block;background:#775114;color:white;border-radius:6px;padding:4px;text-align:center;margin:4px 0;font-size:12px}
+#tests-feed .archive-cell[data-winner]>strong+strong,#tests-feed .archive-cell[data-control]>strong{background:#136552}

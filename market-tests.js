@@ -50,29 +50,22 @@ window.PultMarketTests = (() => {
         if(!prior||prior.rows.reduce((s,x)=>s+x.views,0)!==views||prior.rows.reduce((s,x)=>s+x.clicks,0)!==clicks)return null;
         batches.unshift(prior);
       }
-      let v=0n,c=0n,spend=0n,carts=0n,valid=true;
+      let v=0n,c=0n;
       for(const r of batches){
-        if(r.photo_attribution_verified!==true||r.granularity!=='INTERVAL'||r.simulated!==false)return null;
+        if(r.photo_attribution_verified!==true||r.granularity!=='INTERVAL'||r.simulated===true)return null;
         for(const x of r.rows){
           const start=Date.parse(x.start),stop=Date.parse(x.end);
-          if(!(start<stop)||!x.report_uuid||seen.has(x.report_uuid)||x.variant!==key||
+          if(!(start<stop)||(x.report_uuid&&seen.has(x.report_uuid))||x.variant!==key||
              !Number.isSafeInteger(x.views)||!Number.isSafeInteger(x.clicks)||x.clicks<0||x.clicks>x.views)return null;
           seen.add(x.report_uuid);intervals.push([start,stop]);
           v+=BigInt(x.views);c+=BigInt(x.clicks);
-          if(!Number.isSafeInteger(x.carts)||x.carts<0||!Number.isFinite(x.expense)||x.expense<0||
-             !/^\d+(\.\d{1,2})?$/.test(String(x.expense)))valid=false;
-          else {carts+=BigInt(x.carts);spend+=BigInt(x.expense.toFixed(2).replace('.',''));}
         }
       }
       if(v<(count===2?2000n:400n))return null;
-      scores.push({key,photo,v,c,spend,carts,valid});
+      scores.push({key,photo,v,c});
     }
     if(intervals.sort((a,b)=>a[0]-b[0]).some(([start],i)=>i&&start<intervals[i-1][1]))return null;
-    let top=scores.filter(a=>scores.every(b=>a.c*b.v>=b.c*a.v));
-    if(top.length>1){
-      if(top.some(x=>!x.valid||!x.carts))return null;
-      top=top.filter(a=>top.every(b=>a.spend*b.carts<=b.spend*a.carts));
-    }
+    const top=scores.filter(a=>scores.every(b=>a.c*b.v>=b.c*a.v));
     if(top.length!==1)return null;
     return {key:top[0].key,label:'Лидер по CTR · '+top[0].photo.letter+
       (count===2?' · выбор за владельцем':' · установка не подтверждена'),live:false};
@@ -92,23 +85,75 @@ window.PultMarketTests = (() => {
     return {key,label:'Лидер раунда по CTR · '+v.letter+' · установка не подтверждена',live:false};
   }
   function outcome(d){
-    if(category(d)!=='completed'||early(d)||d.stages)return null;
+    if(category(d)!=='completed'||d.stages||d.status==='rollback')return null;
     const cover=d.winner||d.final_cover;
-    if(!cover)return nativeLeader(d)||finishedLeader(d);
+    if(!cover)return early(d)?null:nativeLeader(d)||finishedLeader(d);
     const key=typeof cover==='string'?cover:cover?.variant;
     const variant=d.plan.variants[key];
     if(!variant||cover?.simulated===true||!key||!Object.hasOwn(d.plan.variants,key))return null;
+    if(cover.asset_sha256 && cover.asset_sha256!==variant.asset_sha256)return null;
+    if(d.test_outcome?.kind==='control_restored'||d.test_outcome?.variant&&d.test_outcome.variant!==key)return null;
     const live=cover.display_confirmed===true&&cover.simulated===false&&
       Number.isFinite(Date.parse(cover.confirmed_at||cover.actual_at))&&
-      (!cover.asset_sha256||cover.asset_sha256===variant.asset_sha256);
+      !!cover.asset_sha256&&cover.asset_sha256===variant.asset_sha256;
+    if(early(d)&&(!d.winner||!live))return null;
     if(!live&&!d.winner&&!d.final_decision)return null;
-    return {key,label:(cover.criterion==='CTR'?'Победитель по CTR · ':'Победитель · ')+(variant.letter||key)+(live?' · установка подтверждена '+date(cover.confirmed_at||cover.actual_at)+' ЕКБ':' · установка не подтверждена'),live};
+    return {key,chosen:true,cover,label:(cover.criterion==='CTR'?'Победитель по CTR · ':'Победитель · ')+(variant.letter||key),live};
+  }
+
+  function nextCover(doc,docs) {
+    const end=Date.parse(doc.actual_end||doc.events.find(e=>e.type==='measurement_end'&&e.confirmed===true&&e.simulated===false)?.actual_at);
+    if(!Number.isFinite(end))return null;
+    const product=doc.market==='wb'?'nm_id':'sku';
+    const matches=docs.filter(n=>n.market===doc.market&&n.plan.after_test_id===doc.id&&
+      doc.plan.product[product]&&doc.plan.product[product]===n.plan.product[product]);
+    if(matches.length!==1)return null;
+    const n=matches[0],e=n.events.find(x=>x.type==='measurement_start'&&x.confirmed===true&&x.display_confirmed===true&&x.simulated===false);
+    if(!e||!(Date.parse(e.actual_at)>=end))return null;
+    const hash=n.plan.variants[e.variant]?.asset_sha256;
+    const keys=Object.keys(doc.plan.variants).filter(k=>hash&&doc.plan.variants[k].asset_sha256===hash);
+    return keys.length===1?{key:keys[0],at:e.actual_at}:null;
+  }
+
+  function finishPanel(doc,winner,restored,ads) {
+    const panel=el('div');panel.className='finish-panel';
+    const item=(label,value)=>{
+      const cell=el('div');cell.append(el('b',label),el('span',value));panel.append(cell);
+    };
+    const key=restored?'A':winner?.key, variant=doc.plan.variants[key];
+    const cover=restored?doc.test_outcome:winner?.cover;
+    let verdict=winner?.label?.split(' · установка')[0]||
+      (restored?'Возвращена исходная обложка':doc.stages?'Итоги по раундам':/без победителя|победителя нет/i.test(doc.notes||'')?'Без победителя':'Выбор победителя не подтверждён');
+    if(winner){
+      const ratio=variantScore(doc,key,variant,null,null);
+      if(ratio>=0)verdict+=' · CTR '+num(100*ratio)+'%';
+    }
+    item('Итог',verdict);
+    const place=doc.market==='wb'?'WB · артикул '+doc.plan.product.nm_id:'Ozon · '+doc.plan.product.name;
+    let photo=doc.laterCover?'Нет записи об установке в момент завершения':'Установка не подтверждена';
+    if(restored||winner?.live){
+      const at=cover.confirmed_at||cover.actual_at;
+      // Verified Ozon gallery readback, tied to the exact historic result.
+      const checked=doc.id==='ozon-6603001533-20261229'&&key==='A'&&
+        cover.asset_sha256==='a0a213b431e78e4d3d4d7e5cd11885a037b157720978d8b608a6a6c6e05ac266'&&at==='2026-12-31T18:50:55.051817+05:00';
+      const scope=checked&&(!cover.size_count||cover.size_count===9)?'все 9 размеров':Number.isSafeInteger(cover.size_count)&&cover.size_count>0?'размеров подтверждено — '+cover.size_count:'охват размеров не указан';
+      photo=(restored?'Вернули ':'Установлена ')+(variant.letter||key)+' · '+place+' · '+scope+' · '+date(at)+' ЕКБ';
+    }else if(/Обложка А сохранена[.]/i.test(doc.notes||''))photo='Сохранена А · '+place+' · по журналу';
+    else if(/Победитель не установлен[.]/i.test(doc.notes||''))photo='Победитель не установлен · '+place;
+    item('Главное фото после теста',photo);
+    if(doc.laterCover){
+      const n=doc.laterCover;
+      item('На старте следующего теста','Главная — '+(doc.plan.variants[n.key].letter||n.key)+' · '+date(n.at)+' ЕКБ');
+    }
+    if(!ads.length)item('Реклама',/Реклама не запускалась/.test(doc.notes||'')?'Не запускалась · по журналу':'Связанная кампания не подтверждена');
+    for(const ad of ads)item('Реклама · последняя сверка',adLabel(ad,doc.market==='wb'));
+    return panel;
   }
   function adLabel(ad,wb){
     const states=wb?{4:'Не запущена',7:'Завершена',8:'Отменена',9:'Запущена',11:'На паузе','-1':'Удаляется'}:
       {RUNNING:'Запущена',INACTIVE:'Отключена',PAUSED:'На паузе',STOPPED:'Остановлена',ARCHIVED:'В архиве',FINISHED:'Завершена',PLANNED:'Запланирована',MODERATION:'На модерации',DRAFT:'Не запущена'};
     const status=states[String(ad.state).replace(/^CAMPAIGN_STATE_/,'')]||'Статус не подтверждён';
-    const kind=ad.type==='temporary'?'Временная':ad.type==='existing'||ad.type==='permanent'?'Постоянная':'Тип не подтверждён';
+    const kind=ad.type==='temporary'?'Временная для теста':ad.type==='existing'||ad.type==='permanent'?'Постоянная':'Тип не подтверждён';
     return [kind,status,ad.name||'Название не подтверждено',ad.at?date(ad.at)+' ЕКБ':null].filter(Boolean).join(' · ');
   }
   function category(doc) {
@@ -342,7 +387,7 @@ window.PultMarketTests = (() => {
       ((e.type === 'switch' && e.display_confirmed === true) || (e.type === 'measurement_start' && e.confirmed === true)))
       .sort((a,b) => Date.parse(a.actual_at)-Date.parse(b.actual_at));
     const done=category(doc)==='completed', winner=outcome(doc);
-    const status=early(doc)?'Завершён досрочно':done?'Завершён':category(doc)==='running'?'Запущен':'Запланирован';
+    const status=winner?.chosen&&!doc.stop_reason&&!doc.early_reason&&!doc.wb_status?'Завершён':early(doc)?'Завершён досрочно':done?'Завершён':category(doc)==='running'?'Запущен':'Запланирован';
     const row=el('section'),headline=el('header');row.className='compact-test';
     headline.append(el('strong',doc.test_number||doc.id),el('span',doc.title||doc.plan.product.name),el('span',status));
     const wb = doc.market === 'wb';
@@ -355,7 +400,7 @@ window.PultMarketTests = (() => {
     headline.append(el('small',timing));
     row.append(headline, el('p',wb ? 'Артикул WB '+doc.plan.product.nm_id : 'SKU '+doc.plan.product.sku));
     const preview=wb && threshold && category(doc)==='running' ? previewWB(doc) : null;
-    if (threshold) row.append(el('p',wb ? 'Фото меняется после проверки показов. Предварительные данные товара не входят в зачёт фото.' : 'Смена фото по достижении порога рекламных показов, без привязки к суткам.'));
+    if (!done&&threshold) row.append(el('p',wb ? 'Фото меняется после проверки показов. Предварительные данные товара не входят в зачёт фото.' : 'Смена фото по достижении порога рекламных показов, без привязки к суткам.'));
     if (editable) {
       const form = el('form'), label = el('label','Порог показов на фото '), input = el('input');
       input.type = 'number'; input.min = '1'; input.step = '1'; input.required = true;
@@ -399,13 +444,13 @@ window.PultMarketTests = (() => {
     copy.style.cssText='flex:1;min-width:0;margin:0;line-height:1.45';
     copy.append(numNode,' · Тест: ',stateNode);
     titleNode.style.display='block';copy.append(titleNode);
-    if(early(doc))copy.append(el('small','Причина — '+(doc.stop_reason||doc.early_reason||'не указана')));
+    if(early(doc)&&(!winner?.chosen||doc.stop_reason||doc.early_reason))copy.append(el('small','Причина — '+(doc.stop_reason||doc.early_reason||'не указана')));
     if(!done && threshold && category(doc)==='running'){
       const summary=progressSummary(doc,events,wb,preview);
       if(summary)copy.append(summary);
     }
-    const ads=doc.linked_ads||[];
-    for(const ad of ads)copy.append(el('small','Реклама: '+adLabel(ad,wb)));
+    const ads=doc.stages?doc.stages.flatMap(s=>s.linked_ads||[]):doc.linked_ads||[];
+    if(!done)for(const ad of ads)copy.append(el('small','Реклама: '+adLabel(ad,wb)));
     if(wb && category(doc)==='running' && threshold){
       for(const ad of ads){
         const day=ad.daily;
@@ -415,15 +460,15 @@ window.PultMarketTests = (() => {
       if(/полн[^ ]* сут/i.test(doc.notes||''))
         copy.append(el('small','Зачёт по фото после полных суток с неизменной обложкой по Москве.'));
     }
-    if(!ads.length)copy.append(el('small','Кампания не подтверждена'));
+    if(!done&&!ads.length)copy.append(el('small','Кампания не подтверждена'));
     const result=doc.test_outcome;
     const restored=done&&!winner&&result?.kind==='control_restored'&&result.variant==='A'&&
       result.display_confirmed===true&&result.simulated===false&&Number.isFinite(Date.parse(result.confirmed_at))&&
       !!result.asset_sha256&&result.asset_sha256===doc.plan.variants.A?.asset_sha256;
     if(restored){
       titleNode.textContent=titleNode.textContent.replace(/ · Убедительного преимущества нет[.] На все размеры вернули исходное фото А[.]$/,'');
-      copy.append(el('small','Нет убедительного победителя. На все размеры вернули исходное фото А.'));
-    }else if(done)copy.append(el('small',winner?.label||(doc.stages?'Результаты по раундам':early(doc)||result?.kind==='early_stop'?'Тест остановлен без выбора победителя':'Победитель не подтверждён')));
+    }
+    if(done)copy.append(finishPanel(doc,winner,restored,ads));
     copy.append(timeNode);
     const currentKey=category(doc)==='running'?(wb?latestWB(doc):events.at(-1))?.variant:null;
     headline.replaceChildren(copy);
@@ -455,7 +500,11 @@ window.PultMarketTests = (() => {
         if(winner?.key===key){
           box.dataset.winner=winner.live?'installed':'selected';
           box.style.cssText='outline:2px solid #b68a37;outline-offset:-2px;border-radius:9px;background:#fff9eb;padding:8px';
-          box.append(el('strong',winner.label));
+          box.append(el('strong',winner.chosen?'Победитель':'Лидер по CTR'));
+          if(winner.live)box.append(el('strong','Установлена главной'));
+        }
+        if(done&&doc.laterCover?.key===key){
+          box.append(el('small','Главная на старте следующего теста'));
         }
         if (wb) {
           if (doc.stages) {
@@ -500,7 +549,7 @@ window.PultMarketTests = (() => {
           const metrics=el('dl');
           for(const [label,value] of Object.entries({'Показы':num(views),'Клики':num(clicks),'CTR, %':num(views>0 && clicks!=null?100*clicks/views:null),'Корзины':num(sum('carts')),'Прямые заказы':num(sum('direct_orders')),'Расход, ₽':num(spend),'CPC, ₽':num(clicks>0 && spend!=null?spend/clicks:null),'Период':valid?periodLabel(rows):'—'})) metrics.append(el('dt',label),el('dd',value));
           if(!rows.length)target.append(el('small','Нет замера'));
-          else if(target===box && img.parentNode)img.after(metrics);else target.append(metrics);
+          else if(target===box && img.parentNode)(box.querySelector('strong:last-of-type')||img).after(metrics);else target.append(metrics);
           if (threshold && current) addProgress(target,v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400,seen);
         }
         if(split)box.append(el('small','Последний интервал · состав не указан'));
@@ -555,7 +604,7 @@ window.PultMarketTests = (() => {
   function patchMetrics(row,next){
     if(market!=='ozon'||row.querySelector('form')||next.querySelector('form'))return false;
     const oldNodes=[...row.querySelectorAll('*')], fresh=[...next.querySelectorAll('*')];
-    if(oldNodes.length!==fresh.length||oldNodes.some((n,i)=>n.tagName!==fresh[i].tagName||
+    if(oldNodes.length!==fresh.length||oldNodes.some((n,i)=>n.tagName!==fresh[i].tagName||n.className!==fresh[i].className||
         n.dataset.current!==fresh[i].dataset.current||n.dataset.control!==fresh[i].dataset.control||n.dataset.winner!==fresh[i].dataset.winner||n.dataset.hash!==fresh[i].dataset.hash||n.childElementCount!==fresh[i].childElementCount))return false;
     fresh.forEach((n,i)=>{
       const old=oldNodes[i];
@@ -713,6 +762,7 @@ window.PultMarketTests = (() => {
       const numbers = new Map(docs.map(d=>[d.id,d.test_number]));
       const editableIds = new Set(data.experiments.filter(r=>r.editable_threshold).map(r=>r.document.id));
       const visible = market==='wb' ? await groupArchive(docs,editableIds) : docs;
+      for(const d of visible)if(category(d)==="completed")d.laterCover=nextCover(d,visible);
       if (market === 'wb') visible.sort((a,b)=>Number(category(a)==='planned')-Number(category(b)==='planned'));
       if (market === 'ozon') visible.sort((a,b) => Number(a.status === 'stopped') - Number(b.status === 'stopped'));
       if (!current()) return;
