@@ -220,16 +220,36 @@ window.PultMarkets=(()=>{
   const known=['55439260','56182219']
   if(!row&&!/бонус/i.test(c.title)&&!known.includes(String(c.id)))return null
   const stamp=Date.parse(row?.observed_at)
-  if(!row||!scope||!c.products_complete||!Array.isArray(row.skus)||scope!==key(row.skus)||!Number.isFinite(stamp)||stamp>now)
+  if(!row||!scope||new Set(scope.split(',')).size!==scope.split(',').length||!scope.split(',').every(x=>/^[1-9]\d*$/.test(x))||!c.products_complete||!Array.isArray(row.skus)||scope!==key(row.skus)||!Number.isFinite(stamp)||stamp>now)
    return ['Бонусы · суммы не подтверждены','Performance API · список товаров без сумм']
   const note='Ozon Seller · бонусы на товар · '+when(row.observed_at)+' ЕКБ'
-  if(row.error||now-stamp>20*60000)return ['Бонусы · '+(row.error?'ошибка загрузки':'данные устарели'),note]
+  const membership=Date.parse(row.scope_at)
+  const outdated=row.scope_at!=null&&(!Number.isFinite(membership)||membership>now||now-membership>20*60000)
+  const stale=row.error?'ошибка загрузки':row.skipped?'пропуск чтения':row.mismatch?'расхождение чтений':outdated?'состав устарел':now-stamp>75*60000?'данные устарели':''
+  const date=row.expires_on
+  const day=typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date?date:null
+  const expiry=day?' · Дата сгорания '+day.split('-').reverse().join('.'):''
+  if(row.complete===true&&!row.exhausted_confirmed&&!row.expired_confirmed&&Number.isFinite(row.remaining)&&row.remaining>0){
+   if(row.initial!=null&&(!Number.isFinite(row.initial)||row.initial<row.remaining))return ['Бонусы · нужна сверка',note]
+   const old=stale||(day&&day<=new Date(now+3*3600000).toISOString().slice(0,10)?'срок требует сверки':'')
+   const amount=num(row.remaining)+(row.initial==null?' ₽ · начисление не подтверждено':' из '+num(row.initial)+' ₽')
+   return [old?'Бонусы · '+old+' · было '+amount:'Осталось '+amount,note+expiry]
+  }
+  if(stale)return ['Бонусы · '+stale,note]
   if(row.complete===true&&row.expired_confirmed===true&&row.exhausted_confirmed!==true&&row.remaining===0)return ['Бонусы · срок истёк',note]
   if(row.complete===true&&row.exhausted_confirmed===true&&row.expired_confirmed!==true&&row.remaining===0)return ['Бонусы исчерпаны',note,true]
   if(row.exhausted_confirmed||row.expired_confirmed)return ['Бонусы · нужна сверка',note]
-  if(row.complete===true&&Number.isFinite(row.remaining)&&Number.isFinite(row.initial)&&row.remaining>0&&row.initial>=row.remaining)
-    return ['Бонусы: осталось '+num(row.remaining)+' из '+num(row.initial),note]
   return ['Бонусы · суммы не подтверждены',note]
+ }
+ function bonusStatus(s,now=Date.now()){
+  const sync=s?.bonus_sync, stamp=Date.parse(sync?.observed_at)
+  if(!sync)return 'бонусы по товарам — в отчёте Ozon Seller, автоматическая загрузка сумм не подключена'
+  const source='Бонусы · Ozon Seller · кабинет и отчёт о списаниях'
+  const reason={mismatch:'расхождение данных',skipped:'пропуск чтения',error:'ошибка чтения'}[sync.warning]
+  const valid=Number.isFinite(stamp)&&stamp<=now
+  const at=valid?' · '+when(sync.observed_at)+' ЕКБ':' · нет подтверждённого среза'
+  const state=reason||(valid&&now-stamp>75*60000?'задержка':'')
+  return source+(sync.hourly===true?' · не чаще раза в час':' · контрольный срез')+at+(state?' · '+state:'')
  }
  function renderCampaigns(){
   const root=$('ozon-campaign-table'),expanded=new Set([...root.querySelectorAll('details[data-campaign-products][open]')].map(e=>e.dataset.campaignProducts)),expandedDays=new Set([...root.querySelectorAll('[data-campaign-days]:not([hidden])')].map(e=>e.dataset.campaignDays));root.replaceChildren();window.PultOzonActions?.update(chosen==='ozon'?snapshot:null,commands);const campaigns=available()?snapshot.campaigns??[]:[];
@@ -282,7 +302,7 @@ window.PultMarkets=(()=>{
    source.href='https://seller.ozon.ru/app/advertisement/budget-details/bonuses?tab=spend'
    source.target='_blank';source.rel='noopener noreferrer'
    $('ozon-note').append(source)
-   $('ozon-note').append(n('div','Ozon Performance API · каждые 15 мин · кампании '+(Number.isFinite(t)?when(snapshot.campaigns_observed_at)+' ЕКБ'+(Date.now()-t>1200000?' · задержка':''):'без подтверждения')+' · бонусы по товарам — в отчёте Ozon Seller, автоматическая загрузка сумм не подключена'))
+   $('ozon-note').append(n('div','Ozon Performance API · каждые 15 мин · кампании '+(Number.isFinite(t)?when(snapshot.campaigns_observed_at)+' ЕКБ'+(Date.now()-t>1200000?' · задержка':''):'без подтверждения')+' · '+bonusStatus(snapshot)))
   }
   for(const error of [snapshot?.statistics_error,snapshot?.history_refresh_pending?snapshot?.history_error:null,snapshot?.stocks_error])if(error)$('ozon-note').append(n('strong',error+' '));
  }
