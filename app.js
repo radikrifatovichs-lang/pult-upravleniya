@@ -1736,7 +1736,8 @@ window.PultBooking.mount((body,current)=>requestOwnerQueue(body,current,'pult-bo
 for(const section of ['prices','promotions'])byId('show-'+section).addEventListener('click',()=>showView(section));
 window.addEventListener('pult-session',e=>{if(!e.detail?.dashboardOnly && !byId('pricing-panel').hidden)showView('overview')});
 byId('show-tests').addEventListener('click',()=>showView('tests'));
-window.PultMarketTests.mount((query,current,body)=>requestOwnerQueue(body,current,'pult-abtests'+query),()=>Boolean(readOwnerSession()));
+window.PultMarketTests.mount((query,current,body)=>requestOwnerQueue(body,current,'pult-abtests'+query),()=>Boolean(readOwnerSession()),
+  (market,body,current)=>requestOwnerQueue(body,current,market==='wb'?'pult-campaigns':'pult-markets?market=ozon'));
 byId('show-financials').addEventListener('click',()=>showView('financials'));
 byId("show-controls").addEventListener("click", () => showView("controls"));
 byId("show-campaigns").addEventListener("click", () => showView("campaigns"));

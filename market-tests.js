@@ -1,5 +1,5 @@
 window.PultMarketTests = (() => {
-  let market, request, signedIn, active = false, generation = 0, observer;
+  let bidApi, bids, market, request, signedIn, active = false, generation = 0, observer;
   let refreshing=false, checking=false, lastData='';
   const urls = new Map(), pending=new Map();
   const feed = () => document.getElementById('tests-feed');
@@ -200,6 +200,7 @@ window.PultMarketTests = (() => {
     empty.textContent=({running:'Нет тестов в работе.',completed:'Нет завершённых тестов.'})[selected]||'';
   }
   function clear() {
+    bids?.dispose(); bids=null;
     tabs?.remove();empty?.remove();tabs=empty=null;
     generation++; stamp='';
     lastData='';
@@ -450,7 +451,15 @@ window.PultMarketTests = (() => {
       if(summary)copy.append(summary);
     }
     const ads=doc.stages?doc.stages.flatMap(s=>s.linked_ads||[]):doc.linked_ads||[];
-    if(!done)for(const ad of ads)copy.append(el('small','Реклама: '+adLabel(ad,wb)));
+    if(!done)for(const ad of ads){
+      copy.append(el('small','Реклама: '+adLabel(ad,wb)));
+      if(category(doc)==='running' && ad.id && bidApi){
+        const slot=el('div','Проверяем ставку…');
+        slot.className='ab-bids';
+        slot.context={doc,ad};
+        copy.append(slot);
+      }
+    }
     if(wb && category(doc)==='running' && threshold){
       for(const ad of ads){
         const day=ad.daily;
@@ -602,7 +611,7 @@ window.PultMarketTests = (() => {
   const pair = stage => Object.values(stage.plan.variants).map(v=>v.letter).join('/');
   // A statistics-only change must not detach a loaded image, even briefly.
   function patchMetrics(row,next){
-    if(market!=='ozon'||row.querySelector('form')||next.querySelector('form'))return false;
+    if(market!=='ozon'||row.querySelector('.ab-bids')||row.querySelector('form')||next.querySelector('form'))return false;
     const oldNodes=[...row.querySelectorAll('*')], fresh=[...next.querySelectorAll('*')];
     if(oldNodes.length!==fresh.length||oldNodes.some((n,i)=>n.tagName!==fresh[i].tagName||n.className!==fresh[i].className||
         n.dataset.current!==fresh[i].dataset.current||n.dataset.control!==fresh[i].dataset.control||n.dataset.winner!==fresh[i].dataset.winner||n.dataset.hash!==fresh[i].dataset.hash||n.childElementCount!==fresh[i].childElementCount))return false;
@@ -700,9 +709,27 @@ window.PultMarketTests = (() => {
     photoQueue=task.catch(()=>{});
     return task;
   }
+  async function showBids(current){
+    if(!bidApi||!feed().querySelector('.ab-bids'))return;
+    try{
+      const {createBids}=await import('./test-bids.mjs');
+      if(!current())return;
+      bids??=createBids(feed(),market,bidApi,current,async (doc,ad)=>{
+        const previous=stamp;
+        const res=await request('?mode=latest&market='+market+(previous?'&since='+previous:''),current);
+        if(!current())return false;
+        if(previous&&res.unchanged&&res.stamp===previous)return true;
+        const latest=res.experiments?.find(x=>x.document.id===doc.id)?.document;
+        if(!latest||latest.market!==market||category(latest)!=='running'||latest.revision!==doc.revision)return false;
+        const links=latest.linked_ads?.filter(x=>String(x.id)===String(ad.id))||[];
+        return links.length===1&&links[0].state===ad.state&&links[0].name===ad.name;
+      });
+      bids.update();
+    }catch{if(current())for(const slot of feed().querySelectorAll('.ab-bids'))slot.textContent='Ставки недоступны';}
+  }
   async function refresh(savedId,quiet=false) {
     if(quiet){
-      if(checking||refreshing||!active||!signedIn()||!window.PultTraffic.idle()||feed().querySelector('form:focus-within,form[data-edited],form button:disabled'))return;
+      if(bids?.editing()||checking||refreshing||!active||!signedIn()||!window.PultTraffic.idle()||feed().querySelector('form:focus-within,form[data-edited],form button:disabled'))return;
       checking=true;
     }else{refreshing=true;
     clear();
@@ -767,7 +794,7 @@ window.PultMarketTests = (() => {
       if (market === 'ozon') visible.sort((a,b) => Number(a.status === 'stopped') - Number(b.status === 'stopped'));
       if (!current()) return;
       if(quiet){
-        if(!window.PultTraffic.idle()||feed().querySelector('form[data-edited],form button:disabled'))return;
+        if(bids?.editing()||!window.PultTraffic.idle()||feed().querySelector('form[data-edited],form button:disabled'))return;
         window.PultTraffic.stable(()=>updateRows(visible,numbers,editableIds,current));
         stamp=data.stamp||'';lastData=signature;return true;
       }
@@ -780,7 +807,7 @@ window.PultMarketTests = (() => {
       }));
       applyTabs();
     } catch (error) {if(current()&&[401,403].includes(error.status)&&error.message!=='session_changed'){clear();refreshing=false;feed().textContent='Нужен повторный вход в Пульт.';return;}if(current()&&!quiet) feed().textContent='Не удалось загрузить тесты. Можно перезагрузить страницу браузера.';}
-    finally{if(quiet)checking=false;else if(generation===version)refreshing=false;}
+    finally{if(current())void showBids(current);if(quiet)checking=false;else if(generation===version)refreshing=false;}
   }
   function revisit(){
       if(!signedIn()||!active)return refresh();
@@ -788,7 +815,7 @@ window.PultMarketTests = (() => {
       if(!lastData)return refresh();
       window.PultTraffic.wake();
     }
-  return {mount(fetcher,session){window.PultTraffic?.subscribe((v,quiet)=>{if(quiet&&v.name==='tests'&&active&&signedIn())window.PultTraffic.live('tests',()=>refresh(null,true));});request=fetcher;signedIn=session;
+  return {mount(fetcher,session,campaignRequest){bidApi=campaignRequest;window.PultTraffic?.subscribe((v,quiet)=>{if(quiet&&v.name==='tests'&&active&&signedIn())window.PultTraffic.live('tests',()=>refresh(null,true));});request=fetcher;signedIn=session;
     // Only check for new revisions while the tests view is visible.
     setInterval(()=>{
       if(active && signedIn() && stamp && window.PultTraffic?.current().name==='tests')

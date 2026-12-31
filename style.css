@@ -637,3 +637,23 @@ html { overscroll-behavior-y: contain; }
 #tests-feed .finish-panel b{display:block;color:#0b5748;font-size:12px}
 #tests-feed .archive-cell[data-winner]>strong,#tests-feed .archive-cell[data-control]>strong{display:block;background:#775114;color:white;border-radius:6px;padding:4px;text-align:center;margin:4px 0;font-size:12px}
 #tests-feed .archive-cell[data-winner]>strong+strong,#tests-feed .archive-cell[data-control]>strong{background:#136552}
+
+#tests-feed .ab-bids:not(:empty) {
+  background:#f1f7f5;border-radius:9px;padding:7px 10px;margin:6px 0;
+  font-size:13px;color:#254d45;font-variant-numeric:tabular-nums;
+}
+.ab-bids .bid-line,.ab-bids form{display:flex;align-items:center;gap:5px 12px;flex-wrap:wrap}
+.ab-bids .bid-line+.bid-line{border-top:1px solid #c8ddd6;padding-top:5px;margin-top:5px}
+.ab-bids .bid-line strong{color:#095b48;font-size:15px}
+.ab-bids .bid-line button:first-of-type{margin-left:auto}
+.ab-bids button{padding:5px 10px;min-height:32px;border:1px solid #9fbeb4;border-radius:7px;background:white;color:#095b48;cursor:pointer;font:inherit;font-weight:600}
+.ab-bids button.primary{background:#095b48;color:white}
+.ab-bids button:disabled{opacity:.65;cursor:default}
+.ab-bids input{padding:7px;width:112px;max-width:100%;border-radius:6px;border:1px solid #7b9e92;font:inherit;background:white;color:#14342e}
+.ab-bids form{flex-basis:100%;padding:7px 0}
+.ab-bids form output{flex-basis:100%;font-weight:600}
+.ab-bids .bid-note{color:#795015}
+@media(max-width:600px){.ab-bids button{min-height:40px}.ab-bids .bid-line button:first-of-type{margin-left:0}}
+#tests-feed .ab-bids button:not(.primary){background:white;color:#095b48;border:1px solid #9fbeb4}
+#tests-feed .ab-bids .bid-line:has(form)>button{display:none}
+#tests-feed .ab-bids form{margin:0}
