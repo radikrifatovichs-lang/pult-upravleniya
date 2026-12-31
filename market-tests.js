@@ -207,7 +207,7 @@ window.PultMarketTests = (() => {
     if (!rows.length || rows.some((r,i)=>i && r.start<rows[i-1].end)) return null;
     return rows.reduce((sum,r)=>sum+r.views,0);
   }
-  function measurement(doc,key) {
+  function measurement(doc,key,activeKey) {
         const reports = doc.statistics.filter(r=>r.photo_attribution_verified === true &&
           r.granularity === 'INTERVAL' && r.simulated !== true && r.rows.some(x=>x.variant===key));
         const scope = doc.ad_scope?.sizes_by_sku;
@@ -219,8 +219,27 @@ window.PultMarketTests = (() => {
           groups.get(group).push(report);
         }
         // The latest cumulative interval report describes a single variant and ad composition.
-        const currentGroup = scope && Object.keys(scope).length > 1 && !['stopped','completed'].includes(doc.status)
+        const liveGroup = scope && Object.keys(scope).length > 1 && !['stopped','completed'].includes(doc.status)
           ? Object.keys(scope).sort().join(',') : [...groups.keys()].at(-1) || '';
+        // A finished photo keeps its last verified scope. Never borrow views for a live photo.
+        const latest=reports.at(-1);
+        const last=latest?.size_skus?.length ? [...latest.size_skus].sort().join(',') : '';
+        // A cumulative report may lose its SKU list after a scope change.
+        // Isolate a single new interval only when the previous prefix matches exactly.
+        let split=false;
+        if(activeKey && key!==activeKey && liveGroup && !last && latest && !groups.has(liveGroup)){
+          const prior=reports.at(-2);
+          const tail=latest.rows.at(-1);
+          if(prior?.size_skus?.length && prior.rows.length && latest.rows.length===prior.rows.length+1 &&
+             prior.rows.every((r,i)=>r.variant===key && ['variant','start','end','views','clicks','expense','carts','direct_orders'].every(k=>r[k]===latest.rows[i][k])) &&
+             tail.variant===key && Date.parse(tail.start)>=Date.parse(prior.rows.at(-1).end) &&
+             groups.get('').length===1){
+            groups.set('',[{...latest,rows:[tail]}]);
+            split=true;
+          }
+        }
+        const historical = !!activeKey && key!==activeKey && (!!last || split) && !groups.has(liveGroup);
+        const currentGroup = historical ? last : liveGroup;
         const continued = {"ozon-6603001327-20270105": ["B", "2026-12-27T05:43:00+00:00", 24, 2], "ozon-6603001350-20261226": ["A", "2026-12-27T05:58:00+00:00", 243, 14], "ozon-6603001533-20261226": ["A", "2026-12-27T05:29:00+00:00", 313, 21]}[doc.id];
         const join = continued && continued[0]===key;
         const previous = join && groups.get('')?.slice().reverse().find(r=>r.rows.at(-1)?.end===continued[1]);
@@ -235,7 +254,7 @@ window.PultMarketTests = (() => {
           const seen = combine ? confirmedViews(report ? [previous,report] : [previous],key) : confirmedViews(group ? (report ? [report] : []) : batch,key);
           return {combine,rows,seen};
         }
-        return {groups,scope,merge,currentGroup,read};
+        return {groups,scope,merge,currentGroup,read,historical,split};
   }
   function latestWB(doc) {
     return doc.events.filter(e=>e.simulated===false && e.display_confirmed===true &&
@@ -275,7 +294,7 @@ window.PultMarketTests = (() => {
     for(const [id,v] of variants){
       const target=v.min_impressions ?? doc.plan.impression_limit_per_photo;
       if(!Number.isSafeInteger(target)||target<=0)return null;
-      const m=wb ? {seen:v.result?.ad_impressions_verified===true?v.result.views:null,rows:[v.result]} : measurement(doc,id).read();
+      const m=wb ? {seen:v.result?.ad_impressions_verified===true?v.result.views:null,rows:[v.result]} : measurement(doc,id,key).read();
       const seen=Number.isSafeInteger(m.seen)&&m.seen>=0?m.seen:null;
       if(seen!==null&&seen>=target)tested++;
       if(id===key)current={letter:v.letter||id,seen,target,end:m.rows.at(-1)?.end};
@@ -355,7 +374,15 @@ window.PultMarketTests = (() => {
         }
       }
       else{
-        metrics(intervalTotals(measurement(doc,key).read().rows));
+        const m=measurement(doc,key,currentKey);
+        metrics(intervalTotals(m.read().rows));
+        if(m.split){
+          cell.append(el('small','Последний интервал · состав не указан'));
+          for(const [group,batch] of m.groups)if(group){
+            const t=intervalTotals(m.read(group,false).rows);
+            if(t.views>0 && Number.isSafeInteger(t.clicks))cell.append(el('small','Ранее · '+num(t.views)+' показов · CTR '+num(100*t.clicks/t.views)+'%'));
+          }
+        }else if(m.historical)cell.append(el('small','Прежний состав · '+m.currentGroup.split(',').map(id=>m.scope?.[id]||id).sort().join(', ')));
       }
       cells.push({cell,score});
     }
@@ -515,10 +542,11 @@ window.PultMarketTests = (() => {
           continue;
         }
         box.append(el('h3',img.alt));
-        const {groups,scope,merge,currentGroup,read}=measurement(doc,key);
+        const {groups,scope,merge,currentGroup,read,split}=measurement(doc,key,events.at(-1)?.variant);
         function results(target, group, current) {
           const {combine,rows,seen}=read(group,current);
-          const start = group ? rows[0]?.start : events.find(e=>e.variant===key)?.actual_at;
+          if(split && !group)target.append(el('small','Последний интервал · состав не указан'));
+          const start = group || split ? rows[0]?.start : events.find(e=>e.variant===key)?.actual_at;
           target.append(el('p','План '+date(v.planned_start)+' · Факт '+date(start)));
           if (group) target.append(el('p','Размеры замера: '+group.split(',').map(id=>scope?.[id] || 'SKU '+id).sort().join(', ')));
           if (combine) target.append(el('p','До расширения — исходный размер. Показы учтены в итоге.'));
@@ -632,6 +660,23 @@ window.PultMarketTests = (() => {
     const used=new Set(Array.from(root.querySelectorAll('img[data-hash]'),i=>i.dataset.hash));
     for(const [hash,url] of urls)if(!used.has(hash)){URL.revokeObjectURL(url);urls.delete(hash);}
   }
+  let photoQueue=Promise.resolve();
+  function loadPreview(hash,current) {
+    const fetchPhoto=async()=>{
+      if(!current())return;
+      try { return await request('?thumb='+hash,current); }
+      catch(error) {
+        if(error.status!==546 || !current())throw error;
+        // The server could not resize this file. Use the authenticated original once.
+        const file=await request('?file='+hash,current);
+        if(file.sha256!==hash || file.mime!=='image/jpeg')throw Error('invalid image');
+        return file;
+      }
+    };
+    const task=photoQueue.then(fetchPhoto);
+    photoQueue=task.catch(()=>{});
+    return task;
+  }
   async function refresh(savedId,quiet=false) {
     if(quiet){
       if(checking||refreshing||!active||!signedIn()||!window.PultTraffic.idle()||feed().querySelector('form:focus-within,form[data-edited],form button:disabled'))return;
@@ -656,7 +701,7 @@ window.PultMarketTests = (() => {
           const hash=target.dataset.hash;
           if(!current()||!target.isConnected)return;
           if(!urls.has(hash)&&!pending.has(hash)){
-            const task=request('?thumb='+hash,current).then(file=>{
+            const task=loadPreview(hash,current).then(file=>{
               if(!current())return;
               const blob=new Blob([Uint8Array.from(atob(file.data_base64),c=>c.charCodeAt(0))],{type:file.mime});
               urls.set(hash,URL.createObjectURL(blob));
@@ -665,7 +710,14 @@ window.PultMarketTests = (() => {
           }
           await pending.get(hash);
           if(current()&&target.isConnected&&urls.has(hash))target.src=urls.get(hash);
-        } catch {if(current()) target.alt+=' · фото недоступно';}
+        } catch {
+          if(current() && target.isConnected){
+            const retry=el('button','Загрузить фото');
+            retry.type='button';
+            retry.onclick=e=>{e.preventDefault();e.stopPropagation();retry.replaceWith(target);observer.observe(target);};
+            target.replaceWith(retry);
+          }
+        }
       }));
       const docs=data.experiments.map(r=>r.document).filter(d=>d.market===market && !d.simulated &&
         (market==='wb' ? d.source_kind==='wb-test-register' : d.source_kind==='site-plans' || d.pilot_decision?.verified_record?.decision==='approve' && d.events.some(e=>e.actual_at && e.display_confirmed && !e.simulated)));
