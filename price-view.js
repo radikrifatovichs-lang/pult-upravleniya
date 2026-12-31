@@ -90,10 +90,10 @@ window.PriceView=(()=>{
    ${promos?'':'<div class="blocks" role="group" aria-label="Разделы">'+checks+'</div>'}
    <div class="bar">${filters(promos).map((x,i)=>button('filter',x,`data-id="${i}" aria-pressed="false"`)).join('')}</div>
    ${promos?'':'<div class="bar bulk"><label><input type="checkbox" id="pickAll"> Все по фильтру</label><b id="count"></b><select id="metric" aria-label="Общая цель"><option value="margin">Маржа, %</option><option value="profit">Прибыль за шт., ₽</option><option value="price">Цена, ₽</option></select><input inputmode="decimal" id="target" placeholder="Значение" aria-label="Общее значение">'+button('batch','Рассчитать','class="primary"')+button('unpick','Снять выбор')+'<span id="batchNote" role="alert"></span></div>'}
-   <div role="status"></div><div class="sheet"></div><div class="bar" id="pages"></div><dialog></dialog>`
+   <section id="priceSend" aria-live="polite"></section><div role="status"></div><div class="sheet"></div><div class="bar" id="pages"></div><dialog></dialog>`
   const dialog=$('dialog')
-  stop=()=>{clearInterval(timer);watch?.();dialog.close()}
-  let reading=false
+  stop=()=>{clearInterval(timer);clearInterval(poll);watch?.();dialog.close()}
+  let poll,reading=false
   const source=()=> (market==='wb'?'U РР ВБ':'U РР ОЗОН')+' → '+title+' · '+data.stamp+(data.adStamp||'')
   async function refresh(){
    if(reading)return
@@ -285,7 +285,7 @@ window.PriceView=(()=>{
     return `<tr data-index="${i}" data-key="${esc(r.key)}" class="${low?'low-stock':''}"><td><input type="checkbox" data-pick="${i}" aria-label="Выбрать ${esc(r.article)}" ${editable?'':'disabled'}>${button('expand' ,(expanded?'− ':'+ ')+r.article,`class="link" data-id="${i}" aria-expanded="${expanded}"`)}<small>${esc(r.category)+(r.conflict?'<small class=warn>⚠ Остатки '+fmt(r.stock)+' / '+fmt(r.breakdownTotal)+'</small>':'')}</small>${edit(i)}${editable?'<small class="proposal" aria-live="polite"></small><button data-do="undo" hidden>Сбросить</button>':""}</td>${cells.map((s,j)=>`<td class="${market==='wb'&&cols[j].g==='stock'&&cols[j].j===2?(r.ad?'wb-ad active-ad':'wb-ad'):cols[j].g==='main'&&cols[j].j===2?(!v?'':v.margin<0?'bad':v?.margin<.1?'warn':'ok'):''}">${s}</td>`).join('')}</tr>`+
      (!expanded?'':children.length?children.map((x,j)=>`<tr class="sub"><td>Размер ${esc(x.size)}</td><td colspan="${headers.length-1}" style="text-align:left;white-space:normal">Цена из «Акций» ${cash(x.price)} · Остаток ${fmt(x.stock)} шт. · ${esc(x.source)} ${x.independent?button('edit','Расчёт',`data-id="${i}" data-size="${j}"`):''}</td></tr>`).join(''):`<tr><td>Размеры</td><td colspan="${headers.length-1}" style="text-align:left">Нет подтверждённой разбивки</td></tr>`)
    }).join('')
-   $('[role=status]').textContent=warning||('Найдено '+list.length+(promos?' · Только просмотр плана. ¹ При неизменном выкупе и сопоставимых затратах.':' · Цена, прибыль и маржа редактируются в строке · Расчёт без отправки на площадку'))
+   $('[role=status]').textContent=warning||('Найдено '+list.length+(promos?' · Только просмотр плана. ¹ При неизменном выкупе и сопоставимых затратах.':' · Цена, прибыль и маржа редактируются в строке · Отправка только после подтверждения'))
    $('.sheet').innerHTML='<table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>'
    for(const tr of root.querySelectorAll('tr[data-index]')){
     update(tr,rows[+tr.dataset.index])
@@ -345,6 +345,64 @@ window.PriceView=(()=>{
    }
   }
   if(identity&&cache.has(bucket)){data=cache.get(bucket);render()}
+  if(!promos){
+   const panel=$('#priceSend')
+   let task=null,sending=false
+   const labels={pending:'Ожидается сверка с площадкой',preparing:'Сверяем цены и размеры',review:'Проверка перед отправкой',approved:'Подтверждено, ожидается отправка',executing:'Обработка на площадке',verifying:'Сверяем результат на площадке',verified:'Площадка и таблица подтверждены',blocked:'Отправка заблокирована',expired:'Время подтверждения истекло',cancelled:'Отменено',needs_review:'Результат требует сверки. Повтор отключён',sync_pending:'Площадка подтверждена. Нужна сверка таблицы'}
+   const terminal=()=>!task||['expired','cancelled','verified','blocked'].includes(task.state)
+   const actionBtn=(key,text)=>'<button type="button" data-send="'+key+'">'+esc(text)+'</button>'
+   function draw(){
+    const state=task?.state
+    let html=task?'<strong>'+esc(names[market]+' · '+labels[state])+'</strong> '+esc(task.detail||''):''
+    if(state==='review'){
+     const lines=task.document.lines
+     html+='<p>Изменится цена продавца на '+names[market]+'. Срок подтверждения до '+new Date(task.expires).toLocaleTimeString('ru-RU',{timeZone:'Asia/Yekaterinburg'})+' ЕКБ. Суммы за штуку.</p>'
+     for(const r of lines){
+      const stats=v=>esc(v.exact??v.price)+' ₽ · прибыль '+Number(v.exactProfit??v.profit).toFixed(2)+' ₽ · маржа '+Number(v.exactMargin??v.margin).toFixed(2)+'%'
+      html+='<div class="offer"><b>'+esc(r.article)+'</b> · '+esc(r.sizes?.join(', ')||r.ids.join(', '))+'<br>Было '+stats(r.before)+'<br>Будет '+stats(r.after)+'<br>База '+esc(String(r.oldBase))+' → '+esc(String(r.base))+' ₽ · скидка '+esc(String(r.oldDiscount))+' → '+esc(String(r.discount))+'%</div>'
+     }
+     html+=task.loss&&task.loss_ack!==task.digest?actionBtn('accept_loss','Отдельно подтверждаю указанный убыток'):actionBtn('confirm','Подтверждаю изменение цен на '+names[market])
+    }
+    if(['pending','preparing','review'].includes(state))html+=actionBtn('cancel','Отменить')
+    if(terminal())html+=actionBtn('prepare','Сверить выбранные цены с '+names[market])
+    panel.innerHTML=html+actionBtn('status','Статус отправки')+'<span role="alert"></span>'
+   }
+   async function run(action){
+    if(sending||!active())return
+    sending=true
+    const command={action,id:task?.id,digest:task?.digest}
+    try{
+     if(action==='prepare'){
+      const rows=data?.rows.filter(r=>picked.size?picked.has(ref(r)):drafts.has(ref(r)))||[]
+      if(!rows.length||picked.size&&rows.length!==picked.size)throw 'Нужны изменённые строки. Для группы сначала нужен расчёт.'
+      command.targets=rows.map(r=>{
+       const d=drafts.get(ref(r)),raw=d?.text.trim().replace(',','.')
+       if(!allowed(r)||!d||!(/^-?\d+(?:\.\d+)?$/.test(raw)))throw 'Нет расчёта для '+r.article
+       const {row,v}=plan(r,d.kind,Number(raw))
+       if(v.price===r.sheetPrice)throw 'Цена не изменилась у '+r.article
+       return {key:r.key,base:row.base,discount:row.discount,price:v.price,source:ref(r)}
+      })
+     }
+     panel.querySelectorAll('button').forEach(b=>b.disabled=true)
+     const res=await api({action:'operation',command},active)
+     if(!active()||!Object.hasOwn(res,'task'))return
+     const done=res.task?.state==='verified'&&task?.state!=='verified'
+     task=res.task
+     draw()
+     if(done)refresh()
+    }catch(e){
+     if(!active())return
+     if([401,403].includes(e.status)){clear();root.textContent='Нужен вход в Пульт';return}
+     panel.querySelector('[role=alert]').textContent=typeof e==='string'?e:'Нет подтверждения. Нужна проверка статуса.'
+     if(typeof e!=='string')panel.querySelector('[data-send=status]').disabled=false
+    }finally{sending=false}
+   }
+   panel.onclick=e=>{if(e.target.dataset.send)run(e.target.dataset.send)}
+   draw()
+   run('status')
+   poll=setInterval(()=>{if(!document.hidden&&!terminal()&&!['review','needs_review','sync_pending'].includes(task.state))run('status')},12000)
+  }
+
   timer=setInterval(countDown,30000)
   refresh()
  }

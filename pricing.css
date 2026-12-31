@@ -62,3 +62,8 @@
  #pricing-panel .sheet input.inline{width:59px;padding:4px 2px;font-size:13px}
  #pricing-panel .sheet :is(th,td):first-child{min-width:113px;max-width:113px;font-size:12px}
 }
+#priceSend:not(:empty){display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 0;color:#075a48;overflow-wrap:anywhere}
+#priceSend .offer,#priceSend p{width:100%;margin:0;font-variant-numeric:tabular-nums}
+#priceSend .offer{padding:9px;border:1px solid #c8ded7;border-radius:8px;background:white;box-sizing:border-box}
+#priceSend [data-send=confirm],#priceSend [data-send=prepare]{background:#075a48;color:white}
+#priceSend [role=alert],#priceSend [data-send=accept_loss]{color:#991b1b}
