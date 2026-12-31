@@ -616,3 +616,18 @@ html { overscroll-behavior-y: contain; }
  #tests-feed .archive-cell{font-size:12px;padding:6px}
  #tests-feed .archive-cell img{width:66px;height:88px}
 }
+
+/* Only between visible tests, including filtered archives. */
+#tests-feed > .compact-test:not([hidden]) ~ .compact-test:not([hidden]){
+  position:relative;
+  margin-top:25px;
+}
+#tests-feed > .compact-test:not([hidden]) ~ .compact-test:not([hidden])::before{
+  content:"";
+  position:absolute;
+  inset:-15px 0 auto;
+  height:3px;
+  border-radius:2px;
+  background:#397b6c;
+  pointer-events:none;
+}
