@@ -86,3 +86,56 @@
 .em-item+.em-item{border-top:1px solid #edf3f0}
 @media(max-width:1150px){.em-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:850px){.em-pair{grid-template-columns:minmax(0,1fr)}.em-cards,.em-pair,.em-overview{gap:10px}.em-overview .em-kpi{padding:12px}.em-kpi strong{font-size:clamp(.9rem,4vw,1.2rem)}.em-overview small{font-size:.78rem}.em-overview svg text{font-size:16px}}
+
+/* Финансовые отчёты. Текст остаётся в пределах своей ячейки. */
+.finance-reports :is(table th,table td,table td.is-number,table td span,table td button,table th button){
+ white-space:normal;overflow-wrap:anywhere;word-break:normal;overflow:hidden;font-variant-numeric:tabular-nums
+}
+.finance-reports .finance-report-table :is(th,td){min-width:112px;max-width:290px;box-sizing:border-box}
+.finance-reports .finance-report-table td.is-number{text-align:right;white-space:normal}
+.finance-reports .finance-report-table :is(button,span){max-width:100%;box-sizing:border-box}
+.finance-reports .rnp-table tr>:first-child{display:none}
+.finance-reports :is(.business-grid tr>:first-child,.rnp-table tr>:nth-child(2)){
+ position:sticky;left:0;min-width:228px;max-width:248px;text-align:left;background:#f5faf8;color:#154f45;font-weight:650;box-shadow:1px 0 #c9ded7;z-index:2
+}
+.finance-reports .business-grid thead th,.finance-reports .rnp-table thead th{background:#e4f1ed;color:#164d44;vertical-align:middle;padding:12px;top:0}
+.finance-reports :is(.business-grid thead tr>:first-child,.rnp-table thead tr>:nth-child(2)){z-index:5;background:#d8ebe5}
+.finance-reports .business-grid tbody tr:nth-child(even) td:not(:first-child){background:#f8fafb}
+.finance-reports .business-grid tbody tr:hover td{background:#eff8f5}
+.finance-reports .lots table{width:100%;table-layout:fixed;min-width:930px}
+.finance-reports .lots tr>:first-child{width:32%;max-width:none}
+.finance-reports .lots tr>:last-child{width:26%}
+.finance-reports .lots th:not(:first-child,:last-child){text-align:right}
+.finance-reports .lots td{padding:15px 12px;border-bottom:2px solid #d8e7e1}
+.finance-reports .lots small{display:block;color:#586f6b;margin-bottom:6px;font-weight:500}
+.finance-reports .lots details{margin:4px 0;padding:0;border:0;background:transparent}
+.finance-reports .lots summary{cursor:pointer;color:#174e45;font-weight:650;line-height:1.6}
+.finance-reports .lots details div,.finance-reports .lots details button{white-space:pre-line;text-align:left;font-weight:500}
+.finance-reports .lots .lot-full summary{font-size:12px;font-weight:500;color:#486760}
+.finance-reports .lots .lot-full button{width:100%;height:auto;padding:6px;margin:2px 0;display:block}
+.finance-reports .lots .is-number button{padding:0;min-height:0;height:auto;background:none;border:0;color:#183632;font-size:15px;display:inline;text-align:right}
+.finance-reports .lots tr>:nth-child(3) button{color:#096651}
+.lot-status{display:flex;flex-wrap:wrap;gap:6px}
+.lot-status span{font-size:12px;font-weight:650;padding:4px 9px;border-radius:10px;background:#edf1f5;color:#455761}
+.lot-status .bad{background:#ffe8eb;color:#a41e3a}
+.lot-status .good{background:#dcf4e9;color:#096044}
+.lot-status .warn{background:#fff1d2;color:#874800}
+@media(max-width:640px){
+ .finance-reports :is(.business-grid tr>:first-child,.rnp-table tr>:nth-child(2)){min-width:130px;max-width:145px}
+ .finance-reports .lots table{min-width:720px}
+ .finance-reports .lots tr>:first-child{width:155px}
+ .finance-reports .lots td,.finance-reports .lots thead th{padding:9px 7px}
+ .finance-reports .lots .is-number button{font-size:13px}
+}
+@media(max-width:640px){
+ .finance-reports .lots{background:#edf3f1;border:none}
+ .finance-reports .lots table,.finance-reports .lots tbody{display:block;min-width:0;width:100%}
+ .finance-reports .lots table thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ .finance-reports .lots table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:white;border:1px solid #d2e5df;border-radius:12px;overflow:hidden;margin-bottom:10px}
+ .finance-reports .lots table tbody tr>td{position:static;display:block;min-width:0;max-width:none;width:auto;box-shadow:none;border-bottom:1px solid #d2e5df}
+ .finance-reports .lots table tbody tr>td:is(:first-child,:last-child){grid-column:1/-1;padding:12px}
+ .finance-reports .lots table tr>td.is-number:before{content:attr(data-metric);display:block;position:static;width:auto;font-size:11px;color:#496461;margin-bottom:5px}
+}
+@media(max-width:640px){
+ .finance-reports .lots .business-grid tbody tr>td:is(:first-child,:last-child){width:100%;max-width:100%;min-width:0}
+}

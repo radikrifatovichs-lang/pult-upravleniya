@@ -123,27 +123,137 @@ window.PultFinanceReports=(()=>{
   else check.append(node('p','Первоначальная копия. Подтверждение обновления появится после следующего чтения источника.'));r.append(check);
   if(['daily','ozon_daily'].includes(id)&&window.PultRNP){const box=node('div');r.append(box);window.PultRNP.render(box,state,{display,explain,collapsed,saveGroups});return;}
   const tools=node('div');tools.className='finance-report-tools';const find=node('input');find.type='search';find.placeholder='Найти строку, артикул или статью';find.setAttribute('aria-label','Поиск в отчёте');find.value=search;let timer;find.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{search=find.value;limit=100;void drawTable(report);},180);};
-  tools.append(find,button('Раскрыть группы',()=>{collapsed.clear();saveGroups();void drawTable(report);}),button('Свернуть группы',()=>{collapsed=new Set(report.groups.map((_,i)=>i));saveGroups();void drawTable(report);}));r.append(tools);
+  if(mirrored&&!id.endsWith('dashboard')&&!id.endsWith('weekly'))tools.append(button(state.cellsMode?'К отчёту':'Все ячейки',()=>{state.cellsMode=!state.cellsMode;render();}));
+  if(mirrored&&id==='supplier'&&!state.cellsMode)tools.prepend(find);
+  else if(mirrored&&!state.cellsMode&&['orders','ozon_orders','ozon_operations','articles','ozon_articles'].includes(id))tools.prepend(find);
+  else tools.append(find,button('Раскрыть группы',()=>{collapsed.clear();saveGroups();void drawTable(report);}),button('Свернуть группы',()=>{collapsed=new Set(report.groups.map((_,i)=>i));saveGroups();void drawTable(report);}));r.append(tools);
   if(!mirrored&&id==='supplier'&&!version)tools.append(button('Добавить заказ',addOrder));
   if(pending)r.append(node('p','Есть сохранение с неизвестным исходом. Новые записи заблокированы до проверки квитанции.'));
   if(!mirrored&&id==='supplier'&&state.history?.length){if(version)r.append(button('К текущей версии',()=>refresh(id)));const history=node('details');history.append(node('summary','История изменений'));for(const h of state.history)history.append(button('Версия '+h.revision+' · '+when(h.changed_at),()=>refresh(id,h.revision)));r.append(history);}
   const box=node('div');box.id='finance-report-grid';r.append(box);void drawTable(report);
  }
+ function supplierView(holder,report,m){
+  const read=(c,i)=>String(display(report.cells[c+i])).trim();
+  if(!/артикул/i.test(read('B',2))||!/итого/i.test(read('AA',2))||!/руб/i.test(read('T',2)))return false;
+  const wrap=node('div');wrap.className='finance-report-scroll lots';wrap.tabIndex=0;
+  const table=node('table');table.className='finance-report-table business-grid';
+  const head=table.createTHead().insertRow();
+  for(const h of ['Партия и товары','Количество, шт.','Себестоимость · ₽/шт.','Платежи, ₽','Отгрузка и документы']){
+   const th=node('th',h);th.scope='col';head.append(th);
+  }
+  const body=table.createTBody(),query=search.trim().toLowerCase(),starts=[];
+  for(let i=3;i<=report.rows;i++){
+   if((read('Z',i)&&read('Z',i)!=='-')||(read('F',i)&&read('A',i))||(read('B',i)&&!read('B',i).includes('%')&&read('C',i)&&!read('A',i))){
+    const last=starts.at(-1);
+    if(last&&last.end===i-1&&!read('Z',last.end)&&!read('A',i)&&!read('B',i))last.end=i;
+    else starts.push({start:i,end:i});
+   }
+  }
+  if(!starts.length)return false;
+  let count=0;
+  const dataCols=Array.from({length:report.cols},(_,i)=>m.column(i+1));
+  for(let j=starts.length-1;j>=0;j--){
+   const {start,end}=starts[j],stop=starts[j+1]?.start??report.rows+1,all=[];
+   for(let i=start;i<stop;i++)for(const c of dataCols){
+    const value=read(c,i);
+    if(value&&!(i>end&&['S','T','AA'].includes(c)&&/^(0|[-—])$/.test(value)))all.push({c,i,value});
+   }
+   if(query&&!all.some(x=>x.value.toLowerCase().includes(query)))continue;
+   count++;
+   const tr=body.insertRow();tr.dataset.row=start;
+   const items=tr.insertCell(),status=node('div');status.className='lot-status';
+   items.append(node('small','Партия · стр. '+start+(read('AC',end)?'  /  '+read('AC',end):'')));
+   const article=read('B',start);
+   if(article&&!article.includes('%'))items.append(node('strong',article));
+   const unique=new Set();
+   for(const {c,i,value} of all){
+    if(!'ABCDE'.includes(c)||/^(инн|индивидуальн)/i.test(value))continue;
+    const flag=/^(отгру|деклар|фтс|ндс|заявлен)/i.test(value);
+    if(flag){
+     for(const part of value.split(/[,;]?\s+(?=НДС\b|НДС\s|ФТС\s)/i)){
+      if(unique.has(part))continue;unique.add(part);
+      const badge=node('span',part.replace(/Декларарирования/i,'Декларирования'));
+      badge.className=/не\s*оплачен/i.test(part)?'bad':/\?|не отгруж/i.test(part)?'warn':/^(отгруж|отгруз|ндс оплачен)/i.test(part)?'good':'neutral';
+      status.append(badge);
+     }
+    }else if(i<=end&&'CDE'.includes(c)&&value!=='-'&&(!article||article.includes('%'))){
+     const lines=value.split(/\n+/),total=value.match(/(?:всего|общ)\s*[:\-]?\s*(\d+)\s*(?:шт)?/i);
+     const spec=node('details'),title=node('summary',lines[0].trim()+(total&&lines.length>1?' · '+total[1]+' шт.':''));
+     spec.append(title,node('div',lines.length>1?lines.slice(1).join('\n'):value));items.append(spec);
+    }
+   }
+   const detail=node('details');detail.className='lot-full';detail.append(node('summary','Размеры и расчёт'));
+   for(const {c,i,value} of all){
+    const b=button((i<=end&&read(c,2)||'Подробности')+' · '+c+i+'\n'+value,()=>explain(c+i,report.cells[c+i]));detail.append(b);
+   }
+   items.append(detail);
+   for(const c of ['Z','AA','T']){
+    const cell=tr.insertCell(),v=read(c,end);
+    cell.className='is-number';cell.dataset.metric={Z:'Штук',AA:'₽ за штуку',T:'Платежи, ₽'}[c];
+    if(v&&!/^[-—]$/.test(v)){
+     const b=button(v.replace(/^(\d+)(?=,|$)/,x=>x.replace(/\B(?=(\d{3})+(?!\d))/g,' ')),()=>explain(c+end,report.cells[c+end]));
+     cell.append(b);
+    }else cell.textContent='Нет данных';
+   }
+   tr.insertCell().append(status.childNodes.length?status:node('span','Нет отметок'));
+  }
+  wrap.append(table);holder.append(node('p','Партий в списке · '+count+'  /  Сначала последние записи'),wrap);return true;
+ }
+ function layout(report,m){
+  const type=report.id.replace(/^ozon_/,''),oz=report.id.startsWith('ozon_');
+  const at=(c,r)=>String(display(report.cells[m.cellKey(r,c)])).trim().replace(/\s+/g,' ');
+  const cols=[],add=(c,label)=>{if(c<=report.cols&&label&&!cols.some(x=>x.c===c))cols.push({c,label})};
+  let first=1;
+  if(type==='articles'){
+   first=25;add(oz?10:6,'Артикул поставщика');
+   for(let c=oz?6:2;c<=report.cols;c++){
+    const parent=report.merges?.find(g=>g.startRowIndex===22&&g.startColumnIndex<c&&g.endColumnIndex>=c);
+    const a=at(parent?parent.startColumnIndex+1:c,23),b=at(c,24);
+    if(a||b)add(c,[a,b].filter(Boolean).join(' · '));
+   }
+  }else if(type==='orders'){
+   first=20;add(3,at(3,18));add(2,at(2,19));add(4,at(4,18));
+   if(!oz){add(5,at(5,18));add(6,at(6,18));add(7,at(7,17));}
+   for(let c=oz?7:9;c<=report.cols;c++)add(c,at(c,18));
+  }else if(type==='pnl'){
+   first=5;add(2,'Показатель · '+at(2,2));
+   for(let c=3;c<=27;c+=2)if(at(c,2)){add(c,at(c,2));add(c+1,at(c,2)+' · %');}
+  }else if(type==='operations'){
+   first=2;for(let c=1;c<=report.cols;c++)add(c,at(c,1));
+  }
+  return {cols,first,type};
+ }
  async function drawTable(report){
   const generation=epoch,m=await model;if(generation!==epoch)return;const holder=document.getElementById('finance-report-grid');if(!holder)return;holder.replaceChildren();
   const wrap=node('div');wrap.className='finance-report-scroll';wrap.tabIndex=0;wrap.setAttribute('aria-label',report.title+' — таблица с горизонтальной прокруткой');const table=node('table');table.className='finance-report-table';
-  const thead=table.createTHead(),head=thead.insertRow();head.append(node('th','Строка'));const columns=[];
+  const business=state.mode==='google_table_mirror'&&!state.cellsMode;
+  if(business&&id==='supplier'&&supplierView(holder,report,m))return;
+  const view=layout(report,m),compact=business&&view.cols.length>0;
+  if(compact)table.classList.add('business-grid');
+  const thead=table.createTHead(),head=thead.insertRow();if(!compact)head.append(node('th','Строка'));const columns=[];
   const label={pnl:2,weekly:1,daily:4,articles:11,orders:3,supplier:2,dashboard:3}[report.id]??1;
-  for(let c=1;c<=report.cols;c++)if(Object.keys(report.cells).some(a=>a.match(/^[A-Z]+/)[0]===m.column(c)))columns.push(c);
+  if(compact)columns.push(...view.cols.map(x=>x.c));
+  else {
+   const used=new Set(Object.keys(report.cells).map(a=>a.replace(/\d+$/,'')));
+   for(let c=1;c<=report.cols;c++)if(used.has(m.column(c)))columns.push(c);
+  }
   let filtered=columns;if(state.mode==='google_table_mirror'){}else if(report.id==='pnl')filtered=columns.filter(c=>c===label||typeof report.cells[m.column(c)+'3']?.v==='number');else if(report.id==='weekly')filtered=columns.filter(c=>c===label||(c>=5&&c<=21));else if(report.id==='daily')filtered=columns.filter(c=>c===label||typeof report.cells[m.column(c)+'25']?.v==='number');else if(report.id==='articles')filtered=columns.filter(c=>c>=10);else if(report.id==='orders')filtered=columns.filter(c=>c>=2);if(state.mode!=='google_table_mirror')columns.splice(0,columns.length,label,...filtered.filter(c=>c!==label));
-  for(const c of columns){let title=m.column(c);if(state.mode==='google_table_mirror'){}else if(c===label)title=report.id==='supplier'||report.id==='articles'||report.id==='orders'?'Артикул':'Показатель';else if(report.id==='supplier')title=display(report.cells[m.column(c)+'2'])||title;else if(report.id==='pnl')title=display(report.cells[m.column(c)+'2'])||title;else if(report.id==='daily')title=display(report.cells[m.column(c)+'25'])||title;else if(report.id==='weekly')title=display(report.cells[m.column(c)+'9'])||title;else if(report.id==='articles')title=display(report.cells[m.column(c)+'3'])||title;else if(report.id==='orders')title=display(report.cells[m.column(c)+'18'])||display(report.cells[m.column(c)+'19'])||title;const th=node('th',title);th.scope='col';head.append(th);}const body=table.createTBody();
-  const rows=m.visibleRows(report,collapsed,search).filter(row=>columns.some(col=>report.cells[m.cellKey(row,col)])||report.groups.some(g=>g.start===row));
+  for(const c of columns){let title=m.column(c);if(state.mode==='google_table_mirror'){}else if(c===label)title=report.id==='supplier'||report.id==='articles'||report.id==='orders'?'Артикул':'Показатель';else if(report.id==='supplier')title=display(report.cells[m.column(c)+'2'])||title;else if(report.id==='pnl')title=display(report.cells[m.column(c)+'2'])||title;else if(report.id==='daily')title=display(report.cells[m.column(c)+'25'])||title;else if(report.id==='weekly')title=display(report.cells[m.column(c)+'9'])||title;else if(report.id==='articles')title=display(report.cells[m.column(c)+'3'])||title;else if(report.id==='orders')title=display(report.cells[m.column(c)+'18'])||display(report.cells[m.column(c)+'19'])||title;const th=node('th',compact?view.cols.find(x=>x.c===c).label:title);th.scope='col';head.append(th);}const body=table.createTBody();
+  const query=search.trim().toLowerCase();
+  const matches=new Set();
+  if(query)for(const [key,cell] of Object.entries(report.cells))if(String(display(cell)).toLowerCase().includes(query))matches.add(Number(key.match(/\d+$/)[0]));
+  const rows=m.visibleRows(report,query||compact&&view.type!=='pnl'?new Set():collapsed,'').filter(row=>!query||matches.has(row)).filter(row=>{
+   if(!compact)return report.id!=='supplier'||columns.some(c=>!['S','T','AA'].includes(m.column(c))&&String(display(report.cells[m.cellKey(row,c)])).trim());
+   if(row<view.first)return false;
+   if(view.type==='articles'&&row===25)return true;
+   return !!String(display(report.cells[m.cellKey(row,columns[0])])).trim()||view.type==='operations'&&columns.some(c=>display(report.cells[m.cellKey(row,c)]))||['articles','orders'].includes(view.type)&&!!display(report.cells[(view.type==='orders'?'B':market==='ozon'?'H':'D')+row]);
+  }).filter(row=>columns.some(col=>report.cells[m.cellKey(row,col)])||report.groups.some(g=>g.start===row));
   const displayedRows=state.mode==='google_table_mirror'?rows:rows.filter(row=>report.id==='articles'?row>=4&&Boolean(report.cells['K'+row]?.v):report.id==='orders'?row<20||Boolean(report.cells['B'+row]?.v):report.id==='supplier'?report.groups.some(g=>g.start===row)||columns.some(c=>!['S','T','AA'].includes(m.column(c))&&Boolean(report.cells[m.cellKey(row,c)]?.v)):true);
   for(const row of displayedRows.slice(0,limit)){
-   const tr=body.insertRow(),number=node('th',String(row));tr.dataset.row=String(row);number.scope='row';tr.append(number);
+   const tr=body.insertRow(),number=node('th',String(row));tr.dataset.row=String(row);number.scope='row';if(!compact)tr.append(number);
    for(const col of columns){const a=m.cellKey(row,col),c=report.cells[a],td=tr.insertCell();td.dataset.cell=a;if(col===columns[0])td.classList.add('finance-report-label');if(c?.bold)td.classList.add('is-summary');if(c?.error)td.classList.add('is-missing');if(typeof c?.v==='number')td.classList.add('is-number');
-    for(const [index,g] of report.groups.entries())if(g.start===row&&col===columns[0]){const b=button((collapsed.has(index)?'＋':'−')+' Группа '+g.depth,()=>{collapsed.has(index)?collapsed.delete(index):collapsed.add(index);saveGroups();void drawTable(report);});b.className='finance-group-toggle';b.setAttribute('aria-expanded',String(!collapsed.has(index)));b.title='Строки '+(g.start+1)+'–'+g.end;td.append(b);}
-    const value=node('span',display(c));td.append(value);
+    for(const [index,g] of report.groups.entries())if(g.start===row&&col===columns[0]&&(!compact||view.type==='pnl')){const b=button((collapsed.has(index)?'＋':'−')+' Группа '+g.depth,e=>{e.stopPropagation();collapsed.has(index)?collapsed.delete(index):collapsed.add(index);saveGroups();void drawTable(report);});b.className='finance-group-toggle';b.setAttribute('aria-expanded',String(!collapsed.has(index)));b.title='Строки '+(g.start+1)+'–'+g.end;td.append(b);}
+    const value=node('span',compact&&view.type==='articles'&&row===25&&col===columns[0]&&!display(c)?'Итого':display(c));td.append(value);
     if(c){td.tabIndex=0;td.onclick=()=>explain(a,c);td.onkeydown=e=>{if(e.key==='Enter')explain(a,c);};td.title=(c.error?'Источник: '+c.error:origins[c.origin]??'Контрольный срез таблицы')+' · '+a;}
     if(!state.readonly&&m.editableSupplierCell(report,a)&&!version){const b=button('Изменить',e=>{void edit(a,c);});b.className='finance-cell-edit';b.onclick=e=>{e.stopPropagation();void edit(a,c);};td.append(b);}
    }
