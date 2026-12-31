@@ -352,6 +352,7 @@ window.PultMarketTests = (() => {
       };
       if(v.asset_sha256){
         img.alt='Фото '+label;img.dataset.hash=v.asset_sha256;
+        if(doc.market==='ozon'){img.style.opacity='0';img.onload=()=>{img.style.opacity='1';};}
         img.onerror=missing;cell.append(img);observer.observe(img);
       }else missing();
       let score=-1;
@@ -660,13 +661,43 @@ window.PultMarketTests = (() => {
     const used=new Set(Array.from(root.querySelectorAll('img[data-hash]'),i=>i.dataset.hash));
     for(const [hash,url] of urls)if(!used.has(hash)){URL.revokeObjectURL(url);urls.delete(hash);}
   }
+  // Only visible Ozon images enter a batch. Keep all URLs scoped to this session.
+  let batchQueue=[],batchTimer;
+  function cachedPreview(hash,current){
+    return new Promise((resolve,reject)=>{
+      batchQueue.push({hash,current,resolve,reject});
+      batchTimer??=setTimeout(flushBatch,12);
+    });
+  }
+  function flushBatch(){
+    batchTimer=null;
+    const waiting=batchQueue;batchQueue=[];
+    const jobs=waiting.filter(j=>{if(j.current())return true;j.resolve();return false;});
+    for(let i=0;i<jobs.length;i+=10)void readBatch(jobs.slice(i,i+10));
+  }
+  async function readBatch(jobs){
+    let lookup;
+    try{
+      const result=await request('?thumbs='+jobs.map(j=>j.hash).join(','),jobs[0].current);
+      lookup=new Map(result.items.map(x=>[x.sha256,x.data_base64]));
+    }catch(error){
+      for(const j of jobs)j.reject(error);
+      return;
+    }
+    for(const j of jobs){
+      if(!j.current()){j.resolve();continue;}
+      const data_base64=lookup.get(j.hash);
+      if(data_base64)j.resolve({mime:'image/jpeg',data_base64});
+      else j.resolve(loadPreview(j.hash,j.current,true));
+    }
+  }
   let photoQueue=Promise.resolve();
-  function loadPreview(hash,current) {
+  function loadPreview(hash,current,cache=false) {
     const fetchPhoto=async()=>{
       if(!current())return;
-      try { return await request('?thumb='+hash,current); }
+      try { return await request('?thumb='+hash+(cache?'&cache=ozon':''),current); }
       catch(error) {
-        if(error.status!==546 || !current())throw error;
+        if(cache || error.status!==546 || !current())throw error;
         // The server could not resize this file. Use the authenticated original once.
         const file=await request('?file='+hash,current);
         if(file.sha256!==hash || file.mime!=='image/jpeg')throw Error('invalid image');
@@ -701,7 +732,7 @@ window.PultMarketTests = (() => {
           const hash=target.dataset.hash;
           if(!current()||!target.isConnected)return;
           if(!urls.has(hash)&&!pending.has(hash)){
-            const task=loadPreview(hash,current).then(file=>{
+            const task=(market==='ozon'?cachedPreview(hash,current):loadPreview(hash,current)).then(file=>{
               if(!current())return;
               const blob=new Blob([Uint8Array.from(atob(file.data_base64),c=>c.charCodeAt(0))],{type:file.mime});
               urls.set(hash,URL.createObjectURL(blob));
@@ -710,15 +741,30 @@ window.PultMarketTests = (() => {
           }
           await pending.get(hash);
           if(current()&&target.isConnected&&urls.has(hash))target.src=urls.get(hash);
-        } catch {
+        } catch(error) {
           if(current() && target.isConnected){
-            const retry=el('button','Загрузить фото');
+            const original=market==='ozon' && error?.status===546;
+            const retry=el('button',original?'Открыть оригинал':'Загрузить фото');
             retry.type='button';
-            retry.onclick=e=>{e.preventDefault();e.stopPropagation();retry.replaceWith(target);observer.observe(target);};
+            retry.onclick=async e=>{
+              e.preventDefault();e.stopPropagation();
+              if(!current()||retry.disabled)return;
+              if(!original){retry.replaceWith(target);observer.observe(target);return;}
+              retry.disabled=true;
+              try{
+                const hash=target.dataset.hash;
+                const file=await request('?file='+hash,current);
+                if(!current()||!retry.isConnected)return;
+                if(file.sha256!==hash||file.mime!=='image/jpeg')throw Error();
+                if(!urls.has(hash))urls.set(hash,URL.createObjectURL(new Blob([Uint8Array.from(atob(file.data_base64),c=>c.charCodeAt(0))],{type:file.mime})));
+                target.src=urls.get(hash);retry.replaceWith(target);
+              }catch{retry.textContent='Повторить загрузку';}
+              finally{retry.disabled=false;}
+            };
             target.replaceWith(retry);
           }
         }
-      }));
+      }),{rootMargin:market==='ozon'?'150px 80px':'0px'});
       const docs=data.experiments.map(r=>r.document).filter(d=>d.market===market && !d.simulated &&
         (market==='wb' ? d.source_kind==='wb-test-register' : d.source_kind==='site-plans' || d.pilot_decision?.verified_record?.decision==='approve' && d.events.some(e=>e.actual_at && e.display_confirmed && !e.simulated)));
       const numbers = new Map(docs.map(d=>[d.id,d.test_number]));
