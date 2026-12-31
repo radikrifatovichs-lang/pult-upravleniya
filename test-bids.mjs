@@ -3,7 +3,7 @@ import {validateOzonAction,bidBlock,micro,rublesToMicro} from './ozon-actions-mo
 
 const zones={recommendations:'Рекомендации',search:'Поиск',combined:'Поиск и рекомендации',PLACEMENT_SEARCH_AND_CATEGORY:'Поиск и категории',PLACEMENT_SEARCH:'Поиск'};
 const money=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
-const clock=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yekaterinburg',dateStyle:'short',timeStyle:'short'});
+const exact=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Yekaterinburg',dateStyle:'short',timeStyle:'medium'});
 const el=(tag,text,cls='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=text??'';return n};
 function button(text,fn,cls=''){
  const b=el('button',text,cls);b.type='button';b.onclick=fn;return b;
@@ -37,8 +37,12 @@ export function createBids(root,market,api,current,linked){
   const pending=commands.find(x=>['queued','executing','needs_review'].includes(x.status));
   const tracked=commands.find(x=>x.id===uncertain.get(key));
   if(tracked&&['completed','failed'].includes(tracked.status))uncertain.delete(key);
-  const recent=commands.find(x=>x.action?.kind===(wb?'bid':'ozon_bid')&&
-    (wb?String(x.action.nm_id)===String(product.nm_id):rows.some(p=>p.sku===x.action.sku)));
+  const history=commands.filter(x=>x.action?.kind===(wb?'bid':'ozon_bid')&&
+    rows.some(b=>sameTarget(x.action,b)));
+  function sameTarget(a,b){
+   return wb?String(a.nm_id)===String(b.nm_id)&&a.placement===b.placement&&a.payment==='cpc':a.sku===b.sku;
+  }
+  const recent=history[0];
   const location=wb?'':(c.placement||[]).map(z=>zones[z]||'Размещение не подтверждено').join(', ');
   const auto=!wb&&c.productAutopilotStrategy!=='TARGET_BIDS';
   if(auto){
@@ -51,7 +55,14 @@ export function createBids(root,market,api,current,linked){
    const label=wb?zones[b.placement]||'Зона не подтверждена':
      (sizes[b.sku]?'Размер '+sizes[b.sku]+' · ':'')+'SKU '+b.sku;
    line.append(el('span',label));
-   if(!auto)line.append(el('strong','Ставка CPC · '+(valid(wb?b.value:b.bid)?rub(wb?b.value:b.bid)+' за клик':'нет данных')));
+   // The command receipt and the campaign snapshot are published independently.
+   const snapshotBid=wb?b.value:b.bid;
+   const receipt=history.filter(x=>x.status==='completed'&&sameTarget(x.action,b)&&
+     valid(x.action.value)&&Date.parse(x.finished_at)>time&&Date.parse(x.finished_at)<=Date.now()+60000)
+     .sort((a,b)=>Date.parse(b.finished_at)-Date.parse(a.finished_at))[0];
+   const shown=receipt?receipt.action.value:snapshotBid;
+   if(!auto)line.append(el('strong','Ставка CPC · '+(valid(shown)?rub(shown)+' за клик':'нет данных')));
+   if(!auto&&receipt)line.append(el('span','Подтверждено '+(wb?'WB':'Ozon')+' · '+exact.format(Date.parse(receipt.finished_at))+' ЕКБ'));
    const min=wb?b.min:b.min_bid;
    const minAge=Date.now()-Date.parse(b.min_at);
    if(valid(min)&&(wb||minAge>=-60000&&minAge<1800000))line.append(el('span',(auto?'Минимум ручной ставки ':'Мин. ')+rub(min)));
@@ -60,6 +71,7 @@ export function createBids(root,market,api,current,linked){
    function block(){
     if(!live()||!slot.isConnected||!navigator.onLine||failed)return 'Требуется обновление данных';
     if(pending||uncertain.has(key))return pending?statuses[pending.status]:'Ожидается сверка предыдущей команды';
+    if(receipt&&shown!==snapshotBid)return 'Повторное изменение после обновления кампании';
     const age=Date.now()-time;
     if(!Number.isFinite(age)||age< -60000||age>=(wb?900000:1800000))return 'Данные устарели';
     if(ad.state!==(wb?9:'CAMPAIGN_STATE_RUNNING')||ad.state!==(wb?c.status:c.state))return 'Кампания не подтверждена как активная';
@@ -77,10 +89,10 @@ export function createBids(root,market,api,current,linked){
    if(why)line.append(el('span',why,'bid-note'));
    else line.append(button('Изменить ставку',()=>edit(line,c,b,label,block,key)));
   }
-  const stamp=Number.isFinite(time)?clock.format(time)+' ЕКБ':'время не подтверждено';
-  slot.append(el('small',[wb?'WB': 'Ozon Performance',location,stamp].filter(Boolean).join(' · ')));
+  const stamp=Number.isFinite(time)?exact.format(time)+' ЕКБ':'время не подтверждено';
+  slot.append(el('small',['Данные кампании',wb?'WB': 'Ozon Performance',location,stamp].filter(Boolean).join(' · ')));
   if(wb&&c.bidder?.state==='running')slot.append(el('small','Включён бидер. Он может изменить ставку при следующей проверке.','bid-note'));
-  if(recent&&statuses[recent.status])slot.append(el('small',statuses[recent.status]+' · '+(wb?zones[recent.action.placement]:'SKU '+recent.action.sku)+' · '+rub(recent.action.old)+' → '+rub(recent.action.value)));
+  if(recent&&statuses[recent.status])slot.append(el('small',statuses[recent.status]+(Number.isFinite(Date.parse(recent.finished_at))?' · '+exact.format(Date.parse(recent.finished_at))+' ЕКБ':'')+' · '+(wb?zones[recent.action.placement]:'SKU '+recent.action.sku)+' · '+rub(recent.action.old)+' → '+rub(recent.action.value)));
   if(failed)slot.append(el('small','Обновление не удалось. Показана последняя сверка.','bid-note'));
  }
  function edit(line,c,b,label,block,key){
@@ -148,7 +160,9 @@ export function createBids(root,market,api,current,linked){
  function paint(){if(live()&&!editing)for(const slot of slots())render(slot)}
  async function update(force=false){
   if(!live()||editing||loading||!slots().length)return;
-  if(!force&&Date.now()-last<(failed?30000:120000)){
+  const awaiting=data?.commands?.some(x=>['queued','executing'].includes(x.status)&&
+   slots().some(s=>String(s.context.ad.id)===String(x.campaign_id)));
+  if(!force&&Date.now()-last<(failed||awaiting?30000:120000)){
    if(data)paint();
    else for(const slot of slots())slot.replaceChildren(button('Ставки недоступны · Обновить',()=>update(true)));
    return;
