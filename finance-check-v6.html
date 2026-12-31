@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://zzcxyfgjkmpehuodreeu.supabase.co; base-uri 'none'; form-action 'none'">
+<title>RANAN · Проверка доступа</title>
+<style>
+body{background:#f3f7f5;color:#18312c;font:16px/1.5 system-ui;margin:0;padding:7vh 16px}
+main{max-width:480px;margin:auto;background:white;border:1px solid #dbe7e2;border-radius:18px;padding:26px}
+strong{letter-spacing:.18em;font:600 23px Georgia;color:#0a5745}
+h1{font-size:23px}p{padding:16px;background:#fff5dd;border-radius:10px}p.ok{background:#ddf4ea;color:#075141}a{color:#075141}
+</style>
+<main><strong>R A N A N</strong><h1>Доступ к финансам WB и Ozon</h1>
+<p role="status">Проверка доступа…</p>
+<small>Только чтение. Суммы на этой странице не отображаются.</small>
+<br><br><a href="/">Вернуться в Пульт</a></main>
+<script>
+'use strict'
+const statusBox=document.querySelector('p')
+const key='pult-upravleniya:owner-session:v1'
+function message(text,ok=false){statusBox.textContent=text;statusBox.className=ok?'ok':''}
+async function verify(){
+ if(window.top!==window||location.origin!=='https://ranan.site')return message('Проверка доступна только на сайте Пульта.')
+ const session=JSON.parse(localStorage.getItem(key)||'null')
+ if(!session?.access_token||!session.refresh_token||session.expires_at<=Date.now()/1000+10)return message('Нужен действующий вход в Пульт в этом браузере.')
+ const response=await fetch('https://zzcxyfgjkmpehuodreeu.supabase.co/functions/v1/pult-finance-v6',{
+  headers:{Authorization:'Bearer '+session.access_token},cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(18000)
+ })
+ if(!response.ok)return message(response.status===401?'Сессия истекла. Нужен вход в Пульт.':response.status===403?'Доступ не подтверждён.':'Сервис временно недоступен.')
+ const data=await response.json()
+ if(JSON.parse(localStorage.getItem(key)||'null')?.access_token!==session.access_token)return message('Сессия изменилась.')
+ if(data.revision!==1||Date.parse(data.observed_at)!==Date.parse('2026-12-30T18:08:08.361Z'))return message('Получена другая версия снимка.')
+ for(const m of ['wb','ozon']){
+  const item=data.payload?.[m]
+  if(item?.market!==m||!['prices','promos','pnl','weekly','daily','articles','ops','costs','summary'].every(k=>Array.isArray(item[k])&&item[k].length))return message('Получены неполные данные.')
+ }
+ message('Доступ владельца подтверждён. Обе площадки доступны. Проверен архивный снимок.',true)
+}
+window.addEventListener('storage',e=>{if(!e.key||e.key===key)message('Сессия изменилась.')})
+verify().catch(()=>message('Проверка не завершена.'))
+</script></html>
