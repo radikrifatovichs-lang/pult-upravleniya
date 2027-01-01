@@ -49,7 +49,15 @@ export function buyoutFor(inputs,article){
  }
  for(const [kind,c] of [['Артикул',inputs.articles?.[article]],['Группа без размера',inputs.groups?.[group(article)]],['Весь магазин Ozon',inputs.shop]]){const x=coefficient(c);if(x&&(x.sample>=10||kind==='Весь магазин Ozon'))return {...x,kind};}return null;
 }
+const forecastHour=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Yekaterinburg',hour:'2-digit',hourCycle:'h23'});
+const forecastDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'});
+export function forecastPause(range,now){
+ const h=Number(forecastHour.format(now));
+ if((h>=9&&h<23)||range?.end!==forecastDay.format(now))return null;
+ return {paused:true,net:null,expected:null,days:[],lines:{},rows:[],warnings:[],gaps:['Прогноз за сегодня доступен с 09:00 до 23:00 ЕКБ']};
+}
 export function forecastProfit(inputs,orders,range,ads,now=Date.now(),history=null){
+ const paused=forecastPause(range,now);if(paused)return paused;
  const gaps=[],warnings=[],lines={revenue:0,cost:0,commission:0,acquiring:0,forward:0,reverse:0,cancelled_logistics:0,taxes:0,advertising:0,other:0,overhead:0},rows=[];
  if(!inputs||inputs.version!==1||!orders)return {net:null,gaps:['Ещё не загружены заказы или параметры расчёта'],warnings,lines,rows};
  const age=now-Date.parse(inputs.observed_at);if(!Number.isFinite(age)||age>26*3600000||age< -60000)gaps.push('Параметры расчёта устарели');

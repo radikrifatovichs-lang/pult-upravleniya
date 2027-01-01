@@ -9,7 +9,9 @@ export function validateWBOrderSource(s){
  }
  return s;
 }
+import {forecastPause} from './profit-model.mjs';
 export function forecastWBOrders(params,source,orders,range,advertising,now=Date.now(),article=null){
+ const paused=forecastPause(range,now);if(paused)return paused;
  const gaps=new Set(),lines=Object.fromEntries(['revenue','buyer','commission','cost','logistics','acquiring','tax','storage','ads'].map(k=>[k,0])),rows=[],days=[];
  const fail=reason=>({net:null,lines,rows,days,expected:null,gaps:[reason]});
  try{validateWBOrderSource(source);}catch{return fail('Параметры прогноза прибыли WB ещё не получены.');}

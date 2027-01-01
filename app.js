@@ -767,12 +767,12 @@ function renderWBOrderForecast(start,end){
   for(const [key,value]of Object.entries(mapping))byId('metric-'+key).textContent=money(result.net===null?null:value);
   for(const [id,title]of [['revenue-before','Ожидаемая выручка до СПП'],['revenue','Ожидаемая выручка после СПП'],['cost','Себестоимость ожидаемых выкупов']])byId('metric-'+id).previousElementSibling.textContent=title;
   byId('metric-operations').closest('article').hidden=true;
-  byId('coverage').textContent=result.net===null?'Прогноз прибыли не рассчитан: '+result.gaps.slice(0,3).join('; '):'Ожидается '+new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(result.expected)+' продаж после возвратов по прогнозу выкупа';
+  byId('coverage').textContent=result.paused?result.gaps[0]:result.net===null?'Прогноз прибыли не рассчитан: '+result.gaps.slice(0,3).join('; '):'Ожидается '+new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(result.expected)+' продаж после возвратов по прогнозу выкупа';
   byId('source-status').textContent='Заказы WB · день Москвы · '+(orders?.note??'ожидаем источник')+' · параметры таблицы '+(result.observed_at?rateUpdateFormat.format(new Date(result.observed_at)):'ещё не получены');
   byId('metric-details').hidden=false;
   const forecastExplanation='Заказы × процент выкупа каждого артикула из «ЮнитТехничкаРНП», с ограничением по уже известным отменам. Возвраты после выкупа оценены по последним 30 завершённым дням (при отсутствии выкупов — по той же категории, затем доступной истории артикула; выборка указана в разборе): выручка и себестоимость уменьшаются, обратная доставка учтена один раз. Выручка — по ценам заказов. Логистика уже включает невыкупы; второй раз не вычитается. Скидка СПП для налогов — по фактическому соотношению цен за 30 дней, при отсутствии истории — по ценам таблицы. Себестоимость — по месяцам, при пустом месяце берётся предыдущий. Некорректный резерв 100% выкупа заменён фактическим средним той же категории; связанная логистика пересчитана по тарифам доставки. Источник указан в разборе. Реклама — фактическая за московский день, хранение — дневной норматив. Налоги учтены. Операционные расходы исключены. Это прогнозная оценка; фактическая прибыль — в «Продажах».';
   byId('metric-details').textContent='Прогноз прибыли по заказам с учётом выкупа, возвратов, рекламы и налогов. До операционных расходов. Фактическая прибыль — в разделе «Продажи».';
-  let detail=byId('wb-order-forecast-detail');if(!detail){detail=document.createElement('details');detail.id='wb-order-forecast-detail';byId('metric-details').after(detail);}detail.replaceChildren();const summary=document.createElement('summary');summary.textContent='Как рассчитан прогноз прибыли WB';detail.append(summary);const explanation=document.createElement('p');explanation.textContent=forecastExplanation;detail.append(explanation);
+  let detail=byId('wb-order-forecast-detail');if(!detail){detail=document.createElement('details');detail.id='wb-order-forecast-detail';byId('metric-details').after(detail);}detail.hidden=!!result.paused;detail.replaceChildren();const summary=document.createElement('summary');summary.textContent='Как рассчитан прогноз прибыли WB';detail.append(summary);const explanation=document.createElement('p');explanation.textContent=forecastExplanation;detail.append(explanation);
   const dl=document.createElement('dl');dl.className='profit-totals';for(const [key,label]of [['revenue','Ожидаемая выручка до СПП'],['commission','Комиссия WB'],['cost','Себестоимость ожидаемых выкупов'],['logistics','Логистика с невыкупами'],['acquiring','Эквайринг'],['tax','НДС и УСН'],['storage','Хранение — норматив'],['ads','Реклама — факт']]){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=money(result.net===null?null:result.lines[key]);dl.append(dt,dd);}detail.append(dl);
   if(result.rows.length){const scroll=document.createElement('div');scroll.className='wb-parameters-scroll';const table=document.createElement('table'),head=table.createTHead().insertRow();for(const title of ['Артикул','Заказы','Выкуп, %','Возвраты, %','Выборка выкупов','Ожидается после возвратов','Месяц себестоимости']){const th=document.createElement('th');th.textContent=title;head.append(th);}const body=table.createTBody();for(const r of result.rows){const tr=body.insertRow();for(const v of [r.article,r.quantity,r.buyout===undefined?'—':(r.buyout*100).toFixed(2)+(r.buyout_basis?.startsWith('category:')?' · '+r.buyout_basis.slice(9):''),r.return_rate===undefined?'—':(r.return_rate*100).toFixed(2),r.return_sample===undefined?'—':r.return_sample+(r.return_basis==='available_history'?' · история артикула':r.return_basis?.startsWith('category:')?' · '+r.return_basis.slice(9)+' · 30 дней':' · артикул · 30 дней'),r.expected.toFixed(2),r.cost_month??'—'])tr.insertCell().textContent=v;}scroll.append(table);detail.append(scroll);}
   const rows=result.days.map(d=>({date:d.date,profit:d.net,'revenue-before':result.net===null?null:d.lines.revenue,revenue:result.net===null?null:d.lines.buyer,commission:result.net===null?null:d.lines.commission,cost:result.net===null?null:d.lines.cost,operations:null}));
@@ -1828,6 +1828,25 @@ try {
 window.addEventListener("pult-wb-finance", () => render());
 window.addEventListener("pult-operations", () => {if(readOwnerSession())void refreshOwnerDashboard();});
 window.addEventListener("pult-orders", () => render());
+// One local wake-up per boundary, including tabs resumed after sleep.
+(()=>{
+ const hour=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Yekaterinburg',hour:'2-digit',hourCycle:'h23'});
+ let open,timer;
+ function sync(){
+  clearTimeout(timer);
+  const now=new Date(),h=Number(hour.format(now)),active=h>=9&&h<23;
+  const delay=((h<9?9:h<23?23:33)-h)*3600000-now.getUTCMinutes()*60000-now.getUTCSeconds()*1000-now.getUTCMilliseconds();
+  timer=setTimeout(sync,delay+20);
+  const changed=open!==undefined&&active!==open;open=active;
+  if(changed){
+   window.PultProfit?.close();
+   window.dispatchEvent(new Event('pult-orders'));
+  }
+ }
+ document.addEventListener('visibilitychange',sync);
+ window.addEventListener('pageshow',sync);
+ sync();
+})();
 window.PultWBOperations.mount({request:(body,query="")=>requestOwnerQueue(body,()=>true,"pult-wb-operations"+query),hasSession:()=>Boolean(readOwnerSession())});
 window.PultFinanceReports.mount({request:(body,query='')=>requestOwnerQueue(body,()=>true,'pult-finance-reports'+query),hasSession:()=>Boolean(readOwnerSession()),parameters:()=>showView('parameters')});
 window.PultWBFinance.mount({request:(body,query="")=>requestOwnerQueue(body,()=>true,"pult-wb-finance"+query),hasSession:()=>Boolean(readOwnerSession())});
