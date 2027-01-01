@@ -1,0 +1,27 @@
+#ai-usage{box-sizing:border-box;width:min(920px,96vw);max-width:96vw;max-height:92dvh;margin:auto;padding:0;background:#f6f8f7;color:#193b33;border:0;border-radius:18px;overflow-y:auto;overscroll-behavior:contain;font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#ai-usage::backdrop{background:#0c2421a3}
+#ai-usage header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;background:white;border-bottom:1px solid #dae4e0;padding:15px 20px}
+#ai-usage h2{font-size:21px;margin:0 auto 0 0;letter-spacing:-.6px;color:#103b31}
+#ai-usage button{min-height:42px;cursor:pointer}
+#ai-usage header button{background:#eef5f2;color:#174e42;border:0;padding:6px 13px;font:600 14px system-ui;border-radius:10px}
+#ai-usage #ai-close{font-size:22px;min-width:42px}
+#ai-content{padding:18px 20px 25px}
+#ai-usage .ai-lead{display:flex;align-items:end;flex-wrap:wrap;justify-content:space-between;gap:7px;color:white;background:#105744;border-radius:14px;padding:20px}
+#ai-usage .ai-lead strong{font:700 clamp(25px,5vw,36px) system-ui;color:white;letter-spacing:-.9px}
+#ai-usage .ai-kicker,#ai-usage .ai-time{color:#ddf3eb;font-size:14px}
+#ai-usage .ai-warning{padding:10px 14px;background:#fff0d6;color:#7e4306;border-radius:10px;font-weight:600;font-size:14px}
+#ai-usage .ai-muted{color:#516860;font-size:13px;line-height:1.45}
+#ai-usage .ai-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#ai-usage .ai-box{background:white;padding:16px;border:1px solid #dce5e1;border-radius:14px;min-width:0}
+#ai-usage .ai-row{display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap}
+#ai-usage .ai-row h3{margin:0;font-size:16px;letter-spacing:-.25px}
+#ai-usage .ai-row b{font-size:18px}
+#ai-usage .ai-budget{font-size:13px;color:#50675e;margin:9px 0 6px}
+#ai-usage .ai-high{color:#974600;font-weight:700}
+#ai-usage .ai-track{background:#edf2f0;border-radius:6px;overflow:hidden}
+#ai-usage .ai-track div{height:5px;background:#218467}
+#ai-usage .ai-track .ai-hot{background:#ca751c}
+#ai-usage .ai-parts{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:13px 0 9px;font-weight:600}
+#ai-usage small{font-weight:400;font-size:13px;color:#526760}
+@media(max-width:740px){#ai-usage .ai-list{grid-template-columns:1fr}#ai-content,#ai-usage header{padding:12px}#ai-usage h2{font-size:19px}#ai-usage .ai-lead{padding:15px}#ai-usage .ai-parts{font-size:14px}#ai-usage .ai-box{padding:13px}}
+#show-ai-usage{--symbol:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='black' stroke-width='1.8' viewBox='0 0 24 24'%3E%3Cpath d='M3 3v18h18M7 18v-6m5 6V5m5 13V9'/%3E%3C/svg%3E")}
