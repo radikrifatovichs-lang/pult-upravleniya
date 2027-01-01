@@ -17,12 +17,15 @@ window.PriceView=(()=>{
    if(!c.id||!c.name||!Array.isArray(c.products)||!c.products.length){complete=false;continue}
    const type=String(c.payment||'').toUpperCase()
    const name=String(c.name).replace(/\s*\|\s*(?:200|400)\s*[:：].*$/su,'').replace(/\s+/g,' ').trim()
-    .replace(/(^|\s)[СC][РP][СCМM](?=\s|$)/giu,' ').trim().replace(/\s+/g,' ').replace(/^./u,x=>x.toUpperCase()).replace(/^БВБ\s*\|\s*Поиск(?:\s*\|.*)?$/iu,'Поиск БВБ')
-   const label=(['CPC','CPM'].includes(type)?type+' · ':'')+name+' (№'+c.id+')'
+   const zones={search:'Поиск',recommendations:'Рекомендации',combined:'Поиск + рекомендации'}
    for(const p of c.products){
     if(p?.advertised===false)continue
     if(!p?.nm_id){complete=false;continue}
     const key=String(p.nm_id)
+    const bids=(Array.isArray(c.bids)?c.bids:[]).filter(b=>String(b.nm_id)===key)
+    const rates=bids.map(b=>(zones[b.placement]||'Зона не уточнена')+' · ставка '+(Number.isFinite(b.value)?cash(b.value/100):'—'))
+    const fallback=(Array.isArray(c.placements)?c.placements:[]).map(z=>zones[z]).filter(Boolean).join(' + ')
+    const label=[type||'Тип не уточнён',name,rates.join(' / ')||(fallback||'Зона не уточнена')+' · ставка —','бюджет '+cash(c.budget)].join(' · ')
     if(!byProduct.has(key))byProduct.set(key,new Map())
     byProduct.get(key).set(String(c.id),label)
    }
@@ -33,7 +36,7 @@ window.PriceView=(()=>{
    r.adLabel=ads?[...ads.values()].join('\n'):r.ad===false?'Рекламы нет':'Нет данных'
   }
   const time=Number.isFinite(age)?new Date(snapshot.observed_at).toLocaleString('ru-RU',{timeZone:'Asia/Yekaterinburg'})+' ЕКБ':''
-  return ' · Реклама WB · Кампании '+time+(complete?'':' · нет полных актуальных данных')
+  return {complete,stamp:' · Реклама WB · Кампании '+time}
  }
  let generation=0,stop=()=>{}
  const cache=new Map(),drafts=new Map(),prefs=new Map()
@@ -110,14 +113,19 @@ window.PriceView=(()=>{
     if(!result.readonly||result.market!==market||!Array.isArray(result.rows)||!Array.isArray(result.actions))throw Error()
     if(data?.at!==result.at)open.clear()
     data=result
-    if(ads)data.adStamp=wbAds(data.rows,null)
+    if(!promos)data.adStamp=' · Реклама из таблицы · '+(data.times?.[4]||'время среза неизвестно')
     if(identity)cache.set(bucket,data)
     $('#origin').textContent=source()
     render()
     if(ads){
      const a=await ads
      if(!active()||serial!==seq)return
-     data.adStamp=wbAds(data.rows,a?.snapshot)
+     const next=data.rows.map(r=>({id:r.id}))
+     const adStamp=wbAds(next,a?.snapshot)
+     if(adStamp.complete){
+      next.forEach(({ad,adLabel},i)=>Object.assign(data.rows[i],{ad,adLabel}))
+      data.adStamp=adStamp.stamp
+     }else data.adStamp+=' · свежие данные WB не подтверждены'
      $('#origin').textContent=source()
      if(flags.has(3)||selected.has('stock'))render()
     }
@@ -270,7 +278,7 @@ window.PriceView=(()=>{
     const v=r.verified?calc(r):null,children=r.sizes||[],expanded=open.has(i)
     const getCells=group=>group==='main'?['<b>'+cash(r.sheetPrice)+'</b>',cash(v?.profit),pct(v?.margin),(typeof r.shelf==='number'?cash(r.shelf):esc(r.shelf)),cash(r.base),fmt(r.discount)+'%',fmt(r.stock)+(r.conflict?'<small class=warn>По размерам '+fmt(r.breakdownTotal)+'</small>':''),esc(r.status),edit(i)]:
      group==='cost'?[cash(r.cost),market==='wb'?'—':cash(r.handling),pct(r.tax),pct(r.fee),cash(r.logistics),pct(v?.shippingShare),pct(v?.costShare),pct(v?.share),edit(i)]:
-     group==='stock'?[fmt(r.stock)+(r.conflict?'<small class=warn>По размерам '+fmt(r.breakdownTotal)+'</small>':''),pct(r.buyout),market==='wb'?esc(r.adLabel):r.ad?'Да':'Нет',...r.orders.map(fmt),pct(r.orders[0]>0&&Number.isFinite(r.orders[1])?r.orders[1]/r.orders[0]-1:null),edit(i)]:
+     group==='stock'?[fmt(r.stock)+(r.conflict?'<small class=warn>По размерам '+fmt(r.breakdownTotal)+'</small>':''),pct(r.buyout),esc(r.adLabel??'Нет данных'),...r.orders.map(fmt),pct(r.orders[0]>0&&Number.isFinite(r.orders[1])?r.orders[1]/r.orders[0]-1:null),edit(i)]:
      r.slots.map(s=>esc(typeof s[1]==='number'?fmt(s[1]):s[1])+' / '+esc(s[2]&&typeof s[2]==='number'?fmt(s[2]):s[2])+' / '+(typeof s[3]==='number'?pct(s[3]):esc(s[3])))
 
     const values={},editable=v&&v.price===r.sheetPrice
@@ -282,7 +290,7 @@ window.PriceView=(()=>{
      return k?'<span data-val="'+k+'">'+val+'</span>':val
     })
     const low=market==='wb'&&Number.isFinite(r.stock)&&r.stock<=50
-    return `<tr data-index="${i}" data-key="${esc(r.key)}" class="${low?'low-stock':''}"><td><input type="checkbox" data-pick="${i}" aria-label="Выбрать ${esc(r.article)}" ${editable?'':'disabled'}>${button('expand' ,(expanded?'− ':'+ ')+r.article,`class="link" data-id="${i}" aria-expanded="${expanded}"`)}<small>${esc(r.category)+(r.conflict?'<small class=warn>⚠ Остатки '+fmt(r.stock)+' / '+fmt(r.breakdownTotal)+'</small>':'')}</small>${edit(i)}${editable?'<small class="proposal" aria-live="polite"></small><button data-do="undo" hidden>Сбросить</button>':""}</td>${cells.map((s,j)=>`<td class="${market==='wb'&&cols[j].g==='stock'&&cols[j].j===2?(r.ad?'wb-ad active-ad':'wb-ad'):cols[j].g==='main'&&cols[j].j===2?(!v?'':v.margin<0?'bad':v?.margin<.1?'warn':'ok'):''}">${s}</td>`).join('')}</tr>`+
+    return `<tr data-index="${i}" data-key="${esc(r.key)}" class="${low?'low-stock':''}"><td><input type="checkbox" data-pick="${i}" aria-label="Выбрать ${esc(r.article)}" ${editable?'':'disabled'}>${button('expand' ,(expanded?'− ':'+ ')+r.article,`class="link" data-id="${i}" aria-expanded="${expanded}"`)}<small>${esc(r.category)+(r.conflict?'<small class=warn>⚠ Остатки '+fmt(r.stock)+' / '+fmt(r.breakdownTotal)+'</small>':'')}</small>${edit(i)}${editable?'<small class="proposal" aria-live="polite"></small><button data-do="undo" hidden>Сбросить</button>':""}</td>${cells.map((s,j)=>`<td class="${cols[j].g==='stock'&&cols[j].j===2?(r.ad?'wb-ad active-ad':'wb-ad'):cols[j].g==='main'&&cols[j].j===2?(!v?'':v.margin<0?'bad':v?.margin<.1?'warn':'ok'):''}">${s}</td>`).join('')}</tr>`+
      (!expanded?'':children.length?children.map((x,j)=>`<tr class="sub"><td>Размер ${esc(x.size)}</td><td colspan="${headers.length-1}" style="text-align:left;white-space:normal">Цена из «Акций» ${cash(x.price)} · Остаток ${fmt(x.stock)} шт. · ${esc(x.source)} ${x.independent?button('edit','Расчёт',`data-id="${i}" data-size="${j}"`):''}</td></tr>`).join(''):`<tr><td>Размеры</td><td colspan="${headers.length-1}" style="text-align:left">Нет подтверждённой разбивки</td></tr>`)
    }).join('')
    $('[role=status]').textContent=warning||('Найдено '+list.length+(promos?' · Только просмотр плана. ¹ При неизменном выкупе и сопоставимых затратах.':' · Цена, прибыль и маржа редактируются в строке · Отправка только после подтверждения'))
