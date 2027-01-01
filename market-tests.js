@@ -333,6 +333,18 @@ window.PultMarketTests = (() => {
     box.append(el('span','Предварительно · '+num(seen)+' из '+num(target)+' показов'),bar,
       el('span',seen<target?'До порога ещё '+num(target-seen):'Порог набран по предварительным данным · ждём проверки'));
   }
+  function testCadence(doc) {
+    const source=doc.plan.rotation_source||'';
+    if(doc.market==='wb'){
+      const mins=source.match(/каждые\s+(\d+)\s+мин/i)?.[1];
+      if(mins && Number(mins)>0)return Number(mins);
+      if(/почасовой контроль/i.test(doc.notes||''))return 60;
+    }
+    // Hermes run-with-palazzo.sh: snow and alladin slots 02/12/22/32/42/52.
+    if(doc.market==='ozon' && ['ozon-6603001327-20261229','ozon-6603001350-20261229',
+      'ozon-6603001533-20270101','ozon-6251845437-20261229'].includes(doc.id))return 10;
+    return null;
+  }
   function progressSummary(doc,events,wb,preview) {
     const variants=Object.entries(doc.plan.variants);
     const key=wb ? latestWB(doc)?.variant : events.at(-1)?.variant;
@@ -445,6 +457,10 @@ window.PultMarketTests = (() => {
     if(!done && threshold && category(doc)==='running'){
       const summary=progressSummary(doc,events,wb,preview);
       if(summary)copy.append(summary);
+      const minutes=testCadence(doc);
+      const cadence=el('strong',minutes?'Проверка статистики · каждые '+minutes+' мин':'Частота проверки статистики не указана');
+      cadence.style.cssText='display:block;font-size:18px;font-weight:800;line-height:1.3;margin:6px 0;color:#105d4c';
+      copy.append(cadence);
     }
     const ads=doc.stages?doc.stages.flatMap(s=>s.linked_ads||[]):doc.linked_ads||[];
     if(!done)for(const ad of ads){
