@@ -72,5 +72,19 @@ function datedRate(profit,date){
     ?'Ориентир для подтверждения прибыли — 10:15 ЕКБ.'
     :'К 10:15 ЕКБ прибыль не подтверждена. Сверка задерживается.';
  }
- return {assess,pending,confirmationTime};
+ function differences(data,range,stamp,market){
+  if(!Array.isArray(data?.items)||Date.parse(data.source)!==Date.parse(stamp))return '';
+  const labels=market==='WB'?{net:'Чистая прибыль',taxes:'Налоги',margin:'Маржа до налогов',revenue:'Выручка после СПП','revenue-before':'Выручка до СПП',quantity:'Продажи',returns_quantity:'Возвраты',payout:'К перечислению',commission:'Комиссия',ads:'Реклама',cost:'Себестоимость',operations:'Операционные расходы',penalties:'Штрафы',acquiring:'Эквайринг',logistics:'Логистика',storage:'Хранение',acceptance:'Приёмка',supplements:'Доплаты',loss:'Брак',withheld:'Удержания',discount:'Скидка'}:{9:'Выручка',10:'Выручка по цене реализации',12:'Продажи',13:'Возвраты',15:'Комиссия',19:'Доставка',21:'Эквайринг',22:'Продвижение',28:'К перечислению'};
+  const day=d=>d.split('-').reverse().join('.');
+  const rows=data.items.filter(x=>validDay(x?.start)&&validDay(x.end)&&range.start<=x.start&&x.start<=x.end&&x.end<=range.end&&Number.isSafeInteger(x.site)&&Number.isSafeInteger(x.sheet));
+  if(!rows.length)return '';
+  const lines=rows.map(x=>{
+   const fmt=v=>x.unit==='kopecks'?(v/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽':v+' шт.';
+   const period=day(x.start)+(x.start===x.end?'':' – '+day(x.end));
+   return period+' · '+(labels[x.metric]||x.metric)+' · Пульт '+fmt(x.site)+', таблица '+fmt(x.sheet)+', разница '+(x.site>x.sheet?'+':'')+fmt(x.site-x.sheet);
+  });
+  const tax=market==='WB'&&rows.every(x=>['taxes','net'].includes(x.metric)&&x.start===x.end&&x.start.startsWith('2026-12-')&&rows.some(t=>t.start===x.start&&t.metric!==x.metric&&Math.abs(t.site-t.sheet+x.site-x.sheet)<=1));
+  return ['Расхождения · '+market+' · '+(market==='WB'?'РР_WBOY_РНП+ФинУчет_6.0':'Ozon2027')+' → Недельная динамика',tax?'Разницу в прибыли объясняет сумма налогов.':'Причина пока не подтверждена.',...lines].join('\n');
+ }
+ return {assess,pending,confirmationTime,differences};
 })();

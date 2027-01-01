@@ -415,7 +415,7 @@ function renderTotal(){
   rows.splice(4,0,rows[2].map((v,i)=>Number.isSafeInteger(v)&&Number.isSafeInteger(rows[3][i])?v-rows[3][i]:null));
   const el=(tag,txt)=>{const node=document.createElement(tag);node.textContent=txt;return node;};
   const date=totalDate(start)+(end===start?'':' – '+totalDate(end))+' · Москва';
-  status.textContent=[date,Number.isSafeInteger(wb?.[4])?'WB · '+profitLabels[0]:waitWB,!wb&&salesPhase!=='loading'?(last?'WB · данные по '+totalDate(last):'WB · отчёт не получен'):'',totalLoading?'Загружаем Ozon…':oz.reason,rows[0][2]===null?'Общая выручка появится после подтверждения данных обеих площадок.':''].filter(Boolean).join(' · ');
+  status.textContent=[date,window.PultFinanceCompleteness.differences(totalOzon?.snapshot?.profit_proofs?.wb_diff,r,wbProfitStamp,'WB'),Number.isSafeInteger(wb?.[4])?'WB · '+profitLabels[0]:waitWB,!wb&&salesPhase!=='loading'?(last?'WB · данные по '+totalDate(last):'WB · отчёт не получен'):'',totalLoading?'Загружаем Ozon…':oz.reason,rows[0][2]===null?'Общая выручка появится после подтверждения данных обеих площадок.':''].filter(Boolean).join(' · ');
   if(!loading && wb && oz.values){
     totalDisplayOwner=session.user?.id;
     area.dataset.period=totalPeriod;
@@ -570,13 +570,20 @@ function wbRates(rows, count, blocked, monthlyNet) {
       ' · Для расчёта долей нужны полные сопоставимые данные месяца';
   }
 }
+function wbReady(start,end){
+  const stamp=Date.parse(wbProfitStamp), days=salesRows.filter(d=>start<=d.date&&d.date<=end);
+  return salesPhase==='ready'&&stamp>=Date.parse(end+'T00:00:00+03:00')+DAY&&stamp<=Date.now()+60000&&
+    days.length===(Date.parse(end)-Date.parse(start))/DAY+1&&new Set(days.map(d=>d.date)).size===days.length&&
+    days.every(d=>Array.isArray(d.gaps)&&!d.gaps.length&&Number.isSafeInteger(d.net)&&Number.isSafeInteger(d.margin));
+}
 function renderSales() {
   renderTotal();
   const requested = source?.managed&&salesPeriod==='1'
     ?shiftDate(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date()),-1):yesterday();
   const end = salesPeriod === "7" ? weeklySalesEnd(salesRows, requested) : requested;
   const productEnd=salesPeriod==='today'?dateKey():end;
-  const waitProfit=['today','month'].includes(salesPeriod)?'':wbWaiting({start:end,end});
+  const pendingProof=['today','month'].includes(salesPeriod)?'':wbWaiting({start:end,end});
+  const waitProfit=source?.managed&&!['month','today'].includes(salesPeriod)&&!wbReady(shiftDate(end,1-Number(salesPeriod)),end)?'WB · Нет полных данных за закрытый период.':'';
   window.PultProducts?.configure('wb-sales-products',{market:'wb',waitProfit,mode:salesPeriod==='today'?'forecast':'sales',range:{start:salesPeriod==='month'?currentMonthStart():shiftDate(productEnd,1-(Number(salesPeriod)||1)),end:productEnd}});
   if (salesPeriod === "today") return renderTodaySales();
   byId("sales-net-title").textContent = "Чистая прибыль";
@@ -595,15 +602,15 @@ function renderSales() {
   }
   let phase = isMonthly ? monthlySalesPhase : salesPhase;
   if (isMonthly && phase === "ready" && !thisMonth) phase = "connect";
+  const diff=source?.managed&&!isMonthly&&phase==='ready'?window.PultFinanceCompleteness.differences(window.PultMarkets?.wbDiff?.(),{start,end},wbProfitStamp,'WB'):'';
   if(source?.managed && phase!=='loading'){
     const proof=window.PultMarkets?.wbProof?.();
     const complete=phase==='ready'&&(isMonthly?Number.isSafeInteger(thisMonth?.net):
       selected.length===salesDays&&new Set(selected.map(row=>row.date)).size===salesDays&&
       selected.every(row=>Number.isSafeInteger(row.net)&&Array.isArray(row.gaps)&&!row.gaps.length));
-    const checked=complete&&!isMonthly&&salesDays===1&&!waitProfit&&proof?.day===end&&
+    const checked=complete&&!isMonthly&&salesDays===1&&!waitProfit&&!pendingProof&&!diff&&proof?.day===end&&
       proof.net_minor===selected[0].net&&Date.parse(proof.source)===Date.parse(wbProfitStamp);
-    if(!checked)byId("sales-net-title").textContent=[complete?'⚠️ Чистая прибыль · без сверки с таблицей':'⚠️ Чистая прибыль · данные неполные',
-      !isMonthly&&window.PultFinanceCompleteness.confirmationTime({start,end})].filter(Boolean).join(' · ');
+    if(!checked)byId("sales-net-title").textContent=!complete||waitProfit?'Чистая прибыль · данные неполные':diff?'Чистая прибыль · расчёт Пульта, есть расхождения':'Чистая прибыль · предварительно, без сверки с таблицей';
   }
   const readAt = isMonthly ? thisMonth?.loadedAt : salesReadAt;
   const saved = readAt
@@ -631,6 +638,12 @@ function renderSales() {
   }
   if (isMonthly ? monthlySalesSaveFailed : salesSaveFailed) status += " Устройство не сохранило копию продаж.";
   byId("sales-status").textContent = waitProfit ? waitProfit+' '+status : status;
+  byId('sales-differences')?.remove();
+  if(diff){
+    const box=document.createElement('aside');box.id='sales-differences';
+    box.style.cssText='white-space:pre-line;overflow-wrap:anywhere;padding:12px;border-left:3px solid #ae762a;background:#fff8e9;color:#674415;font-size:14px;line-height:1.5';
+    box.textContent=diff;byId('sales-status').after(box);
+  }
   const retry = byId("retry-sales");
   retry.hidden = mode !== "google" || source?.format !== RNP_FORMAT || !navigator.onLine
     || (phase !== "error" && phase !== "connect");
@@ -670,7 +683,7 @@ function render() {
   const useFinancial = Boolean(readOwnerSession()) && days > 0;
   const useApi = !useFinancial && apiRows?.length === (days || 1) && (days === 0 || apiRows.every(r=>!r.gaps?.length));
   const beforeOperations=(net,op)=>Number.isSafeInteger(net)&&Number.isSafeInteger(op)?net+op:null;
-  const records = useFinancial ? salesRows.map(r=>({...r,operations:null,profit:r.gaps?.length||wbWaiting({start:r.date,end:r.date})?null:beforeOperations(r.net,r.operations)})) : useApi ? apiReport.records.map(r=>({date:r.date,...r.fields,profit:beforeOperations(r.fields.net,r.fields.operations),operations:null,gaps:r.gaps,operations_basis:r.operations_basis})) : mode === "demo" ? rows : googleRows;
+  const records = useFinancial ? salesRows.map(r=>({...r,operations:null,profit:r.gaps?.length||(source?.managed&&!wbReady(r.date,r.date))?null:beforeOperations(r.net,r.operations)})) : useApi ? apiReport.records.map(r=>({date:r.date,...r.fields,profit:beforeOperations(r.fields.net,r.fields.operations),operations:null,gaps:r.gaps,operations_basis:r.operations_basis})) : mode === "demo" ? rows : googleRows;
   const selected = records.filter(({ date }) => date >= start && date <= end)
     .sort((left, right) => right.date.localeCompare(left.date));
   const count = selected.length;
@@ -724,7 +737,7 @@ function render() {
   }
   document.querySelector('#records-table thead th:nth-child(2)').textContent = 'Прибыль по продажам до операционных расходов';
   for(const cell of document.querySelectorAll('#records-table [data-forecast-column="detail"]'))if(cell.textContent==='Операционные расходы')cell.hidden=true;
-  if(useFinancial&&wbWaiting({start,end}))byId('coverage').textContent=wbWaiting({start,end});
+  if(useFinancial&&wbWaiting({start,end}))byId('coverage').textContent=wbReady(start,end)?'Предварительный расчёт Пульта · без подтверждения таблицей':wbWaiting({start,end});
   updateChart(records, end);
 
   byId("journal-note").textContent = mode === "demo" ? "Пробные данные хранятся в этом браузере."

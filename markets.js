@@ -165,7 +165,8 @@ window.PultMarkets=(()=>{
    const direct=available()&&!snapshot.buyouts_error?sellerTotals(snapshot.buyouts,r):null;
    const label=period==='today'?'':reconciliation(snapshot,r,result.net);
    const provisional=!!(label&&label!=='Со сверкой'&&completeness.ready&&Number.isFinite(result.net));
-   const notice=label?'Ozon · '+label+' · «Ozon2027» → «Недельная динамика». ':'';
+   const diff=period==='today'?'':window.PultFinanceCompleteness.differences(snapshot?.profit_proofs?.ozon_diff,r,snapshot?.buyouts?.observed_at,'Ozon');
+   const notice=diff?'Ozon · Есть расхождения с таблицей. ':label?'Ozon · '+label+' · «Ozon2027» → «Недельная динамика». ':'';
    if(period!=='today'&&!Number.isFinite(result.net))waitProfit=result.netNote;
    const archive=!completeness.ready&&available()?archivedSales(snapshot,r):null;
    if(reserveModule)reserve=backup(reserveModule.chooseSources({view,range:r,ready:completeness.ready,archive}),completeness.ready?{sales:sum(36),returns:sum(41),before:Math.round(sum(38)*100),buyer:Math.round(sum(39)*100)}:{});
@@ -174,7 +175,7 @@ window.PultMarkets=(()=>{
    const share = amount => Number.isFinite(amount) && Number.isFinite(salesRevenue) && salesRevenue !== 0
      ? (amount/salesRevenue).toLocaleString('ru-RU',{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2}) : '—';
    metric(root,!Number.isFinite(net)?'⚠️ Чистая прибыль · данные неполные':
-    provisional||period==='today'?'⚠️ Чистая прибыль · предварительно':'Чистая прибыль',rub(net),['Чистая маржа · '+share(net),label!=='Со сверкой'&&window.PultFinanceCompleteness.confirmationTime(r),
+    provisional||period==='today'?'⚠️ Чистая прибыль · предварительно':'Чистая прибыль',rub(net),['Чистая маржа · '+share(net),!diff&&label!=='Со сверкой'&&window.PultFinanceCompleteness.confirmationTime(r),
     (completeness.ready&&!waitProfit?'Вычтены затраты продаж, налоги, реклама, общие расходы и проценты. ':'')+netNote].filter(Boolean).join(' '));
    if(archive){
     if(archive.net!==null)metric(root,'Чистая прибыль · архив',rub(archive.net),'Данные устарели. Начисления на '+when(archive.stamp)+' ЕКБ. Сумма может измениться.');
@@ -189,6 +190,7 @@ window.PultMarkets=(()=>{
     $('ozon-note').prepend(n('strong','Ozon Seller API · '+when(snapshot.buyouts.observed_at)+' ЕКБ. '));
    }
    if(waitProfit&&completeness.ready)$('ozon-note').prepend(n('strong',waitProfit+' '));
+   if(diff){const box=n('div',diff);box.style.cssText='white-space:pre-line;overflow-wrap:anywhere';$('ozon-note').prepend(box);}
    if(notice)$('ozon-note').prepend(n('strong',notice));
    if(!completeness.ready)$('ozon-note').prepend(n('strong',completeness.reason+' Итог прибыли пока не подтверждён. '));
   }
@@ -421,10 +423,10 @@ window.PultMarkets=(()=>{
    const net=closed&&s.buyouts.complete===true?cents(profit.net):null;
    const label=reconciliation(s,r,net);
    return {values:[cents(sum(38)),cents(sum(39)),sum(36),sum(41),net],label,
-     reason:'Ozon · '+label+(net===null?' · '+(!closed||!s.buyouts.complete?'Нет полного отчёта за закрытый период.':profit.netNote):'')};
+     reason:window.PultFinanceCompleteness.differences(s.profit_proofs?.ozon_diff,r,s.buyouts.observed_at,'Ozon')||'Ozon · '+label+(net===null?' · '+(!closed||!s.buyouts.complete?'Нет полного отчёта за закрытый период.':profit.netNote):'')};
 
  }
- return {wbProof:()=>chosen==='wb'?snapshot?.profit_proofs?.wb:null,totalSales,globalApprovals(){chosen='wb';generation++;loading=false;snapshot=null;render();},stockState:()=>chosen==='wb'?{data:snapshot?.stocks,error:snapshot?.stocks_error,buyouts:snapshot?.buyouts,buyouts_error:snapshot?.buyouts_error}:{},refresh:()=>view==='controls'?refreshControls():chosen==='ozon'&&view==='campaigns'?refreshCampaigns():load(),market:()=>chosen,mount(options){api=options;window.PultOzonActions?.mount({request:(body,current)=>api.action(body,current),canAct:()=>chosen==='ozon'&&api.hasSession()&&navigator.onLine&&!loading,refresh:()=>load()});try{chosen=localStorage.getItem(KEY)==='ozon'?'ozon':'wb';}catch{}
+ return {wbDiff:()=>chosen==='wb'?snapshot?.profit_proofs?.wb_diff:null,wbProof:()=>chosen==='wb'?snapshot?.profit_proofs?.wb:null,totalSales,globalApprovals(){chosen='wb';generation++;loading=false;snapshot=null;render();},stockState:()=>chosen==='wb'?{data:snapshot?.stocks,error:snapshot?.stocks_error,buyouts:snapshot?.buyouts,buyouts_error:snapshot?.buyouts_error}:{},refresh:()=>view==='controls'?refreshControls():chosen==='ozon'&&view==='campaigns'?refreshCampaigns():load(),market:()=>chosen,mount(options){api=options;window.PultOzonActions?.mount({request:(body,current)=>api.action(body,current),canAct:()=>chosen==='ozon'&&api.hasSession()&&navigator.onLine&&!loading,refresh:()=>load()});try{chosen=localStorage.getItem(KEY)==='ozon'?'ozon':'wb';}catch{}
   if(location.hash.startsWith('#ozon/'))chosen='ozon';else if(/^#(prices|promotions|tests|campaigns|approvals|sales|controls)/.test(location.hash))chosen='wb';
   window.addEventListener('hashchange',()=>{
     const pricingRoute=/^#(ozon[/])?(prices|promotions)$/.exec(location.hash);
