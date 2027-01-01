@@ -25,3 +25,15 @@
 #ai-usage small{font-weight:400;font-size:13px;color:#526760}
 @media(max-width:740px){#ai-usage .ai-list{grid-template-columns:1fr}#ai-content,#ai-usage header{padding:12px}#ai-usage h2{font-size:19px}#ai-usage .ai-lead{padding:15px}#ai-usage .ai-parts{font-size:14px}#ai-usage .ai-box{padding:13px}}
 #show-ai-usage{--symbol:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='black' stroke-width='1.8' viewBox='0 0 24 24'%3E%3Cpath d='M3 3v18h18M7 18v-6m5 6V5m5 13V9'/%3E%3C/svg%3E")}
+#ai-usage .ai-tabs{display:flex;gap:5px;flex-wrap:wrap;margin:14px 0}
+#ai-usage .ai-tabs button,#ai-usage .ai-pane select{border:1px solid #cdded8;background:white;color:#174e42;border-radius:10px;padding:8px 12px;font:600 14px system-ui;max-width:100%}
+#ai-usage .ai-tabs button[aria-pressed=true]{background:#105744;color:white;border-color:#105744}
+#ai-usage .ai-pane{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+#ai-usage .ai-pane>h3,#ai-usage .ai-pane>p{margin:3px 0}
+#ai-usage .ai-bars{padding:0 14px;border-radius:14px;border:1px solid #dae4e0;background:white}
+#ai-usage .ai-day{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 12px;padding:10px 0}
+#ai-usage .ai-day+.ai-day{border-top:1px solid #ebf0ec}
+#ai-usage .ai-day small{grid-column:1/-1}
+#ai-usage .ai-day .ai-track div{height:9px}
+#ai-usage .ai-pane .ai-box{overflow-wrap:anywhere}
+@media(max-width:460px){#ai-usage .ai-tabs button{flex:1;padding:7px;font-size:13px}#ai-usage .ai-pane select{font-size:16px}#ai-usage .ai-muted{font-size:13px}}
