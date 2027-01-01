@@ -4,12 +4,12 @@ window.PultProfit=(()=>{
  const n=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
  const money=x=>Number.isFinite(x)?new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0}).format(x):'—';
  const percent=x=>new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1}).format(x);
- const labels={revenue:'Ожидаемая выручка до скидки площадки',cost:'Себестоимость с фулфилментом',commission:'Комиссия Ozon',acquiring:'Эквайринг',forward:'Доставка',reverse:'Обратная логистика и возвраты',cancelled_logistics:'Логистика уже отменённых — оценка',taxes:'НДС и УСН',advertising:'Реклама CPC по API',other:'Хранение, услуги FBO и прочие услуги — резерв',overhead:'Проценты по займам — доля месяца'};
+ const labels={revenue:'Ожидаемая выручка до скидки площадки',cost:'Себестоимость с фулфилментом',commission:'Комиссия Ozon',acquiring:'Эквайринг',forward:'Доставка',reverse:'Обратная логистика и возвраты',cancelled_logistics:'Логистика уже отменённых — оценка',taxes:'НДС и УСН',advertising:'Реклама CPC по API',other:'Хранение, услуги FBO и прочие услуги — резерв'};
  function calculate(inputs,orders,range,ads,history){return model?.forecastProfit(inputs,orders,range,ads,Date.now(),history)??{net:null,gaps:['Загружаем расчёт…'],rows:[],lines:{},warnings:[]};}
  function close(){if(dialog?.open)dialog.close();dialog?.replaceChildren();}
  function open(result,note){
   close();if(!dialog){dialog=n('dialog');dialog.id='profit-detail-dialog';dialog.className='order-dialog';document.body.append(dialog);dialog.addEventListener('close',()=>dialog.replaceChildren());}
-  const header=n('div');header.className='order-dialog-head';const exit=n('button','Закрыть');exit.type='button';exit.className='button button-quiet';exit.onclick=close;header.append(n('h2','Прогноз прибыли до операционных расходов · Ozon'),exit);dialog.append(header,n('p',note));
+  const header=n('div');header.className='order-dialog-head';const exit=n('button','Закрыть');exit.type='button';exit.className='button button-quiet';exit.onclick=close;header.append(n('h2','Прогноз прибыли до операционных расходов и процентов · Ozon'),exit);dialog.append(header,n('p',note));
   dialog.append(n('strong',result.net===null?'Прогноз прибыли пока недоступен':money(result.net)));if(result.observed_at)dialog.append(n('p','Параметры расчёта: '+new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Yekaterinburg'}).format(new Date(result.observed_at))+' · Екатеринбург'));
   for(const message of result.gaps)dialog.append(n('p',message));
   const planned=result.rows.find(r=>r.kind==='Плановый выкуп (допущение)');

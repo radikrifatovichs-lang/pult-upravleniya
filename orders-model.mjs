@@ -100,7 +100,9 @@ export function selectOrders(s,range,zone='Asia/Yekaterinburg'){
  const report=orderView(s,zone);if(!report)return null;if(range.start<report.period.start||range.end>report.period.end)return null;
  const rows=new Map();let quantity=0,cancelled=0,amount=0,unpriced=0;
  for(const r of report.rows.filter(r=>range.start<=r.date&&r.date<=range.end)){
-  const key=JSON.stringify([r.article,r.product_id,r.price_minor]);const row=rows.get(key)||{article:r.article,product_id:r.product_id,price_minor:r.price_minor,quantity:0,cancelled_quantity:0};row.quantity+=r.quantity;row.cancelled_quantity+=r.cancelled_quantity;rows.set(key,row);
+  const split=s.market==='ozon'&&range.start<'2027-01-01'&&range.end>='2027-01-01';
+  const taxDate=split?(r.date<'2027-01-01'?range.start:range.end):null;
+  const key=JSON.stringify([r.article,r.product_id,r.price_minor,taxDate]);const row=rows.get(key)||{...(split?{taxDate}:{}),article:r.article,product_id:r.product_id,price_minor:r.price_minor,quantity:0,cancelled_quantity:0};row.quantity+=r.quantity;row.cancelled_quantity+=r.cancelled_quantity;rows.set(key,row);
   quantity+=r.quantity;cancelled+=r.cancelled_quantity;if(r.price_minor===null)unpriced+=r.quantity;else amount+=r.price_minor*r.quantity;
  }
  return {rows:[...rows.values()].sort((a,b)=>a.article.localeCompare(b.article,'ru')||(a.price_minor??-1)-(b.price_minor??-1)),quantity,cancelled_quantity:cancelled,amount_minor:unpriced?null:amount,unpriced_quantity:unpriced};

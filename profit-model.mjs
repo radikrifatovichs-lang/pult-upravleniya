@@ -1,3 +1,8 @@
+// U РР ОЗОН, Цены H. December archive and January 2027 revision.
+function datedRate(profit,date){
+ if(profit?.source!=='РР_WBOY_OZON-3.5 · Юнит / НачисленияЛК / P&L26'||!/^202(?:6-12|7-\d{2})-\d{2}$/.test(date))return null;
+ return {vat:.05,usn:date<'2027-01-01'?.01:.06};
+}
 import {ledgerArticleFinance} from './article-finance.mjs';
 // Ozon order forecast. No credentials or customer records; expenses are estimates, not settlements.
 const DAY=86400000;
@@ -59,7 +64,10 @@ export function forecastProfit(inputs,orders,range,ads,now=Date.now(),history=nu
   if(missing.length){if(q)gaps.push(r.article+': '+missing.join(', '));rows.push({article:r.article,quantity:q,missing});continue;}
   const retained=q*b.rate,returned=q*b.return_rate,price=r.price_minor/100,revenue=retained*price;
   // Returned goods keep their cost as stock; their reverse delivery is charged.
-  const taxBase=revenue/(1+u.vat),taxes=revenue-taxBase+taxBase*u.usn;
+  const rates=datedRate(inputs,r.taxDate??range.start);
+  if(rates&&(u.vat!==.05||![.01,.06].includes(u.usn)))gaps.push('Ставки Ozon требуют сверки');
+  if(rates&&range.start<'2027-01-01'&&range.end>='2027-01-01'&&!r.taxDate)gaps.push('Нет даты для выбора ставки Ozon');
+  const {vat,usn}=rates??u,taxBase=revenue/(1+vat),taxes=revenue-taxBase+taxBase*usn;
   lines.revenue+=revenue;lines.cost+=retained*u.cost;lines.commission+=revenue*u.commission;
   lines.acquiring+=(retained+returned)*price*u.acquiring;
   if(r.cancelled_quantity&&cancelShipping!==null)lines.cancelled_logistics+=r.cancelled_quantity*cancelShipping*(u.forward+u.reverse);
@@ -68,12 +76,7 @@ export function forecastProfit(inputs,orders,range,ads,now=Date.now(),history=nu
  }
  const days=Math.round((Date.parse(range.end)-Date.parse(range.start))/DAY)+1;
  if(!finite(inputs.other_daily))gaps.push('Нет истории хранения и прочих услуг Ozon');else {const coveredDays=inputs.window.available_start?Math.max(0,Math.round((Date.parse(range.end)-Date.parse(range.start>inputs.window.available_start?range.start:inputs.window.available_start))/DAY)+1):0;lines.other=inputs.other_daily*coveredDays;}
- for(let t=Date.parse(range.start);t<=Date.parse(range.end);t+=DAY){const d=day(t),m=inputs.monthly?.[d.slice(0,7)];
-  if(!m||!finite(m.interest)){gaps.push('Нет данных по процентам за '+d.slice(0,7));continue;}
-  // Radik18Dec: operating expenses belong to actual Sales, not the order forecast.
-  const amount=m.interest;
-  lines.overhead+=amount/new Date(Date.UTC(Number(d.slice(0,4)),Number(d.slice(5,7)),0)).getUTCDate();
- }
+ // Forecast before operating expenses and loan interest, matching the server.
  if(inputs.window.available_start>inputs.window.start)warnings.push('В месячном окне есть данные только с '+inputs.window.available_start);
  if(rows.some(r=>r.kind==='Плановый выкуп (допущение)'))warnings.push('Использован плановый процент, а не фактический выкуп. Автоматический переход на факт после '+inputs.buyout_policy.actual_not_before+' при наличии 30 дней истории.');
  if(rows.some(r=>r.kind&&r.kind!=='Артикул'&&r.kind!=='Плановый выкуп (допущение)'))warnings.push('При выборке меньше 10 завершённых покупок: группа, затем магазин; источник указан по каждому артикулу');

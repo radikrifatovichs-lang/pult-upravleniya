@@ -3,6 +3,11 @@
 globalThis.PultFinanceCompleteness = (() => {
  const DAY=86400000,validDay=d=>/^\d{4}-\d{2}-\d{2}$/.test(d??''),number=v=>typeof v==='number'&&Number.isFinite(v);
  const sheetDay=v=>number(v)&&v>40000&&v<60000?new Date(Math.round((v-25569)*DAY)).toISOString().slice(0,10):validDay(v)?v:null;
+// U РР ОЗОН, Цены H. December archive and January 2027 revision.
+function datedRate(profit,date){
+ if(profit?.source!=='РР_WBOY_OZON-3.5 · Юнит / НачисленияЛК / P&L26'||!/^202(?:6-12|7-\d{2})-\d{2}$/.test(date))return null;
+ return {vat:.05,usn:date<'2027-01-01'?.01:.06};
+}
  function assess(finance,source,range,now=Date.now()){
   const fail=(reason,days=[])=>({ready:false,reason,incomplete_days:days});
   if(!validDay(range?.start)||!validDay(range?.end)||range.start>range.end)return fail('Не подтверждён период финансов.');
@@ -33,11 +38,14 @@ globalThis.PultFinanceCompleteness = (() => {
   if(bad.length)return fail('Финансовые данные неполные или расходятся с подтверждёнными продажами за '+bad.join(', ')+'.',bad);
   const units=Object.values(finance.profit?.items??{}),rates=new Map();
   for(const u of units){if(![u.usn,u.vat].every(v=>number(v)&&v>=0&&v<=1)||!['УСН-доходы','Доходы'].includes(u.tax_system))return fail('Не подтверждены налоговые параметры расчёта.');rates.set(u.usn+':'+u.vat,u);}
-  if(rates.size!==1)return fail('Налоговые параметры источников требуют сверки.');
-  const rate=[...rates.values()][0],taxDays=[];
+  const archived=finance.daily_source==='ozon_accrual_api_v1'&&datedRate(finance.profit,range.start);
+  if(archived&&(!rates.size||[...rates.values()].some(r=>r.vat!==.05||![.01,.06].includes(r.usn)))||!archived&&rates.size!==1)return fail('Налоговые параметры источников требуют сверки.');
+  const taxDays=[];
   for(let t=Date.parse(range.start);t<=Date.parse(range.end);t+=DAY){
    const day=new Date(t).toISOString().slice(0,10),i=dates.findIndex(v=>sheetDay(v)===day),buyer=finance.daily[39-25]?.[i],tax=finance.daily[105-25]?.[i];
    // Existing daily-sheet formula, checked against the agreed Unit rates; do not replace it.
+   const rate=archived?datedRate(finance.profit,day):[...rates.values()][0];
+   if(!rate)return fail("Ставки за период не подтверждены.");
    const expected=buyer/(1+rate.vat)*(rate.usn+rate.vat);
    if(!number(buyer)||!number(tax)||Math.abs(Math.round(expected*100)-Math.round(tax*100))>1)taxDays.push(day);
   }

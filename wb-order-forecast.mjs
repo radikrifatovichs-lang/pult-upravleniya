@@ -17,14 +17,16 @@ export function forecastWBOrders(params,source,orders,range,advertising,now=Date
  if(!params?.products||!params?.costs||!params?.settings||!orders?.complete||orders.period?.timezone!=='Europe/Moscow'||!Array.isArray(orders.rows)||orders.price_basis!=='seller_price_before_marketplace_subsidy')return fail('Полные заказы WB с ценами до СПП ещё не получены.');
  if(!num(Date.parse(orders.observed_at))||now-Date.parse(orders.observed_at)>75*60000||now<Date.parse(orders.observed_at)-60000)return fail('Заказы WB устарели.');
  if(!/^20\d\d-\d\d-\d\d$/.test(range?.start??'')||!/^20\d\d-\d\d-\d\d$/.test(range?.end??'')||!num(Date.parse(range.start))||!num(Date.parse(range.end))||range.start>range.end||range.start<orders.period.start||range.end>orders.period.end||Date.parse(range.end)-Date.parse(range.start)>61*DAY)return fail('Нет полного периода заказов WB.');
- const rate=k=>params.settings.filter(r=>r.key===k).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]?.value,vat=rate('vat'),usn=rate('usn');
- if(![vat,usn].every(v=>num(v)&&v>=0&&v<=1))return fail('Не подтверждены ставки налогов WB.');
  const productIds=new Set(params.products.filter(p=>!article||p.article===article).map(p=>p.product_id)),adAge=now-Date.parse(advertising?.observed_at);
  const adReady=advertising?.complete===true&&advertising.period?.timezone==='Europe/Moscow'&&advertising.period.start<=range.start&&advertising.period.end>=range.end&&num(adAge)&&adAge>=-60000&&adAge<=75*60000;
  if(adReady&&advertising.rows.some(r=>range.start<=r.date&&r.date<=range.end&&!int(r.spend_minor)))gaps.add('Не подтверждена сумма рекламы WB.');
  if(!adReady)gaps.add('Реклама WB за период ещё не подтверждена.');
  for(let t=Date.parse(range.start);t<=Date.parse(range.end);t+=DAY){
   const date=new Date(t).toISOString().slice(0,10),f=Object.fromEntries(Object.keys(lines).map(k=>[k,0])),dayRows=orders.rows.filter(r=>r.date===date&&(!article||productIds.has(r.product_id)));let expected=0,quantity=0,cancelled=0;
+ const settings=params.settings.slice();
+ if(date>='2027-01-01'&&date<'2028-01-01'&&settings.some(x=>x.key==='usn'&&x.effective_from==='2026-12-17'&&x.value===.01)&&!settings.some(x=>x.key==='usn'&&x.effective_from>='2027-01-01'&&x.effective_from<=date))settings.push({key:'usn',effective_from:'2027-01-01',value:.06});
+ const rate=k=>settings.filter(r=>r.key===k&&r.effective_from<=date).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]?.value,vat=rate('vat'),usn=rate('usn');
+ if(![vat,usn].every(v=>num(v)&&v>=0&&v<=1))return fail('Не подтверждены ставки налогов WB.');
   for(const r of dayRows){
    quantity+=r.quantity;cancelled+=r.cancelled_quantity;
    const u=source.items[r.product_id],cost=monthlyCost(params.costs,r.product_id,date.slice(0,7)),known=params.products.find(p=>p.product_id===r.product_id),label=known?.article??r.product_id;

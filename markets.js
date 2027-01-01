@@ -98,7 +98,10 @@ window.PultMarkets=(()=>{
      if(!Number.isFinite(m?.interest)){interest=null;break;}
      interest+=m.interest/new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7)),0)).getUTCDate();
     }
-    if(interest!==null){net=margin-interest-operations.value;netNote=operations.note;}
+    if(interest!==null){net=margin-interest-operations.value;netNote=operations.note;
+    if(finance.daily_source==='ozon_accrual_api_v1'&&finance.profit?.source==='РР_WBOY_OZON-3.5 · Юнит / НачисленияЛК / P&L26'&&r.start>='2026-12-01'&&r.end<'2028-01-01')
+     netNote+=' Налоги по дате продажи · УСН '+(r.end<'2027-01-01'?'1%':r.start>='2027-01-01'?'6%':'1% за декабрь и 6% с января')+' · НДС 5%.';
+    }
     else netNote='Не подтверждена сумма процентов за период.';
    }else if(operations.value===null)netNote=operations.note;
    if(!completeness.ready)netNote=completeness.reason;
@@ -151,7 +154,7 @@ window.PultMarkets=(()=>{
     if(period!=='today'&&priority.quantity==='archive')orders.note='Архив Ozon API · '+when(orders.snapshot.observed_at)+' ЕКБ';
     reserve=backup(priority,{quantity:o?.quantity,amount:o?.amount_minor,spend:ads.value==null?null:Math.round(100*ads.value)});
    }
-   metric(root,'Заказано на сумму',o?rub(o.amount_minor===null?null:o.amount_minor/100):'—',orders.note,o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Заказы, шт.',o?num(o.quantity):'—','По артикулам · отменено: '+(o?.cancelled_quantity??'—'),o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Расходы на рекламу CPC',rub(ads.value),ads.note);const profit=window.PultProfit?.calculate(finance?.profit,o,r,ads.value,orders.history??orders.snapshot);metric(root,'Прогноз прибыли по заказам до операционных расходов',window.PultProfit?.money(profit?.net)??'—',profit?.net===null?profit.gaps[0]:profit?.rows.some(r=>r.kind==='Плановый выкуп (допущение)')?'В расчёте принят выкуп 25%. Нажмите, чтобы посмотреть расчёт прибыли.':'С учётом ожидаемого выкупа и расходов. Нажмите, чтобы посмотреть расчёт прибыли.',profit?()=>window.PultProfit.open(profit,orders.note):null);
+   metric(root,'Заказано на сумму',o?rub(o.amount_minor===null?null:o.amount_minor/100):'—',orders.note,o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Заказы, шт.',o?num(o.quantity):'—','По артикулам · отменено: '+(o?.cancelled_quantity??'—'),o?()=>window.PultOrders.open('ozon',period):null);metric(root,'Расходы на рекламу CPC',rub(ads.value),ads.note);const profit=window.PultProfit?.calculate(finance?.profit,o,r,ads.value,orders.history??orders.snapshot);metric(root,'Прогноз прибыли по заказам до операционных расходов и процентов',window.PultProfit?.money(profit?.net)??'—',profit?.net===null?profit.gaps[0]:profit?.rows.some(r=>r.kind==='Плановый выкуп (допущение)')?'В расчёте принят выкуп 25%. Нажмите, чтобы посмотреть расчёт прибыли.':'С учётом ожидаемого выкупа и расходов. Нажмите, чтобы посмотреть расчёт прибыли.',profit?()=>window.PultProfit.open(profit,orders.note):null);
    metric(root,'Себестоимость ожидаемых продаж',rub(profit?.net!=null?profit.lines.cost:null),'Себестоимость из расчёта прогноза прибыли.');
    $('ozon-note').textContent='Прогноз прибыли по заказам рассчитывается моделью сайта и не подменяет строку прибыли «Дневной (РНП)». Операционные расходы исключены. Фактическая прибыль по продажам с операционными расходами — в разделе «Продажи».';
   }else{
