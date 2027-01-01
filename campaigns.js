@@ -23,6 +23,25 @@ window.PultCampaigns=(()=>{
  function computed(c){const {a,b}=chosenPeriod(),m=contract.attributionMetrics(c.products.flatMap(p=>(p.rows??[]).filter(r=>r.date>=a&&r.date<=b)));m.buyout=contract.combinedMetrics(c.products.filter(p=>p.advertised!==false).map(p=>({metrics:productMetrics(p)}))).buyout;m.saleCost=typeof m.directCpo==='number'&&m.buyout>0?m.directCpo/m.buyout*100:null;return m;}
  function filtered(){const term=$('campaigns-search').value.trim().toLocaleLowerCase('ru');return (snapshot?.items??[]).filter(c=>bucket(c)===list&&($('campaigns-payment').value==='all'||c.payment===$('campaigns-payment').value)&&($('campaigns-placement').value==='all'||zone(c)===$('campaigns-placement').value)&&(!term||[c.name,c.id,...c.products.filter(p=>p.advertised!==false).map(p=>[p.nm_id,p.vendor_code,p.name].join(' '))].join(' ').toLocaleLowerCase('ru').includes(term)));}
  function cell(main,sub){const td=node('td','campaign-number');td.append(node('strong','',main));if(sub)td.append(node('small','',sub));return td;}
+ function bidDisabled(c,b){return !canAct()||c.write_access?.ready===false||!c.capabilities?.bid||!b.min||!b.step||![4,9,11].includes(c.status);}
+ function bidCell(c){
+  if(c.payment!=='cpc'||!c.bids.length)return cell(c.bids.map(x=>rub(x.value/100)).join(' / ')||'—',c.payment==='cpc'?'за клик':'за 1 000 показов');
+  const td=node('td','campaign-number');
+  for(const b of c.bids){
+   const p=c.products.find(x=>x.nm_id===b.nm_id);
+   const label=(p?.vendor_code||'WB '+b.nm_id)+' · '+(placements[b.placement]||b.placement);
+   const block=node('div','campaign-cpc');
+   if(c.bids.length>1)block.append(node('small','',label));
+   block.append(node('strong','',rub(b.value/100)),node('small','','за клик'));
+   const edit=btn('Изменить',()=>openBid(c,b),'button button-quiet campaign-phrases-button');
+   edit.setAttribute('aria-label','Изменить ставку CPC · '+c.name+' · '+label);
+   edit.disabled=bidDisabled(c,b)||!p||p.advertised===false;
+   block.append(edit,node('small','',b.min?'Мин. '+rub(b.min/100):'Минимум WB уточняется'));
+   if(edit.disabled&&(!p||p.advertised===false||!b.step||c.write_access?.ready===false||!c.capabilities?.bid))block.append(node('small','','Изменение недоступно'));
+   td.append(block);
+  }
+  return td;
+ }
  function identity(c){const current=c.products.filter(p=>p.advertised!==false);const td=node('td','campaign-identity');const b=btn(c.name,()=>{expanded.has(c.id)?expanded.delete(c.id):expanded.add(c.id);render();},'campaign-name');b.setAttribute('aria-label',c.name);b.setAttribute('aria-expanded',String(expanded.has(c.id)));b.setAttribute('aria-controls','campaign-detail-'+c.id);td.append(b,node('small','',`ID ${c.id} · ${current.length===1?'WB '+current[0].nm_id:current.length+' товаров'}`));const tags=node('div','campaign-tags');tags.append(node('span','campaign-tag campaign-wb-'+c.status,wbStates[c.status]??'Статус '+c.status),node('span','campaign-tag',c.payment?.toUpperCase()??'Тип неизвестен'),node('span','campaign-tag',(c.placements??[]).map(x=>placements[x]??x).join(' + ')||'Зона неизвестна'));td.append(tags);if(c.payment==='cpm'&&c.placements?.includes('search'))td.append(btn('Фразы',()=>openPhrases(c),'button button-quiet campaign-phrases-button'));return td;}
  function stockCell(c){const state=api.stocks?.()??{};return window.PultStocks.cell(c.products.filter(p=>p.advertised!==false).map(p=>state.data?.by_product?.[String(p.nm_id)]??{article:p.vendor_code||String(p.nm_id),sizes:[],error:'Размеры не получены'}),state.data,state.error);}
  function bidderCell(c){const td=node('td','campaign-bidder');td.append(node('strong','',bidderLabel(c)),node('small','',strategyText(c.bidder?.strategy)));if(c.cluster_bidder)td.append(node('small','','Ставки кластеров: '+({running:'работает',paused:'на паузе',error:'ошибка'}[c.cluster_bidder.state]??'нет сведений')));return td;}
@@ -47,7 +66,7 @@ window.PultCampaigns=(()=>{
    const stats=node('p','',`Расход: ${rub(m.spend)} · Клики: ${fmt(m.clicks)} · CPC: ${rub(m.cpc)} · ДРР: ${pct(m.drr)} · Корзины: ${fmt(m.carts)} (${rub(m.cpl)}) · Заказы: ${fmt(m.orders)} · Общий выкуп (реклама и органика): ${pct(m.buyout)} · Реклама на продажу ≈ ${rub(m.saleCost)}`);section.append(stats);
    if(p.buyouts)section.append(node('p','campaign-note',`Выкуп всех заказов (реклама и органика): ${p.buyouts.source}, ${p.buyouts.start} — ${p.buyouts.end}. Выкуплено ${fmt(p.buyouts.redeemed)} из ${fmt(p.buyouts.settled)} завершённых заказов. ${p.buyouts.mature?'По завершённым исходам. В пути не входят; поздние возвраты могут изменить оценку.':'Данные ещё не созрели; оценка не рассчитывается.'}`));
    else section.append(node('p','campaign-note','Выкуп: источник с завершёнными заказами ещё не подключён. Оценка стоимости продажи недоступна.'));
-   for(const b of c.bids.filter(b=>b.nm_id===p.nm_id)){const line=node('div','campaign-bid-line');line.append(node('span','',`${placements[b.placement]??b.placement}: ${rub(b.value/100)} ${c.payment==='cpc'?'за клик':'за 1 000 показов'}`));const edit=btn('Изменить ставку',()=>openBid(c,b));edit.disabled=!canAct()||c.write_access?.ready===false||!c.capabilities?.bid||!b.min||!b.step||![4,9,11].includes(c.status);line.append(edit);if(!b.min||!b.step)line.append(node('small','','Ожидаем проверку допустимых ставок WB'));section.append(line);}
+   for(const b of c.bids.filter(b=>b.nm_id===p.nm_id)){const line=node('div','campaign-bid-line');line.append(node('span','',`${placements[b.placement]??b.placement}: ${rub(b.value/100)} ${c.payment==='cpc'?'за клик':'за 1 000 показов'}`));const edit=btn('Изменить ставку',()=>openBid(c,b));edit.disabled=bidDisabled(c,b);line.append(edit);if(!b.min||!b.step)line.append(node('small','','Ожидаем проверку допустимых ставок WB'));section.append(line);}
    const ph=node('details','campaign-phrases'),phraseKey=c.id+':'+p.nm_id;ph.append(node('summary','','Активные и минус-фразы · статистика'));ph.open=expandedPhrases.has(phraseKey);ph.addEventListener('toggle',()=>{ph.open?expandedPhrases.add(phraseKey):expandedPhrases.delete(phraseKey);});
    if(window.PultClusterUI)ph.append(window.PultClusterUI.inline(p,{campaign:c,model:contract,period:chosenPeriod}));else ph.append(node('p','campaign-note','Не удалось загрузить таблицу фраз. Обновите страницу.'));section.append(ph);wrap.append(section);
   }
@@ -80,7 +99,7 @@ window.PultCampaigns=(()=>{
   const headings=['Кампания','Расход','Клики / цена клика','Корзины / цена корзины','Заказы с рекламы / расход на заказ','ДРР по рекламным заказам','Все заказы / реклама на заказ','Общий ДРР по заказам','Общий ДРР по выкупам','Выкуп товара / ≈ реклама на продажу','Ставки','Бидер ВБ','Остатки по размерам'];
   for(const h of headings){const th=node('th','',h);th.scope='col';tr.append(th);}head.append(tr);table.append(head);const tbody=node('tbody');
   for(const c of rows){const row=node('tr');row.append(identity(c));const m=computed(c),b=c.bidder??{},period=chosenPeriod(),total=window.PultOrders?.campaign('wb',{start:period.a,end:period.b},c.products.filter(p=>p.advertised!==false).map(p=>p.nm_id),m.spend)??{};
-   row.append(cell(rub(m.spend)),cell(fmt(m.clicks),rub(m.cpc)+' за клик'),cell(fmt(m.carts),rub(m.cpl)+' за корзину'),attributionCell(m),cell(pct(m.drr),'Все рекламные товары · ДРР товара: '+pct(m.directDrr)),allOrdersCell(total),allDrrCell(total),buyoutDrrCell(window.PultOrders?.campaignBuyouts('wb',{start:period.a,end:period.b},c,m.spend,api.stocks?.()?.buyouts)??{},api.stocks?.()?.buyouts_error),cell(pct(m.buyout),'Выкуп товара: реклама и органика · ≈ '+rub(m.saleCost)+' рекламы на продажу товара'),cell(c.bids.map(x=>rub(x.value/100)).join(' / ')||'—',c.payment==='cpc'?'за клик':'за 1 000 показов'),bidderCell(c),stockCell(c));
+   row.append(cell(rub(m.spend)),cell(fmt(m.clicks),rub(m.cpc)+' за клик'),cell(fmt(m.carts),rub(m.cpl)+' за корзину'),attributionCell(m),cell(pct(m.drr),'Все рекламные товары · ДРР товара: '+pct(m.directDrr)),allOrdersCell(total),allDrrCell(total),buyoutDrrCell(window.PultOrders?.campaignBuyouts('wb',{start:period.a,end:period.b},c,m.spend,api.stocks?.()?.buyouts)??{},api.stocks?.()?.buyouts_error),cell(pct(m.buyout),'Выкуп товара: реклама и органика · ≈ '+rub(m.saleCost)+' рекламы на продажу товара'),bidCell(c),bidderCell(c),stockCell(c));
    tbody.append(row);if(expanded.has(c.id)){const detail=node('tr','campaign-detail-row'),td=node('td');td.colSpan=headings.length;td.append(details(c));detail.append(td);tbody.append(detail);}}
   table.append(tbody);scroll.append(table);root.append(scroll);
  }
