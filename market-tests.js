@@ -399,9 +399,8 @@ window.PultMarketTests = (() => {
       : threshold && doc.plan.target_date ? 'цель на '+doc.plan.target_date.split('-').reverse().join('.') : date(doc.plan.planned_start);
     const timing = 'План '+planned+' · Факт '+actualText+' ЕКБ';
     headline.append(el('small',timing));
-    row.append(headline, el('p',wb ? 'Артикул WB '+doc.plan.product.nm_id : 'SKU '+doc.plan.product.sku));
+    row.append(headline);
     const preview=wb && threshold && category(doc)==='running' ? previewWB(doc) : null;
-    if (!done&&threshold) row.append(el('p',wb ? 'Фото меняется после проверки показов. Предварительные данные товара не входят в зачёт фото.' : 'Смена фото по достижении порога рекламных показов, без привязки к суткам.'));
     if (editable) {
       const form = el('form'), label = el('label','Порог показов на фото '), input = el('input');
       input.type = 'number'; input.min = '1'; input.step = '1'; input.required = true;
@@ -427,18 +426,15 @@ window.PultMarketTests = (() => {
     if (doc.stages) {
       headline.firstElementChild.textContent='Артикул '+doc.plan.product.nm_id;
       headline.lastElementChild.textContent='Начало '+actualText+' ЕКБ · '+doc.stages.map(pair).join(' → ');
-      row.lastElementChild.remove();
       for (const stage of doc.stages) {
         const start=stage.actual_start ? date(stage.actual_start) : stage.actual_date.split('-').reverse().join('.');
         const info=el('p');
-        info.append(el('strong',pair(stage)+' · '),stage.method+' № '+stage.test_number+' · '+start+' ЕКБ · '+stage.wb_status+'. '+(stage.notes||''));
+        info.append(el('strong',pair(stage)+' · '),stage.method+' № '+stage.test_number+' · '+start+' ЕКБ · '+stage.wb_status);
         const top=nativeLeader(stage);
         if(top)info.append(el('strong',' · '+top.label));
         row.append(info);
       }
     }
-    if (wb && !doc.stages && doc.method) row.append(el('p',doc.method));
-    if (wb && !doc.stages && doc.notes) row.append(el('p',threshold ? doc.notes.replace(/Почасовой контроль до [^ ]+/g,'').trim() : doc.notes));
     const copy=el('div');
     const [numNode,titleNode,stateNode,timeNode]=headline.children;
     headline.style.cssText='display:flex;align-items:center;gap:12px;overflow-wrap:anywhere';
@@ -482,7 +478,6 @@ window.PultMarketTests = (() => {
     const currentKey=category(doc)==='running'?(wb?latestWB(doc):events.at(-1))?.variant:null;
     headline.replaceChildren(copy);
     const photos = el('div'); photos.className = 'test-photos';
-    // Keep the test and its controls first, followed by the comparison and notes.
     (row.querySelector('form')||headline).after(photos);
     row.dataset.liveId=doc.id;row.dataset.group=category(doc);
     const variants=Object.entries(doc.plan.variants).map(([key,v])=>({key,v,score:variantScore(doc,key,v,currentKey,preview)}));
