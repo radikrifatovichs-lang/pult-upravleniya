@@ -333,21 +333,26 @@ window.PultMarketTests = (() => {
     box.append(el('span','Предварительно · '+num(seen)+' из '+num(target)+' показов'),bar,
       el('span',seen<target?'До порога ещё '+num(target-seen):'Порог набран по предварительным данным · ждём проверки'));
   }
-  function testCadence(doc) {
-    const source=doc.plan.rotation_source||'';
-    if(doc.market==='wb'){
-      // The original rotation plan can predate a change in hourly_wb.bucket_at.
-      const interval=doc.notes?.match(/после буфера \d+ мин, интервалы (\d+) мин/i)?.[1];
-      if(interval && Number(interval)>0)return Number(interval)===30 ? 10 : Number(interval);
-      if(/WB fullstats · прирост каждые/i.test(source))return 10;
-      const mins=source.match(/каждые\s+(\d+)\s+мин/i)?.[1];
-      if(mins && Number(mins)>0)return Number(mins);
-      if(/почасовой контроль/i.test(doc.notes||''))return 60;
+  let schedule=null;
+  function cadenceLabel(doc){
+    if(!schedule||schedule.market!==doc.market)return 'Проверяем интервал статистики…';
+    const age=Date.now()-Date.parse(schedule.at);
+    const rates=schedule.rates;
+    let minutes;
+    if(age>=-60000&&age<720000&&rates){
+      if(doc.market==='wb'&&(/WB fullstats · прирост/i.test(doc.plan.rotation_source||'')||/после буфера \d+ мин, интервалы/i.test(doc.notes||'')))minutes=rates;
+      if(doc.market==='ozon')minutes=rates[doc.plan_sha256]??rates[doc.id];
     }
-    // Hermes run-with-palazzo.sh: snow and alladin slots 02/12/22/32/42/52.
-    if(doc.market==='ozon' && ['ozon-6603001327-20261229','ozon-6603001350-20261229',
-      'ozon-6603001533-20270101','ozon-6251845437-20261229'].includes(doc.id))return 10;
-    return null;
+    return Number.isInteger(minutes)&&minutes>0&&minutes<=1440?
+      'Проверка статистики · каждые '+minutes+' мин':'Интервал проверки не подтверждён';
+  }
+  function intervals(m,rates,at){
+    if(!active||market!==m||!signedIn())return;
+    schedule={market:m,rates,at};
+    for(const node of feed().querySelectorAll('[data-cadence]')){
+      const label=cadenceLabel(node.testSource);
+      if(node.textContent!==label)node.textContent=label;
+    }
   }
   function progressSummary(doc,events,wb,preview) {
     const variants=Object.entries(doc.plan.variants);
@@ -461,8 +466,9 @@ window.PultMarketTests = (() => {
     if(!done && threshold && category(doc)==='running'){
       const summary=progressSummary(doc,events,wb,preview);
       if(summary)copy.append(summary);
-      const minutes=testCadence(doc);
-      const cadence=el('strong',minutes?'Проверка статистики · каждые '+minutes+' мин':'Частота проверки статистики не указана');
+      const cadence=el('strong',cadenceLabel(doc));
+      cadence.dataset.cadence='';
+      cadence.testSource=doc;
       cadence.style.cssText='display:block;font-size:18px;font-weight:800;line-height:1.3;margin:6px 0;color:#105d4c';
       copy.append(cadence);
     }
@@ -830,7 +836,7 @@ window.PultMarketTests = (() => {
       if(!lastData)return refresh();
       window.PultTraffic.wake();
     }
-  return {mount(fetcher,session,campaignRequest){bidApi=campaignRequest;window.PultTraffic?.subscribe((v,quiet)=>{if(quiet&&v.name==='tests'&&active&&signedIn())window.PultTraffic.live('tests',()=>refresh(null,true));});request=fetcher;signedIn=session;
+  return {intervals,mount(fetcher,session,campaignRequest){bidApi=campaignRequest;window.PultTraffic?.subscribe((v,quiet)=>{if(quiet&&v.name==='tests'&&active&&signedIn())window.PultTraffic.live('tests',()=>refresh(null,true));});request=fetcher;signedIn=session;
     // Only check for new revisions while the tests view is visible.
     setInterval(()=>{
       if(active && signedIn() && stamp && window.PultTraffic?.current().name==='tests')

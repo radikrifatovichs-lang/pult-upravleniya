@@ -163,7 +163,7 @@ window.PultBooking=(()=>{
     }
     document.querySelectorAll('#booking-panel details').forEach(x=>x.open=expanded.has(x.dataset.leg));
   }
-  async function load(body){
+  async function load(body,quiet=false){
     if(!active||busy)return;
     const n=seq,current=()=>active&&n===seq&&session();
     if(!current()){$('msg').textContent='Требуется вход в Пульт';return}
@@ -172,11 +172,17 @@ window.PultBooking=(()=>{
     try{
       const next=await req(body,current);
       if(current()){
+        if(quiet&&(editing||!window.PultTraffic.idle()))return false;
         if(body)editing=null;
         draw(next);
         if(body?.action==='edit')$('msg').textContent='Изменения сохранены. Поиск продолжается.';
-        if(body)$('move').checked=false;}
+        if(body)$('move').checked=false;
+        return true;}
     }catch(e){
+      if(quiet&&n===seq&&data){
+        $('msg').textContent='Не удалось обновить поставки. Показан предыдущий срез.';
+        return false;
+      }
       if(n===seq){editing=null;data=null;$('list')?.replaceChildren();$('form').hidden=true;$('jobs').replaceChildren();
         $('msg').textContent=e.status===409?'Данные изменились. Нужна новая сверка.':body?'Результат запроса неизвестен. Сверяем статус.':'Не удалось обновить данные.';}
     }finally{if(n===seq){busy=false;$('start').disabled=!data?.ready;}}
@@ -221,5 +227,5 @@ window.PultBooking=(()=>{
     window.addEventListener('pult-session',()=>{if(active)show(true)});
     window.addEventListener('storage',e=>{if(active&&(!e.key||e.key==='pult-upravleniya:owner-session:v1'))show(true)});
   }
-  return {mount,show};
+  return {mount,show,sync:()=>active&&!busy&&!editing&&window.PultTraffic.idle()&&load(undefined,true)};
 })();

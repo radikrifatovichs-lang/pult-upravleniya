@@ -73,7 +73,9 @@ window.PriceView=(()=>{
   if(kind==='margin'&&v.margin*100+1e-9<value)throw Error('Цель не достигнута')
   return {row,v}
  }
+ let syncActive=()=>false
  function show(view,market,api){
+  syncActive=()=>false
   stop()
   if(identity!==owner())clear()
   const selected=prefs.get(market)||new Set(['main'])
@@ -98,12 +100,15 @@ window.PriceView=(()=>{
   stop=()=>{clearInterval(timer);clearInterval(poll);watch?.();dialog.close()}
   let poll,reading=false
   const source=()=> (market==='wb'?'U РР ВБ':'U РР ОЗОН')+' → '+title+' · '+data.stamp+(data.adStamp||'')
-  async function refresh(){
+  let blocked=()=>false
+  const safe=()=>active()&&!blocked()&&!dialog.open&&window.PultTraffic.idle()&&
+    !picked.size&&!data?.rows?.some(r=>drafts.has(ref(r)))&&!$('#target')?.value
+  async function refresh(quiet=false){
    if(reading)return
    reading=true
    const serial=++seq
    const ads=market==='wb'&&!promos?api({action:'ads',market},active).catch(()=>null):null
-   if(data)$('#origin').textContent=source()+' · Обновление…'
+   if(!quiet&&data)$('#origin').textContent=source()+' · Обновление…'
    try{
     let result
     try{result=await api({action:'list',market},active)}
@@ -111,14 +116,18 @@ window.PriceView=(()=>{
      result=await api({action:'list',market},active)}
     if(!active()||serial!==seq)return
     if(!result.readonly||result.market!==market||!Array.isArray(result.rows)||!Array.isArray(result.actions))throw Error()
+    if(quiet&&!safe())return false
+    if(data&&Date.parse(result.at)<Date.parse(data.at))throw Error('older_snapshot')
     if(data?.at!==result.at)open.clear()
     data=result
     if(!promos)data.adStamp=' · Реклама из таблицы · '+(data.times?.[4]||'время среза неизвестно')
     if(identity)cache.set(bucket,data)
     $('#origin').textContent=source()
-    render()
+    if(quiet)window.PultTraffic.stable(render)
+    else render()
     if(ads){
      const a=await ads
+     if(quiet&&!safe())return false
      if(!active()||serial!==seq)return
      const next=data.rows.map(r=>({id:r.id}))
      const adStamp=wbAds(next,a?.snapshot)
@@ -129,6 +138,7 @@ window.PriceView=(()=>{
      $('#origin').textContent=source()
      if(flags.has(3)||selected.has('stock'))render()
     }
+    return true
    }catch(err){
     if(!active())return
     if([401,403].includes(err.status)){clear();root.textContent='Нужен вход в Пульт';return}
@@ -356,6 +366,7 @@ window.PriceView=(()=>{
   if(!promos){
    const panel=$('#priceSend')
    let task=null,sending=false
+   blocked=()=>sending||!terminal()
    const labels={pending:'Ожидается сверка с площадкой',preparing:'Сверяем цены и размеры',review:'Проверка перед отправкой',approved:'Подтверждено, ожидается отправка',executing:'Обработка на площадке',verifying:'Сверяем результат на площадке',verified:'Площадка и таблица подтверждены',blocked:'Отправка заблокирована',expired:'Время подтверждения истекло',cancelled:'Отменено',needs_review:'Результат требует сверки. Повтор отключён',sync_pending:'Площадка подтверждена. Нужна сверка таблицы'}
    const terminal=()=>!task||['expired','cancelled','verified','blocked'].includes(task.state)
    const actionBtn=(key,text)=>'<button type="button" data-send="'+key+'">'+esc(text)+'</button>'
@@ -411,8 +422,16 @@ window.PriceView=(()=>{
    poll=setInterval(()=>{if(!document.hidden&&!terminal()&&!['review','needs_review','sync_pending'].includes(task.state))run('status')},12000)
   }
 
+  syncActive=()=>{
+   if(!active()||reading||!identity||identity!==owner())return false
+   if(!safe()){
+    if(data)$('#origin').textContent=source()+' · Есть обновление. Ваши правки сохранены на экране.'
+    return false
+   }
+   return refresh(true)
+  }
   timer=setInterval(countDown,30000)
   refresh()
  }
- return {show}
+ return {show,sync:()=>syncActive()}
 })()

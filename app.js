@@ -2133,3 +2133,55 @@ window.addEventListener("storage", event => { if ((event.key === PULT_SESSION_KE
   tintOzon();
   refresh();
 })();
+
+// Follow only committed versions for the owner's visible section.
+(()=>{
+ const traffic=window.PultTraffic;
+ const views=new Set(['sales','overview','total','financials','parameters','campaigns','tests','booking','prices','promotions']);
+ let previous,revision='',pending,errors=0;
+ function notice(message){
+   let node=document.getElementById('sync-notice');
+   if(!node&&message){
+     node=document.createElement('p');node.id='sync-notice';node.setAttribute('role','status');
+     document.querySelector('main')?.prepend(node);
+   }
+   if(node){node.hidden=!message;node.textContent=message;}
+ }
+ function reset(){previous=null;revision='';errors=0;notice('');}
+ async function check(){
+   const v=traffic.current();
+   if(!v||!views.has(v.name)||!readOwnerSession()||!traffic.idle()||pending===v)return;
+   const current=()=>traffic.current()===v&&!!readOwnerSession()&&navigator.onLine&&!document.hidden;
+   pending=v;
+   try{
+     const reply=await requestOwnerQueue(undefined,current,'pult-markets?market='+v.market+'&sync='+v.name);
+     if(!current())return;
+     if(reply.market!==v.market||reply.view!==v.name||!/^[a-f0-9]{64}$/.test(reply.revision))throw Error('sync_response');
+     errors=0;notice('');
+     if(v.name==='tests'){
+       window.PultMarketTests.intervals(v.market,reply.intervals,reply.at);
+       return;
+     }
+     if(!traffic.idle())return;
+     if(previous!==v){previous=v;revision=reply.revision;return;}
+     if(revision===reply.revision)return;
+     if(v.name==='prices'||v.name==='promotions'){
+       if(!await window.PriceView.sync())return;
+     }else if(v.name==='booking'){
+       if(!await window.PultBooking.sync())return;
+     }else traffic.wake();
+     if(current())revision=reply.revision;
+   }catch{
+     if(current()&&++errors>=2){
+       notice('Не удалось проверить обновления. Показан последний полученный срез.');
+       if(v.name==='tests')window.PultMarketTests.intervals(v.market,null,null);
+     }
+   }finally{if(pending===v)pending=null;}
+ }
+ traffic.subscribe((v,quiet)=>{if(!quiet){reset();void check();}});
+ window.addEventListener('pult-session',reset);
+ window.addEventListener('online',check);
+ document.addEventListener('visibilitychange',check);
+ setInterval(check,15000);
+ void check();
+})();
