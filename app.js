@@ -602,7 +602,8 @@ function renderSales() {
       selected.every(row=>Number.isSafeInteger(row.net)&&Array.isArray(row.gaps)&&!row.gaps.length));
     const checked=complete&&!isMonthly&&salesDays===1&&!waitProfit&&!pendingProof&&!diff&&proof?.day===end&&
       proof.net_minor===selected[0].net&&Date.parse(proof.source)===Date.parse(wbProfitStamp);
-    if(!checked)byId("sales-net-title").textContent=!complete||waitProfit?'Чистая прибыль · данные неполные':diff?'Чистая прибыль · расчёт Пульта, есть расхождения':'Чистая прибыль · предварительно, без сверки с таблицей';
+    if(checked)byId("sales-net-title").textContent='Чистая прибыль · сверено · данные WB от '+totalStamp(wbProfitStamp)+' ЕКБ';
+    else byId("sales-net-title").textContent=!complete||waitProfit?'Чистая прибыль · данные неполные':diff?'Чистая прибыль · расчёт Пульта, есть расхождения':'Чистая прибыль · предварительно, без сверки с таблицей';
   }
   const readAt = isMonthly ? thisMonth?.loadedAt : salesReadAt;
   const saved = readAt
@@ -616,6 +617,9 @@ function renderSales() {
   else if (phase === "error") status = saved + (isMonthly ? monthlySalesProblem : salesProblem);
   else if (phase === "ready") {
     status = (isMonthly ? "P&L26" : "Дневные продажи WB") + " · обновлено " + totalStamp(readAt) + " по Екатеринбургу.";
+    if (!isMonthly && source?.managed && (window.PultFinanceCompleteness.stale(wbProfitStamp,26*60) ||
+        Date.parse(wbProfitStamp)<Date.parse(end+'T00:00:00+03:00')+DAY && salesPeriod!=='today'))
+      status+=' Данные WB устарели или время не подтверждено.';
     if (isMonthly && thisMonth.net === null) status += " За этот месяц данных нет.";
     if (!isMonthly && !selected.length) {
       const through = salesRows.map(row => row.date).sort().at(-1);
@@ -1899,20 +1903,6 @@ function waitForAppActivation(worker) {
 const appWorkers = location.protocol !== "file:" && "serviceWorker" in navigator ? navigator.serviceWorker : null;
 const pageWorker = appWorkers?.controller;
 const registerAppWorker = () => appWorkers.register("./sw.js", { updateViaCache: "none" });
-// A reload always starts the regular data loaders. Keep a consistent offline release.
-if (appWorkers) {
-  let edited = false;
-  document.addEventListener('input', () => { edited = true; }, true);
-  registerAppWorker().then(async registration => {
-    if (!pageWorker) return;
-    const worker = registration.installing ?? registration.waiting ?? registration.active;
-    if (!worker || worker === pageWorker) return;
-    await waitForAppActivation(worker);
-    if (manualUpdate || edited || document.querySelector('dialog[open]') || document.hidden) return;
-    if (appWorkers.controller === worker) location.reload();
-  }).catch(error => console.warn('Не удалось проверить версию Пульта.', error));
-}
-
 // One manual refresh for the whole app. Never trigger a campaign scan or replay a form.
 let manualUpdate = false;
 (() => {
@@ -1949,6 +1939,42 @@ let manualUpdate = false;
     if (pulling) show('');
     ready = pulling = false;
   }
+  function rememberWeek() {
+      const week = location.hash==='#sales' ? salesPeriod==='7' :
+        location.hash==='#ozon/sales' && document.querySelector('[data-ozon-period="7"][aria-pressed="true"]');
+      if (week) history.replaceState({...history.state,salesWeek:location.hash},'',location.href);
+  }
+  if (appWorkers) {
+    let checking=false, reloading=false, lastCheck=0;
+    function useNewVersion() {
+      if (!pageWorker || !appWorkers.controller || appWorkers.controller===pageWorker ||
+          reloading || manualUpdate || document.hidden || !navigator.onLine) return;
+      if (unsafe()) return show('Новая версия доступна. Обновление отложено до завершения правок.',true);
+      reloading=true;
+      rememberWeek();
+      location.reload();
+    }
+    async function checkVersion(initial=false) {
+      useNewVersion();
+      if (checking || reloading || manualUpdate || (!initial &&
+          (document.hidden || !navigator.onLine || Date.now()-lastCheck<3000))) return;
+      checking=true;
+      lastCheck=Date.now();
+      try {
+        const reg=initial ? await registerAppWorker() : await appWorkers.getRegistration();
+        if (!reg) await registerAppWorker();
+        else if (!initial && !reg.installing && !reg.waiting) await reg.update();
+        useNewVersion();
+      } catch(error) { console.warn('Не удалось проверить версию Пульта.',error); }
+      finally { checking=false; }
+    }
+    appWorkers.addEventListener('controllerchange',useNewVersion);
+    document.addEventListener('visibilitychange',()=>checkVersion());
+    window.addEventListener('pageshow',e=>{if(e.persisted)checkVersion();});
+    window.addEventListener('online',()=>checkVersion());
+    window.addEventListener('focus',()=>checkVersion());
+    checkVersion(true);
+  }
   async function refresh() {
     if (manualUpdate) return;
     if (unsafe()) return show('Есть несохранённые изменения. Обновление отложено.', true);
@@ -1974,9 +2000,7 @@ let manualUpdate = false;
         manualUpdate = false;
         return show('Обновление прервано. Текущий экран сохранён.', true);
       }
-      const week = location.hash==='#sales' ? salesPeriod==='7' :
-        location.hash==='#ozon/sales' && document.querySelector('[data-ozon-period="7"][aria-pressed="true"]');
-      if (week) history.replaceState({...history.state,salesWeek:location.hash},'',location.href);
+      rememberWeek();
       show('Обновляем сайт и данные…');
       location.reload();
     } catch {

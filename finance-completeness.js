@@ -86,5 +86,9 @@ function datedRate(profit,date){
   const tax=market==='WB'&&rows.every(x=>['taxes','net'].includes(x.metric)&&x.start===x.end&&x.start.startsWith('2026-12-')&&rows.some(t=>t.start===x.start&&t.metric!==x.metric&&Math.abs(t.site-t.sheet+x.site-x.sheet)<=1));
   return ['Расхождения · '+market+' · '+(market==='WB'?'РР_WBOY_РНП+ФинУчет_6.0':'Ozon2027')+' → Недельная динамика',tax?'Разницу в прибыли объясняет сумма налогов.':'Причина пока не подтверждена.',...lines].join('\n');
  }
- return {assess,pending,confirmationTime,differences};
+ function stale(stamp,minutes,now=Date.now()){
+  const age=now-Date.parse(stamp);
+  return !Number.isFinite(age)||age< -60000||age>minutes*60000;
+ }
+ return {assess,pending,confirmationTime,differences,stale};
 })();
