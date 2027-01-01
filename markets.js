@@ -137,7 +137,7 @@ window.PultMarkets=(()=>{
   const coverage=finance?'Дней в источнике: '+columns.length+' из '+expected:'Нет доступа к финансовому источнику';
   const operating=operatingExpenses(available()?snapshot?.finance:null,r);
   function backup(needs,live){
-   if(!reserveCache||!api.hasSession()||period==='today'||!['sales','overview'].includes(view))return null;
+   if(window.PultOrders?.paused()||!reserveCache||!api.hasSession()||period==='today'||!['sales','overview'].includes(view))return null;
    if(Object.values(needs).includes('sheet')&&!loading&&navigator.onLine&&marketAttempted){
     reserveCache.load()?.then(()=>{if(api.hasSession()&&chosen==='ozon')render();});
    }
@@ -329,8 +329,18 @@ window.PultMarkets=(()=>{
   $('ozon-status').textContent=!api.hasSession()?'Войдите в Пульт через кнопку в шапке сайта.':view==='campaigns'&&message?message:loading?'Загружаем Ozon…':snapshot?(view==='campaigns'?'Статусы кампаний: '+when(snapshot.campaigns_observed_at??snapshot.observed_at)+' · Статистика: '+when(snapshot.statistics_observed_at??snapshot.observed_at):view==='sales'?'Данные Ozon · '+when(snapshot.buyouts?.observed_at)+' ЕКБ · Публикация Пульта · '+when(snapshot.observed_at)+' ЕКБ':'Обновлено: '+when(snapshot.observed_at)):message||'Данные Ozon ещё не загружены.';
   if(view==='sales'&&snapshot&&!loading&&api.hasSession()){
    const stale=window.PultFinanceCompleteness.stale;
+   if(window.PultOrders?.paused()){
+    const b=snapshot.buyouts,end=b?.period?.end,day=b?.days?.find(d=>d.date===end);
+    $('ozon-status').prepend(window.PultOrders.pauseNote()+' ');
+    if(period==='today'&&day?.complete&&Array.isArray(b.rows)&&end!==range().end){
+     const rows=b.rows.filter(row=>row.date===end);
+     if(rows.length&&rows.every(row=>Number.isSafeInteger(row.sold_quantity)&&Number.isSafeInteger(row.returned_quantity)))
+      $('ozon-status').append(' · Последний срез за '+end+' МСК · продажи '+rows.reduce((n,row)=>n+row.sold_quantity,0)+' шт., возвраты '+rows.reduce((n,row)=>n+row.returned_quantity,0)+' шт.');
+    }
+   }else{
    if(stale(snapshot.observed_at,30))$('ozon-status').textContent+=' · Публикация Пульта устарела или время не подтверждено.';
    if(stale(snapshot.buyouts?.observed_at,90))$('ozon-status').textContent+=' · Данные продаж Ozon устарели или время не подтверждено.';
+   }
   }
   if(view==='campaigns'&&snapshot?.statistics_error)$('ozon-status').append(n('strong',' '+snapshot.statistics_error));
   $('ozon-campaigns').hidden=view!=='campaigns';$('ozon-metrics').hidden=view==='campaigns';
@@ -465,6 +475,6 @@ window.PultMarkets=(()=>{
   for(const b of document.querySelectorAll('[data-ozon-period]'))b.addEventListener('click',()=>{period=b.dataset.ozonPeriod;render();});
   for(const b of document.querySelectorAll('[data-ozon-list]'))b.addEventListener('click',()=>{bucket=b.dataset.ozonList;render();});
   for(const id of ['ozon-search','ozon-payment'])$(id).addEventListener('input',render);
-  window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(window.PultTraffic.sameSession(e))return;if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('pult-ozon-contract',render);window.addEventListener('pult-orders',()=>{if(view==='overview'||view==='campaigns')render();});window.addEventListener('pult-profit',()=>{if(view==='overview'||view==='sales')render();});window.addEventListener('offline',render);window.PultTraffic.subscribe((v,quiet)=>{if(v.marketData){if(quiet)window.PultTraffic.live('markets',background);else void load();}});
+  window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(window.PultTraffic.sameSession(e))return;if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('pult-ozon-contract',render);window.addEventListener('pult-orders',()=>{if(view==='overview'||view==='campaigns'||view==='sales')render();});window.addEventListener('pult-profit',()=>{if(view==='overview'||view==='sales')render();});window.addEventListener('offline',render);window.PultTraffic.subscribe((v,quiet)=>{if(v.marketData){if(quiet)window.PultTraffic.live('markets',background);else void load();}});
  },show(v){if(chosen==='ozon'&&loading&&v!==view){generation++;loading=false;}if(v!=='controls'){controlsSeq++;controlsBusy=false;controlsMessage='';}view=v;if(period==='month'&&view!=='sales')period='7';if(period==='today'&&!['overview','sales'].includes(view))period='1';render();},start(pulledWeek){if(pulledWeek&&chosen==='ozon')period='7';const route=location.hash.slice(1).replace(/^ozon\//,'').split(/[/?&]/)[0];api.show(['total','overview','sales','campaigns','approvals','controls','parameters','financials','tests','booking','prices','promotions'].includes(route)?route:'sales');}};
 })();

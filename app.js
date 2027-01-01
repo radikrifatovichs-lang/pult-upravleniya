@@ -525,6 +525,10 @@ function renderTodaySales() {
   for (const toggle of document.querySelectorAll("[data-sales-days]")) toggle.setAttribute("aria-pressed", String(toggle.dataset.salesDays === "today"));
   byId("retry-sales").hidden = true;
   byId("sales-status").textContent = s ? "WB API · обновлено " + rateUpdateFormat.format(new Date(s.observed_at)) + " · Екатеринбург · каждый час" + (Date.now() - Date.parse(s.observed_at) > 75 * 60000 ? " · Сведения устарели" : "") : readOwnerSession() ? "Продажи за сегодня ещё не получены. Обновление каждый час." : "Войдите в Пульт, чтобы увидеть продажи за сегодня.";
+  if(readOwnerSession()&&window.PultOrders?.paused()){
+    const last=s||window.PultOrders.lastSales();
+    byId('sales-status').textContent=window.PultOrders.pauseNote()+(last?' Последний срез WB за '+last.date+' на '+rateUpdateFormat.format(new Date(last.observed_at))+' ЕКБ.'+(s?'':' Продажи за этот срез · '+last.quantity+' шт., возвраты · '+last.returns_quantity+' шт.'):'');
+  }
   for (const field of Object.keys(salesFields)) byId("sales-" + field).textContent = money(s?.fields[field] ?? null);
   wbRates(s ? [s.fields] : [],1,!!s?.gaps?.length);
   for (const item of document.querySelectorAll("#sales-panel .sales-coverage")) item.hidden = true;
@@ -630,6 +634,7 @@ function renderSales() {
     : "Для свежих цифр нажмите «Загрузить продажи», затем «Продолжить с Google».");
   if (isMonthly ? monthlySalesSaveFailed : salesSaveFailed) status += " Устройство не сохранило копию продаж.";
   byId("sales-status").textContent = waitProfit ? waitProfit+' '+status : status;
+  if(readOwnerSession()&&window.PultOrders?.paused())byId('sales-status').prepend(window.PultOrders.pauseNote()+' ');
   byId('sales-differences')?.remove();
   if(diff){
     const box=document.createElement('aside');box.id='sales-differences';
@@ -1840,6 +1845,7 @@ window.addEventListener("pult-orders", () => render());
   const changed=open!==undefined&&active!==open;open=active;
   if(changed){
    window.PultProfit?.close();
+   if(active&&['overview','sales'].includes(window.PultTraffic?.current()?.name))window.PultTraffic.wake();
    window.dispatchEvent(new Event('pult-orders'));
   }
  }
@@ -2194,6 +2200,7 @@ window.addEventListener("storage", event => { if ((event.key === PULT_SESSION_KE
    const v=traffic.current();
    if(!v||!views.has(v.name)||!readOwnerSession()||!traffic.idle()||pending===v)return;
    const current=()=>traffic.current()===v&&!!readOwnerSession()&&navigator.onLine&&!document.hidden;
+   if(!force&&['overview','sales'].includes(v.name)&&window.PultOrders?.paused())return;
    pending=v;
    try{
      const reply=await probe(v,current,force===true);
@@ -2226,6 +2233,7 @@ window.addEventListener("storage", event => { if ((event.key === PULT_SESSION_KE
  // Retry failed refreshes and catch missed initial snapshots without a full poll every minute.
  setInterval(check,15000);
  setInterval(()=>{if(views.has(traffic.current()?.name)&&traffic.idle()){
+   if(['overview','sales'].includes(traffic.current().name)&&window.PultOrders?.paused())return;
    if(traffic.current().name==='booking')void window.PultBooking.sync();
    else traffic.wake();
  }},300000);
