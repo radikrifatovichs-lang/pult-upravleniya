@@ -837,11 +837,6 @@ window.PultMarketTests = (() => {
       window.PultTraffic.wake();
     }
   return {intervals,mount(fetcher,session,campaignRequest){bidApi=campaignRequest;window.PultTraffic?.subscribe((v,quiet)=>{if(quiet&&v.name==='tests'&&active&&signedIn())window.PultTraffic.live('tests',()=>refresh(null,true));});request=fetcher;signedIn=session;
-    // Only check for new revisions while the tests view is visible.
-    setInterval(()=>{
-      if(active && signedIn() && stamp && window.PultTraffic?.current().name==='tests')
-        window.PultTraffic.live('tests',()=>refresh(null,true));
-    },10000);
     window.addEventListener('pult-session',revisit);
     window.addEventListener('storage',e=>{
       if(!e.key||e.key==='pult-upravleniya:owner-session:v1'){

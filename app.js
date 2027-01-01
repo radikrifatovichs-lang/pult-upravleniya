@@ -2148,19 +2148,41 @@ window.addEventListener("storage", event => { if ((event.key === PULT_SESSION_KE
    if(node){node.hidden=!message;node.textContent=message;}
  }
  function reset(){previous=null;revision='';errors=0;notice('');}
- async function check(){
+ // Share only a short-lived revision hint. Never use it to authorize or cache a data request.
+ async function probe(v,current,force){
+   const read=()=>requestOwnerQueue(undefined,current,'pult-markets?market='+v.market+'&sync='+v.name);
+   if(force||!navigator.locks||!crypto.subtle)return read();
+   const token=readOwnerSession()?.access_token;
+   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
+   const scope=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+   const key='pult:revision:202:'+v.market+':'+v.name;
+   return navigator.locks.request(key,async()=>{
+     if(!current()||token!==readOwnerSession()?.access_token)throw Error('session_changed');
+     try{
+       const cached=JSON.parse(localStorage.getItem(key));
+       const age=Date.now()-cached?.time;
+       if(cached?.scope===scope&&age>=0&&age<14000)return cached.reply;
+     }catch{}
+     const reply=await read();
+     if(current()&&token===readOwnerSession()?.access_token&&reply?.view===v.name&&reply.market===v.market&&/^[a-f0-9]{64}$/.test(reply.revision)){
+       const {view,market,revision,at,intervals}=reply;
+       try{localStorage.setItem(key,JSON.stringify({scope,time:Date.now(),reply:{view,market,revision,at,intervals}}));}catch{}
+     }
+     return reply;
+   });
+ }
+ async function check(force=false){
    const v=traffic.current();
    if(!v||!views.has(v.name)||!readOwnerSession()||!traffic.idle()||pending===v)return;
    const current=()=>traffic.current()===v&&!!readOwnerSession()&&navigator.onLine&&!document.hidden;
    pending=v;
    try{
-     const reply=await requestOwnerQueue(undefined,current,'pult-markets?market='+v.market+'&sync='+v.name);
+     const reply=await probe(v,current,force===true);
      if(!current())return;
      if(reply.market!==v.market||reply.view!==v.name||!/^[a-f0-9]{64}$/.test(reply.revision))throw Error('sync_response');
      errors=0;notice('');
      if(v.name==='tests'){
        window.PultMarketTests.intervals(v.market,reply.intervals,reply.at);
-       return;
      }
      if(!traffic.idle())return;
      if(previous!==v){previous=v;revision=reply.revision;return;}
@@ -2182,6 +2204,12 @@ window.addEventListener("storage", event => { if ((event.key === PULT_SESSION_KE
  window.addEventListener('pult-session',reset);
  window.addEventListener('online',check);
  document.addEventListener('visibilitychange',check);
+ // Retry failed refreshes and catch missed initial snapshots without a full poll every minute.
  setInterval(check,15000);
+ setInterval(()=>{if(views.has(traffic.current()?.name)&&traffic.idle()){
+   if(traffic.current().name==='booking')void window.PultBooking.sync();
+   else traffic.wake();
+ }},300000);
+ traffic.versioned=name=>views.has(name);
  void check();
 })();

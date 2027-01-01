@@ -6,7 +6,7 @@ window.PultBooking=(()=>{
   const date=(v,z='Asia/Yekaterinburg')=>new Date(v).toLocaleString('ru-RU',{timeZone:z,dateStyle:'short',timeStyle:'short'});
   const day=z=>new Date().toLocaleDateString('sv-SE',{timeZone:z});
   const slot=(v,z)=>v?date(v.from,z)+' — '+date(v.to,z):'Нет брони';
-  let req,session,data,active=false,seq=0,timer,busy=false;
+  let req,session,data,active=false,seq=0,busy=false;
   const selected=()=>data?.orders.find(o=>o.id===$('id').value);
   const stamp=v=>new Date(v).toLocaleTimeString('ru-RU',{timeZone:'Asia/Yekaterinburg'});
   function routes(root,o,legs=[]){
@@ -168,7 +168,8 @@ window.PultBooking=(()=>{
     const n=seq,current=()=>active&&n===seq&&session();
     if(!current()){$('msg').textContent='Требуется вход в Пульт';return}
     busy=true;$('start').disabled=true;
-    $('jobs').querySelectorAll('button').forEach(x=>x.disabled=true);
+    const buttons=[...$('jobs').querySelectorAll('button:not(:disabled)')];
+    buttons.forEach(x=>x.disabled=true);
     try{
       const next=await req(body,current);
       if(current()){
@@ -185,13 +186,13 @@ window.PultBooking=(()=>{
       }
       if(n===seq){editing=null;data=null;$('list')?.replaceChildren();$('form').hidden=true;$('jobs').replaceChildren();
         $('msg').textContent=e.status===409?'Данные изменились. Нужна новая сверка.':body?'Результат запроса неизвестен. Сверяем статус.':'Не удалось обновить данные.';}
-    }finally{if(n===seq){busy=false;$('start').disabled=!data?.ready;}}
+    }finally{if(n===seq){busy=false;buttons.forEach(x=>x.disabled=false);$('start').disabled=!data?.ready;}}
   }
   function show(on){
-    clearInterval(timer);seq++;active=on;editing=null;busy=false;data=null;
+    seq++;active=on;editing=null;busy=false;data=null;
     $('list')?.replaceChildren();
     $('routes').replaceChildren();$('form').hidden=true;$('id').replaceChildren();$('jobs').replaceChildren();$('current').textContent='';$('msg').textContent='';
-    if(on){load();timer=setInterval(()=>{if(!document.hidden)load()},30000)}
+    if(on)load();
   }
   function mount(request,signed){
     req=request;session=signed;

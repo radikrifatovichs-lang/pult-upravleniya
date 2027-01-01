@@ -72,7 +72,7 @@ window.PultTraffic=(()=>{
       finance:market==='wb'&&['overview','sales','parameters'].includes(name)};
     poll(false);
   }
-  setInterval(poll,60000);
+  setInterval(()=>{if(!window.PultTraffic.versioned?.(current?.name))poll();},60000);
   document.addEventListener('visibilitychange',wake);
   window.addEventListener('focus',wake);
   window.addEventListener('pageshow',e=>{if(e.persisted)wake();});
