@@ -336,6 +336,10 @@ window.PultMarketTests = (() => {
   function testCadence(doc) {
     const source=doc.plan.rotation_source||'';
     if(doc.market==='wb'){
+      // The original rotation plan can predate a change in hourly_wb.bucket_at.
+      const interval=doc.notes?.match(/после буфера \d+ мин, интервалы (\d+) мин/i)?.[1];
+      if(interval && Number(interval)>0)return Number(interval)===30 ? 10 : Number(interval);
+      if(/WB fullstats · прирост каждые/i.test(source))return 10;
       const mins=source.match(/каждые\s+(\d+)\s+мин/i)?.[1];
       if(mins && Number(mins)>0)return Number(mins);
       if(/почасовой контроль/i.test(doc.notes||''))return 60;
