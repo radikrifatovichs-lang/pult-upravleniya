@@ -62,7 +62,8 @@ const sourceDialog = byId("source-dialog");
 const sourceForm = byId("source-form");
 
 let days = 1;
-let salesPeriod = "1";
+const pulledWeek = history.state?.salesWeek === location.hash && ['#sales','#ozon/sales'].includes(location.hash);
+let salesPeriod = pulledWeek && location.hash==='#sales' ? '7' : '1';
 let editingDate = null;
 let rows = [];
 let googleRows = [];
@@ -509,7 +510,7 @@ function showView(view) {
     window.PultApprovals.setMarketplace(ozon ? "ozon" : null);
     window.PultApprovals.open();
   } else if (view === "campaigns" && !ozon) window.PultCampaigns.open();
-  const hash = combined ? "#total" : !ozon && view === "approvals" && location.hash.startsWith("#approvals/") ? location.hash : ozon ? "#ozon/" + view : view === "overview" ? "" : "#" + view;
+  const hash = combined ? "#total" : !ozon && view === "approvals" && location.hash.startsWith("#approvals/") ? location.hash : ozon ? "#ozon/" + view : "#" + view;
   history.replaceState(null, "", location.pathname + location.search + hash);
 }
 
@@ -531,14 +532,6 @@ function renderTodaySales() {
   byId("sales-today-counts").textContent = s ? "Выкупы: " + s.quantity + " шт. · Возвраты: " + s.returns_quantity + " шт. Выручка указана за вычетом возвратов." : "";
   byId("sales-today-note").hidden = false;
   byId("sales-today-note").textContent = "Оценка по текущей себестоимости и нормативам расходов; общие расходы распределены по дням месяца. Цены и начисления WB ещё уточняются. " + (s?.gaps?.length ? s.gaps.join(". ") + "." : "") + " Реклама — календарный день Москвы.";
-}
-
-function weeklySalesEnd(rows, requested) {
-  const dates = rows.map(row => row.date).filter(d => validDate(d) && d <= requested).sort();
-  const last = dates.at(-1);
-  if (!last || last === requested || last < shiftDate(requested, -6)) return requested;
-  const week = dates.filter(d => d >= shiftDate(last, -6));
-  return week.length === 7 && new Set(week).size === 7 ? last : requested;
 }
 
 // WB daily history stores net of tax and ledger expenses in kopecks.
@@ -578,9 +571,8 @@ function wbReady(start,end){
 }
 function renderSales() {
   renderTotal();
-  const requested = source?.managed&&salesPeriod==='1'
+  const end = salesPeriod==='7'||(source?.managed&&salesPeriod==='1')
     ?shiftDate(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date()),-1):yesterday();
-  const end = salesPeriod === "7" ? weeklySalesEnd(salesRows, requested) : requested;
   const productEnd=salesPeriod==='today'?dateKey():end;
   const pendingProof=['today','month'].includes(salesPeriod)?'':wbWaiting({start:end,end});
   const waitProfit=source?.managed&&!['month','today'].includes(salesPeriod)&&!wbReady(shiftDate(end,1-Number(salesPeriod)),end)?'WB · Нет полных данных за закрытый период.':'';
@@ -632,10 +624,6 @@ function renderSales() {
   } else status = saved + (source.managed
     ? "Для обновления войдите в Пульт."
     : "Для свежих цифр нажмите «Загрузить продажи», затем «Продолжить с Google».");
-  if (end !== requested) {
-    status += " Показаны последние 7 дней с отчётами WB по Москве. Пока нет отчёта за " +
-      periodLabel(shiftDate(end, 1), requested) + ".";
-  }
   if (isMonthly ? monthlySalesSaveFailed : salesSaveFailed) status += " Устройство не сохранило копию продаж.";
   byId("sales-status").textContent = waitProfit ? waitProfit+' '+status : status;
   byId('sales-differences')?.remove();
@@ -1755,7 +1743,7 @@ byId('show-financials').addEventListener('click',()=>showView('financials'));
 byId("show-controls").addEventListener("click", () => showView("controls"));
 byId("show-campaigns").addEventListener("click", () => showView("campaigns"));
 byId("show-approvals").addEventListener("click", () => showView("approvals"));
-document.querySelector(".brand").addEventListener("click", () => showSales(false));
+document.querySelector(".brand").addEventListener("click", e => { e.preventDefault(); showSales(true); });
 for (const toggle of document.querySelectorAll("[data-sales-days]")) {
   toggle.addEventListener("click", () => {
     salesPeriod = toggle.dataset.salesDays;
@@ -1888,7 +1876,7 @@ window.PultTraffic.subscribe((v,quiet)=>{
     return true;
   });
 });
-if (!byId("owner-recovery-dialog").open) window.PultMarkets.start();
+if (!byId("owner-recovery-dialog").open) window.PultMarkets.start(pulledWeek);
 
 function waitForAppActivation(worker) {
   return new Promise((resolve, reject) => {
@@ -1954,8 +1942,8 @@ let manualUpdate = false;
     status.textContent = text;
     if (temporary) hideTimer = setTimeout(() => { status.textContent = ''; }, 4500);
   }
-  const atTop = () => window.scrollY <= 0 && !document.hidden &&
-    !document.querySelector('dialog[open]') && (window.visualViewport?.scale ?? 1) === 1;
+  const atTop = () => window.scrollY <= 1 && !document.hidden &&
+    !document.querySelector('dialog[open]') && Math.abs((window.visualViewport?.scale ?? 1)-1)<0.02;
   function reset() {
     start = null;
     if (pulling) show('');
@@ -1967,7 +1955,7 @@ let manualUpdate = false;
     if (!navigator.onLine) return show('Нет связи. Сохранённые данные остаются на экране.', true);
     manualUpdate = true;
     const path = location.href, initial = revision;
-    show('Проверяем версию Пульта…');
+    show('Обновляем Пульт…');
     let timeout;
     try {
       if (appWorkers) {
@@ -1979,13 +1967,16 @@ let manualUpdate = false;
           if (next.state !== 'activated') await waitForAppActivation(next);
         }
         await Promise.race([activate(), new Promise((_, reject) => {
-          timeout = setTimeout(() => reject(Error('Update timed out')), 24000);
-        })]);
+          timeout = setTimeout(() => reject(Error('Update timed out')), 3000);
+        })]).catch(() => {}); // Data reload is independent of worker update availability.
       }
       if (!navigator.onLine || !atTop() || unsafe() || initial !== revision || path !== location.href) {
         manualUpdate = false;
         return show('Обновление прервано. Текущий экран сохранён.', true);
       }
+      const week = location.hash==='#sales' ? salesPeriod==='7' :
+        location.hash==='#ozon/sales' && document.querySelector('[data-ozon-period="7"][aria-pressed="true"]');
+      if (week) history.replaceState({...history.state,salesWeek:location.hash},'',location.href);
       show('Обновляем сайт и данные…');
       location.reload();
     } catch {
@@ -2002,24 +1993,25 @@ let manualUpdate = false;
       if (el.scrollTop > 0) return;
     const t = e.touches[0];
     start = {x:t.clientX,y:t.clientY,id:t.identifier};
-  }, {passive:true});
+  }, {passive:true,capture:true});
   document.addEventListener('touchmove', e => {
     if (!start) return;
     const t=e.touches[0];
-    if (!atTop() || e.touches.length !== 1 || t.identifier !== start.id || !e.cancelable) return reset();
+    if (!atTop() || e.touches.length !== 1 || t.identifier !== start.id) return reset();
     const dx = Math.abs(t.clientX-start.x), dy = t.clientY-start.y;
+    if (!pulling && Math.max(dx,Math.abs(dy))<8) return;
     if (dy<=0 || dx>=dy) return reset();
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
     pulling = true;
-    ready = dy >= 85;
+    ready = dy >= 64;
     show(ready ? 'Обновление при отпускании' : 'Ещё немного вниз для обновления');
-  }, {passive:false});
-  document.addEventListener('touchcancel', reset);
+  }, {passive:false,capture:true});
+  document.addEventListener('touchcancel', reset,true);
   document.addEventListener('touchend', e => {
     const reload = ready && !e.touches.length && atTop();
     reset();
     if (reload) void refresh();
-  });
+  },true);
   window.addEventListener('hashchange', reset);
   window.addEventListener('pageshow', e => {
     if (e.persisted) { manualUpdate = false; reset(); show(''); }
