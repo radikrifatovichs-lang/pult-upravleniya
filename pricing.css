@@ -67,3 +67,44 @@
 #priceSend .offer{padding:9px;border:1px solid #c8ded7;border-radius:8px;background:white;box-sizing:border-box}
 #priceSend [data-send=confirm],#priceSend [data-send=prepare]{background:#075a48;color:white}
 #priceSend [role=alert],#priceSend [data-send=accept_loss]{color:#991b1b}
+
+/* Retain one editable DOM for keyboard and touch users. */
+@media (max-width:1024px), (pointer:coarse){
+ #pricing-panel :is(input:not([type=checkbox]),select),.wb-param-dialog input,#wb-parameters-panel input{font-size:16px;min-height:44px;min-width:0}
+ #pricing-panel :is(.bar button,.blocks label,.bulk label),#priceSend button,#wb-parameters-panel :is(button,summary),.wb-param-dialog button{min-height:44px;white-space:normal}
+ #pricing-panel .sheet :is(input.inline,button.link,[data-do=edit],[data-do=undo]){min-height:44px}
+ #pricing-panel .sheet input.inline{font-size:16px;width:86px}
+ #pricing-panel .sheet .pick{float:left;width:44px;height:44px;display:grid;place-items:center}
+ #pricing-panel .sheet [data-pick]{margin:0;width:22px;height:22px}
+ #pricing-panel .sheet td:first-child .link{max-width:calc(100% - 44px)}
+ #pricing-panel .bulk :is(#target,#metric){flex:1 1 140px;min-width:0;max-width:100%}
+ #pricing-panel .bulk #pickAll{width:22px;height:22px;margin:0;flex:none}
+ #wb-parameters-panel,.wb-param-dialog,#pricing-panel{overflow-wrap:anywhere}
+ #wb-parameters-panel .wb-parameters-scroll td:first-child{max-width:185px;overflow-wrap:anywhere}
+ .wb-param-dialog input{width:100%;box-sizing:border-box}
+}
+@media(max-width:760px){
+ #pricing-panel .sheet :is(table,tbody){display:block;width:100%;min-width:0}
+ #pricing-panel .sheet thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #pricing-panel .sheet tbody tr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(108px,100%),1fr));gap:5px;padding:8px}
+ #pricing-panel .sheet tbody tr+tr{border-top:3px solid #d2e3dc}
+ #pricing-panel .sheet tbody tr>td{display:block;min-width:0;max-width:none;white-space:normal;overflow-wrap:anywhere;text-align:left;padding:5px;font-size:14px;border:0}
+ #pricing-panel .sheet tbody tr>td:first-child{position:static;grid-column:1/-1;box-shadow:none;background:transparent}
+ #pricing-panel .sheet tbody tr>td.wide,#pricing-panel .sheet tbody tr>td.wb-ad,#pricing-panel .sheet tbody tr.sub>td{grid-column:1/-1;white-space:pre-line}
+ #pricing-panel .sheet td[data-label]::before{content:attr(data-label);display:block;font-size:13px;color:#425c55;margin-bottom:3px}
+ #pricing-panel .sheet tbody td input.inline{width:calc(100% - 21px);padding:4px}
+ #pricing-panel .sheet tbody tr:has([data-pick]:checked){outline:2px solid #23795f;outline-offset:-2px}
+ #pricing-panel .sheet tbody tr:has([data-pick]:checked)>td{box-shadow:none}
+ #pricing-panel .sheet tbody td [data-do=edit]{margin-right:6px}
+ #pricing-panel .sheet tbody td .proposal{font-size:14px}
+ #pricing-panel .sheet tbody td button.link{font-size:15px}
+ #pricing-panel dialog tr{display:grid;grid-template-columns:1fr 1fr;padding:0}
+ #pricing-panel dialog tr td:first-child{position:static;grid-column:auto;min-width:0;max-width:none;box-shadow:none}
+ #pricing-panel dialog tr td{white-space:normal;overflow-wrap:anywhere}
+}
+
+#pricing-panel button[data-do=sign]{display:none}
+@media(max-width:1050px),(pointer:coarse){
+ #pricing-panel button[data-do=sign]:not([hidden]){display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:4px;font-size:20px}
+ #pricing-panel .sheet button[data-do=sign]:not([hidden]){display:flex;margin:4px 0 0 auto}
+}

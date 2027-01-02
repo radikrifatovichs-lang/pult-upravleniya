@@ -94,7 +94,7 @@ window.PriceView=(()=>{
    ${promos?'<select aria-label="Блок"><option value="main">Текущие</option><option value="plan">Мой план</option><option value="all">Все с архивом</option></select>':''}${button('refresh','Обновить')}</div>
    ${promos?'':'<div class="blocks" role="group" aria-label="Разделы">'+checks+'</div>'}
    <div class="bar">${filters(promos).map((x,i)=>button('filter',x,`data-id="${i}" aria-pressed="false"`)).join('')}</div>
-   ${promos?'':'<div class="bar bulk"><label><input type="checkbox" id="pickAll"> Все по фильтру</label><b id="count"></b><select id="metric" aria-label="Общая цель"><option value="margin">Маржа, %</option><option value="profit">Прибыль за шт., ₽</option><option value="price">Цена, ₽</option></select><input inputmode="decimal" id="target" placeholder="Значение" aria-label="Общее значение">'+button('batch','Рассчитать','class="primary"')+button('unpick','Снять выбор')+'<span id="batchNote" role="alert"></span></div>'}
+   ${promos?'':'<div class="bar bulk"><label><input type="checkbox" id="pickAll"> Все по фильтру</label><b id="count"></b><select id="metric" aria-label="Общая цель"><option value="margin">Маржа, %</option><option value="profit">Прибыль за шт., ₽</option><option value="price">Цена, ₽</option></select><input inputmode="decimal" id="target" placeholder="Значение" aria-label="Общее значение">'+button('sign','±','aria-label="Сменить знак общей цели"')+button('batch','Рассчитать','class="primary"')+button('unpick','Снять выбор')+'<span id="batchNote" role="alert"></span></div>'}
    <section id="priceSend" aria-live="polite"></section><div role="status"></div><div class="sheet"></div><div class="bar" id="pages"></div><dialog></dialog>`
   const dialog=$('dialog')
   stop=()=>{clearInterval(timer);clearInterval(poll);watch?.();dialog.close()}
@@ -189,6 +189,7 @@ window.PriceView=(()=>{
   root.onchange=e=>{
    if(promos||!data)return
    const x=e.target
+   if(x.id==='metric'){$('.bulk [data-do=sign]').hidden=x.value==='price';return}
    if(x.id==='pickAll'){
     picked.clear()
     if(x.checked)for(const r of eligible)picked.add(ref(r))
@@ -295,16 +296,21 @@ window.PriceView=(()=>{
     const cells=cols.map(({g,j})=>{
      const val=(values[g]??=getCells(g))[j]??'—'
      if(!editable)return val
-     if(g==='main'&&j<3)return '<input class="inline" inputmode="decimal" autocomplete="off" data-kind="'+['price','profit','margin'][j]+'" data-row="'+i+'" aria-label="'+esc(groups.main[j+1]+' · '+r.article)+'">'+(j===2?' %':' ₽')
+     if(g==='main'&&j<3)return '<input class="inline" inputmode="decimal" autocomplete="off" data-kind="'+['price','profit','margin'][j]+'" data-row="'+i+'" aria-label="'+esc(groups.main[j+1]+' · '+r.article)+'">'+(j===2?' %':' ₽')+(j?button('sign','±','aria-label="Сменить знак · '+esc(groups.main[j+1]+' · '+r.article)+'"'):'')
      const k=g==='main'?({3:'shelf',4:'base',5:'discount'})[j]:g==='cost'?({5:'shipping',6:'cost',7:'share'})[j]:null
      return k?'<span data-val="'+k+'">'+val+'</span>':val
     })
     const low=market==='wb'&&Number.isFinite(r.stock)&&r.stock<=50
-    return `<tr data-index="${i}" data-key="${esc(r.key)}" class="${low?'low-stock':''}"><td><input type="checkbox" data-pick="${i}" aria-label="Выбрать ${esc(r.article)}" ${editable?'':'disabled'}>${button('expand' ,(expanded?'− ':'+ ')+r.article,`class="link" data-id="${i}" aria-expanded="${expanded}"`)}<small>${esc(r.category)+(r.conflict?'<small class=warn>⚠ Остатки '+fmt(r.stock)+' / '+fmt(r.breakdownTotal)+'</small>':'')}</small>${edit(i)}${editable?'<small class="proposal" aria-live="polite"></small><button data-do="undo" hidden>Сбросить</button>':""}</td>${cells.map((s,j)=>`<td class="${cols[j].g==='stock'&&cols[j].j===2?(r.ad?'wb-ad active-ad':'wb-ad'):cols[j].g==='main'&&cols[j].j===2?(!v?'':v.margin<0?'bad':v?.margin<.1?'warn':'ok'):''}">${s}</td>`).join('')}</tr>`+
+    return `<tr data-index="${i}" data-key="${esc(r.key)}" class="${low?'low-stock':''}"><td><label class="pick"><input type="checkbox" data-pick="${i}" aria-label="Выбрать ${esc(r.article)}" ${editable?'':'disabled'}></label>${button('expand' ,(expanded?'− ':'+ ')+r.article,`class="link" data-id="${i}" aria-expanded="${expanded}"`)}<small>${esc(r.category)+(r.conflict?'<small class=warn>⚠ Остатки '+fmt(r.stock)+' / '+fmt(r.breakdownTotal)+'</small>':'')}</small>${edit(i)}${editable?'<small class="proposal" aria-live="polite"></small><button data-do="undo" hidden>Сбросить</button>':""}</td>${cells.map((s,j)=>`<td class="${cols[j].g==='stock'&&cols[j].j===2?(r.ad?'wb-ad active-ad':'wb-ad'):cols[j].g==='main'&&cols[j].j===2?(!v?'':v.margin<0?'bad':v?.margin<.1?'warn':'ok'):''}">${s}</td>`).join('')}</tr>`+
      (!expanded?'':children.length?children.map((x,j)=>`<tr class="sub"><td>Размер ${esc(x.size)}</td><td colspan="${headers.length-1}" style="text-align:left;white-space:normal">Цена из «Акций» ${cash(x.price)} · Остаток ${fmt(x.stock)} шт. · ${esc(x.source)} ${x.independent?button('edit','Расчёт',`data-id="${i}" data-size="${j}"`):''}</td></tr>`).join(''):`<tr><td>Размеры</td><td colspan="${headers.length-1}" style="text-align:left">Нет подтверждённой разбивки</td></tr>`)
    }).join('')
    $('[role=status]').textContent=warning||('Найдено '+list.length+(promos?' · Только просмотр плана. ¹ При неизменном выкупе и сопоставимых затратах.':' · Цена, прибыль и маржа редактируются в строке · Отправка только после подтверждения'))
    $('.sheet').innerHTML='<table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>'
+   // Compact cards use the same columns as the desktop sheet, including custom filters.
+   for(const tr of $('.sheet tbody').rows){
+    if(tr.classList.contains('sub'))continue
+    for(const cell of tr.cells)if(cell.cellIndex)cell.dataset.label=headers[cell.cellIndex]
+   }
    for(const tr of root.querySelectorAll('tr[data-index]')){
     update(tr,rows[+tr.dataset.index])
     if(resume&&resume[1]===tr.dataset.key){
@@ -329,6 +335,16 @@ window.PriceView=(()=>{
    if(!action)return
    if(action==='refresh'){warning='';return refresh()}
    if(!data)return
+   if(action==='sign'){
+    const x=e.target.previousElementSibling
+    if(!x?.matches('input')||!['profit','margin'].includes(x.dataset.kind||$('#metric').value))return
+    const value=x.value.trim()
+    x.value=value.startsWith('-')?value.slice(1):'-'+value
+    x.dispatchEvent(new Event('input',{bubbles:true}))
+    x.focus()
+    x.setSelectionRange(x.value.length,x.value.length)
+    return
+   }
    if(action==='batch')return batch()
    if(action==='unpick'){picked.clear();$('#batchNote').textContent='';return tally()}
    const i=Number(id)

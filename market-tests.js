@@ -475,7 +475,7 @@ window.PultMarketTests = (() => {
     const preview=wb && threshold && category(doc)==='running' ? previewWB(doc) : null;
     if (editable) {
       const form = el('form'), label = el('label','Порог показов на фото '), input = el('input');
-      input.type = 'number'; input.min = '1'; input.step = '1'; input.required = true;
+      input.type = 'number'; input.inputMode = 'numeric'; input.min = '1'; input.step = '1'; input.required = true;
       const limits = Object.values(doc.plan.variants).map(v=>v.min_impressions ?? doc.plan.impression_limit_per_photo ?? 400);
       input.value = limits.every(n=>n===limits[0]) ? String(limits[0]) : '';
       const save = el('button','Сохранить'), feedback = el('span');

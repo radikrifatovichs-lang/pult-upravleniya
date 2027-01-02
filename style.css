@@ -691,3 +691,76 @@ html { overscroll-behavior-y: contain; }
   .campaign-dialog-header .button {padding-inline:8px}
   .ozon-product-list label span {min-width:0}
 }
+
+/* Keep navigation, forms and long data grids usable on small touch screens. */
+@media (max-width:1050px) {
+  .shell {
+    padding-left:max(var(--edge),env(safe-area-inset-left,0px));
+    padding-right:max(var(--edge),env(safe-area-inset-right,0px));
+  }
+  .topbar {padding-top:env(safe-area-inset-top,0px)}
+  main.shell {padding-bottom:calc(56px + env(safe-area-inset-bottom,0px))}
+  .topbar-inner {flex-wrap:wrap}
+  .topbar .market-switch {min-width:0;max-width:100%}
+  .topbar .market-switch button,#open-source {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+  .view-toolbar {grid-template-columns:minmax(0,1fr) auto}
+  #sections-toggle {min-height:44px}
+  #sections-menu {
+    min-width:0;flex-wrap:nowrap;max-height:65vh;max-height:65dvh;
+    scroll-padding-block:8px;overscroll-behavior-y:contain;
+  }
+  #sections-menu .button,#sections-menu #show-overview,#sections-menu #show-controls {
+    max-width:100%;white-space:normal;overflow-wrap:anywhere;
+  }
+  .segmented {max-width:100%;flex-wrap:wrap}
+  .segmented button {flex:1 1 auto;min-height:44px;white-space:normal}
+  #ozon-periods button {min-height:44px}
+  :is(.table-wrap,.campaign-table-scroll,.campaign-daily-scroll,.cluster-table-scroll,
+      .approval-table-wrap,.control-table-scroll,.order-table-scroll,.product-table-scroll,
+      .finance-report-scroll,.wb-parameters-scroll,.wk-scroll) {
+    min-width:0;max-width:100%;overflow-x:auto;
+    overscroll-behavior-x:contain;scroll-padding-inline:8px;
+  }
+  dialog[open] {
+    max-width:calc(100% - 24px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));
+    max-height:min(92dvh,calc(100dvh - 24px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)));
+    overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;
+    scroll-padding-block:72px max(16px,env(safe-area-inset-bottom,0px));
+  }
+  dialog :is(form,label,.form-grid,.dialog-actions) {min-width:0;max-width:100%}
+  dialog .dialog-actions {display:flex;flex-wrap:wrap;gap:8px}
+  dialog .dialog-actions > button {flex:1 1 auto}
+  dialog button.button,.cluster-table td:last-child button.button {
+    min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+  }
+}
+@media (max-width:1050px), (pointer:coarse) {
+  /* iOS zooms focused fields smaller than 16px. Keep pinch zoom available. */
+  body :is(input:not([type=checkbox],[type=radio],[type=range],[type=hidden],[type=color]),select,textarea) {
+    font-size:max(16px,1rem) !important;scroll-margin-block:12px;
+  }
+  dialog :is(input:not([type=checkbox],[type=radio],[type=range],[type=hidden],[type=color]),select,textarea) {
+    min-width:0;max-width:100%;min-height:44px;
+  }
+  button,summary {touch-action:manipulation}
+}
+@media (max-width:760px) {
+  /* The journal's two-column cards have data-labels. These grids need real headers. */
+  :is(.cluster-table,.control-table,.campaign-table) {display:table}
+  :is(.cluster-table,.control-table,.campaign-table) > thead {
+    display:table-header-group;position:static;width:auto;height:auto;overflow:visible;clip-path:none;
+  }
+  :is(.cluster-table,.control-table,.campaign-table) > tbody {display:table-row-group}
+  :is(.cluster-table,.control-table,.campaign-table) > :is(thead,tbody,tfoot) > tr {display:table-row;padding:0}
+  :is(.cluster-table,.control-table,.campaign-table) > :is(thead,tbody,tfoot) > tr > :is(th,td) {display:table-cell}
+}
+@media (max-width:560px) {
+  dialog .form-grid {grid-template-columns:minmax(0,1fr)}
+  /* Let the first column move fully out of the way of controls on narrow phones. */
+  :is(.campaign-table,.ozon-campaign-table,.cluster-table) > :is(thead,tbody) > tr > :is(th,td):first-child {
+    left:auto !important;
+  }
+}
+@media (max-height:480px) and (max-width:1050px) {
+  dialog :is(.campaign-dialog-header,.order-dialog-head) {position:static}
+}
