@@ -166,6 +166,57 @@ window.PultMarketTests = (() => {
        (e.type==='measurement_start'&&e.confirmed===true))))return 'running';
     return 'planned';
   }
+  function wbPeriodEnd(period) {
+    const text=String(period||'').toLowerCase();
+    const zone=/мск|москв/.test(text)?'+03:00':'+05:00';
+    const months='января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ');
+    const parts=[...text.matchAll(/(\d{1,2})(?:\.(\d{1,2})\.|\s+([а-яё]+)\s+)(\d{4})/g)].at(-1);
+    if(!parts)return 0;
+    const month=parts[2]?Number(parts[2]):months.indexOf(parts[3])+1;
+    if(!month||month>12)return 0;
+    const day=Number(parts[1]),year=Number(parts[4]);
+    if(!day||day>new Date(Date.UTC(year,month,0)).getUTCDate())return 0;
+    const time=text.slice(parts.index+parts[0].length).match(/(\d{1,2}):(\d{2})/);
+    const pad=n=>String(n).padStart(2,'0');
+    return Date.parse(year+'-'+pad(month)+'-'+pad(day)+'T'+pad(time?.[1]||0)+':'+(time?.[2]||'00')+':00'+zone)||0;
+  }
+  function completedAt(doc) {
+    // Keep grouped WB rounds together. Their first document is not the final round.
+    if(doc.stages?.length)return doc.stages.reduce((last,stage)=>Math.max(last,completedAt(stage)),0);
+    const stamp=value=>{
+      if(typeof value!=='string')return 0;
+      const ru=value.match(/^(\d{2})\.(\d{2})\.(\d{4})(?:,?\s+(\d{2}:\d{2}))?$/);
+      if(ru)value=ru[3]+'-'+ru[2]+'-'+ru[1]+'T'+(ru[4]||'00:00')+':00+05:00';
+      if(!/^\d{4}-\d{2}-\d{2}/.test(value))return 0;
+      if(value.length===10)value+='T00:00:00+05:00';
+      if(!/(Z|[+-]\d\d:?\d\d)$/i.test(value))value+='+05:00';
+      return Date.parse(value)||0;
+    };
+    let end=Math.max(stamp(doc.actual_end),stamp(doc.completed_at),stamp(doc.stopped_at));
+    for(const e of doc.events||[]){
+      if(e.simulated===false&&e.confirmed===true&&['measurement_end','stop','stopped','rollback'].includes(e.type))
+        end=Math.max(end,stamp(e.actual_at));
+    }
+    if(end)return end;
+    // Last measured interval, never report publication time, planned date or cover update.
+    for(const report of doc.statistics||[]){
+      if(report.simulated===true)continue;
+      end=Math.max(end,stamp(report.end),stamp(report.period_end));
+      for(const row of report.rows||[])if(row.simulated!==true)end=Math.max(end,stamp(row.end));
+    }
+    for(const v of Object.values(doc.plan?.variants||{})){
+      const result=v.result;
+      if(!result||result.simulated===true)continue;
+      end=Math.max(end,stamp(result.end)||wbPeriodEnd(result.period));
+    }
+    return end;
+  }
+  function orderCompleted(docs) {
+    const finished=docs.filter(d=>category(d)==='completed').map(doc=>({doc,end:completedAt(doc)}));
+    finished.sort((a,b)=>b.end-a.end);
+    let i=0;
+    return docs.map(d=>category(d)==='completed'?finished[i++].doc:d);
+  }
   function applyTabs(){
     if(!tabs){
       tabs=el('div');
@@ -809,10 +860,11 @@ window.PultMarketTests = (() => {
         (market==='wb' ? d.source_kind==='wb-test-register' : d.source_kind==='site-plans' || d.pilot_decision?.verified_record?.decision==='approve' && d.events.some(e=>e.actual_at && e.display_confirmed && !e.simulated)));
       const numbers = new Map(docs.map(d=>[d.id,d.test_number]));
       const editableIds = new Set(data.experiments.filter(r=>r.editable_threshold).map(r=>r.document.id));
-      const visible = market==='wb' ? await groupArchive(docs,editableIds) : docs;
+      let visible = market==='wb' ? await groupArchive(docs,editableIds) : docs;
       for(const d of visible)if(category(d)==="completed")d.laterCover=nextCover(d,visible);
       if (market === 'wb') visible.sort((a,b)=>Number(category(a)==='planned')-Number(category(b)==='planned'));
       if (market === 'ozon') visible.sort((a,b) => Number(a.status === 'stopped') - Number(b.status === 'stopped'));
+      visible=orderCompleted(visible);
       if (!current()) return;
       if(quiet){
         if(bids?.editing()||!window.PultTraffic.idle()||feed().querySelector('form[data-edited],form button:disabled'))return;
