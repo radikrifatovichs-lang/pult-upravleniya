@@ -4,7 +4,7 @@
     marking:'Честный знак',finance:'Фин таблицы',site:'Сайт / Пульт',ads:'Бидеры WB и Ozon',
     buyers:'Покупатели',analytics:'Аналитика, акции и SEO'};
   const fmt = n => n == null ? '—' : n.toLocaleString('ru-RU');
-  const total = r => r.measured ? r.input + r.cache + r.output : null;
+  const total = r => r.measured ? r.input + r.output : null;
   const stamp = ms => new Date(ms).toLocaleString('ru-RU', {timeZone:'Asia/Yekaterinburg',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
   const dialog = document.getElementById('ai-usage');
   const launch = document.getElementById('show-ai-usage');
@@ -35,6 +35,7 @@
     return section;
   }
   function charts(doc,pane){
+    pane.append(note('Динамика с учётом кеша · последние 7 календарных дней'));
     const select=el('select');
     select.setAttribute('aria-label','Отдел для графика');
     for(const s of ['Все отделы',...codes.map(c=>names[c])])select.add(new Option(s));
@@ -57,13 +58,13 @@
       }
     }
     select.onchange=draw;draw();
-    pane.append(select,bars,note('Токены за календарные дни ЕКБ. Сегодняшний день ещё идёт. Прочерк означает отсутствие замеров. Полнота учёта менялась, особенно для Codex.'));
+    pane.append(select,bars,note('Здесь показан общий объём с кешем за календарные дни ЕКБ. Сегодняшний день ещё идёт. Прочерк означает отсутствие замеров. Полнота учёта менялась, особенно для Codex.'));
   }
   function quota(doc,pane){
     pane.append(note('Остаток по данным провайдера. Каждое окно действует отдельно. Время сброса указано по ЕКБ.'));
     const list=el('div',null,'ai-list');
     doc.limits.forEach(([at,left,reset,drop],i)=>{
-      const fresh=at&&left!=null&&Date.now()/1000-at<900&&(!reset||reset>Date.now()/1000);
+      const fresh=quotaFresh(at,left,reset);
       const title=groups[Math.floor(i/2)]+' · '+(i%2?'5 часов':'неделя');
       const line=fresh?'Замер '+stamp(at*1000)+' · '+(reset?'сброс '+stamp(reset*1000):'срок сброса неизвестен')+(drop==null?'':' · снижение на '+fmt(drop/100)+' п.п.'):'Свежий лимит не подтверждён';
       list.append(item(title,fresh?fmt(left/100)+'%':'—',line,fresh&&(left===0||drop>=1000)));
@@ -89,6 +90,20 @@
     pane.append(note('Только задания с одинаковым числом измеренных вызовов без известных пропусков. Разница зависит и от нагрузки. Экономию от пропущенных запусков в токенах установить нельзя.'));
   }
   function ideas(doc,pane){
+    if(doc.periods?.length===4){
+      const leaders=doc.periods[periodIndex][4].map(periodRow).filter(r=>total(r)>0).sort((a,b)=>total(b)-total(a));
+      if(leaders.length){
+        pane.append(el('h3','Где сократить расход · '+periodNames[periodIndex].toLowerCase()));
+        const seen=new Set();
+        for(const r of leaders){
+          const tip=advice(r);
+          if(seen.has(tip))continue;
+          pane.append(item(r.name,fmt(total(r))+' без кеша',tip));
+          seen.add(tip);
+          if(seen.size===3)break;
+        }
+      }
+    }
     pane.append(el('h3','Обзор процессов · по будням в 15:00 ЕКБ'));
     const ekb=new Date(asOf+18000000);
     ekb.setUTCHours(15,0,0,0);
@@ -109,7 +124,7 @@
       if(slow)pane.append(note('Для долгих процессов стоит сверить время ожидания и отделить его от полезной работы. Повторные запросы статуса можно заменить проверкой завершения.'));
       signals(byJob,pane);
     }
-    pane.append(el('h3','По текущим замерам'));
+    pane.append(el('h3','По замерам за 24 часа и журналу Гермеса'));
     if(!doc.review&&doc.jobs)signals(doc.jobs.map(([[n,r,s,g]])=>[r,s,n,g]),pane,true);
     const largest=Object.entries(doc.rows).filter(([,r])=>r.measured).sort((a,b)=>b[1].input-a[1].input)[0];
     if(largest&&largest[1].input>0)pane.append(item(names[largest[0]],fmt(largest[1].input)+' входных без кеша','За сутки здесь больше всего измеренного нового ввода. Для повторных сверок достаточно изменений и причины, полный источник остаётся доступен для проверки.'));
@@ -125,16 +140,131 @@
     const quiet=ranked.find(x=>x.calls>=2&&x.silent*2>=x.calls&&!x.gaps);
     if(quiet)pane.append(item(quiet.name,'Тихих ответов '+quiet.silent+' из '+quiet.calls,'Кандидат на сверку фильтра. При неизменном источнике достаточно локальной проверки, если нет решений, ошибок и обязательного отчёта.'));
   }
-  function panels(doc,list){
-    if(!doc.days){body.append(list);return;}
-    const alerts=doc.limits.flatMap(([at,n,reset,drop],i)=>at&&Date.now()/1000-at<900&&(!reset||reset>Date.now()/1000)&&(n===0||drop>=1000)?[groups[Math.floor(i/2)]+' ('+(i%2?'5 ч':'неделя')+') '+(n===0?'остаток 0%':'быстрый расход, −'+fmt(drop/100)+' п.п.')]:[]);
+  const periodNames=['Сегодня','Вчера','7 дней','30 дней'];
+  const taskTypes=['Работа в чате','Автопроверка','Межчатовый запрос','Отчёт Гермеса'];
+  let periodIndex=0;
+  const quotaFresh=(at,left,reset)=>{
+    const t=Date.now()/1000;
+    return at && left!=null && t-at>=-60 && t-at<900 && (!reset||reset>t);
+  };
+  function quotas(doc){
+    const section=el('section',null,'ai-mini');
+    section.append(el('h3','Остаток квоты · сброс по ЕКБ'));
+    const grid=el('div',null,'ai-quotas');
+    for(const [i,name] of groups.entries()){
+      const card=el('div');
+      card.append(el('b',name));
+      for(const j of [0,1]){
+        const [at,left,reset,drop]=doc.limits[i*2+j], fresh=quotaFresh(at,left,reset);
+        const row=el('div',null,'ai-window');
+        row.append(el('span',j?'5 часов':'Неделя'),el('b',fresh?fmt(left/100)+'%':'—',fresh&&(left===0||drop>=1000)?'ai-high':''),el('small',fresh?(reset?stamp(reset*1000):'Срок неизвестен'):'Нет замера'));
+        card.append(row);
+      }
+      grid.append(card);
+    }
+    section.append(grid);
+    return section;
+  }
+  function compare(value,prev,measured,gaps,prevCount,prevGaps){
+    if(measured*10<7*(measured+gaps)||prevCount*10<7*(prevCount+prevGaps))return '—';
+    if(value==null||prev==null)return '—';
+    if(value===prev)return '0%';
+    if(!prev)return 'с нуля';
+    const pct=Math.abs((value-prev)/prev*100);
+    return pct<0.1?'≈0%':(value>prev?'+':'−')+fmt(Math.round(pct*10)/10)+'%';
+  }
+  const periodRow=([input,cache,output,measured,gaps,prev,prevCount,prevGaps,top],i)=>({
+    name:names[codes[i]],input,cache,output,measured,gaps,prev,prevCount,prevGaps,top
+  });
+  function advice(r){
+    const kind=r.top?.[0]?.[2];
+    if(kind===1)return 'Для автопроверок достаточно передавать ИИ только изменения и ошибки, сохраняя обязательные отчёты.';
+    if(kind===2)return 'Между чатами достаточно передавать краткий итог и ссылку на источник вместо полной переписки.';
+    if(kind===3)return 'В отчётах Гермеса повторяющиеся строки можно свести в итог по группам и отдельно перечислить отклонения.';
+    if(r.output>r.input)return 'Для длинных ответов поможет краткая сводка с деталями в отдельном файле.';
+    return 'Сократить повторный ввод помогут выборки из журналов за нужный период вместо полных файлов.';
+  }
+  function breakdown(r,sum,hasPeriods){
+    const section=el('details',null,'ai-dept');
+    const head=el('summary'),name=el('div',null,'ai-name');
+    const value=total(r);
+    const track=el('div',null,'ai-track'),fill=el('div');
+    fill.style.width=(sum?100*value/sum:0)+'%';
+    track.append(fill);name.append(el('b',r.name),track);
+    const delta=el('span',hasPeriods?compare(value,r.prev,r.measured,r.gaps,r.prevCount,r.prevGaps):'—');
+    head.append(name,el('b',fmt(value)),delta,el('span',fmt(r.measured)));
+    section.append(head);
+    const more=el('div',null,'ai-extra');
+    const parts=el('div',null,'ai-parts');
+    for(const [k,label] of [['input','Вход без кеша'],['output','Выход'],['cache','Кеш отдельно']]){
+      const col=el('div');col.append(el('small',label),el('div',fmt(r[k])));parts.append(col);
+    }
+    more.append(parts);
+    if(hasPeriods)more.append(note('Прошлый период · '+fmt(r.prev)+' токенов · ходов с замером '+fmt(r.prevCount)));
+    if(r.gaps||r.prevGaps)more.append(note('Ходов без разбивки за выбранный период · '+fmt(r.gaps)+(hasPeriods?' · за прошлый · '+fmt(r.prevGaps):''),true));
+    if(r.top?.length){
+      more.append(el('h4','Самые затратные ходы · ЕКБ'));
+      for(const [at,amount,type] of r.top){
+        const row=el('div',null,'ai-task');
+        row.append(el('span',taskTypes[type]),el('small',stamp(at*1000)),el('b',fmt(amount)));
+        more.append(row);
+      }
+    }
+    if(value>0)more.append(note(advice(r)));
+    section.append(more);return section;
+  }
+  function overview(doc,pane){
+    const hasPeriods=doc.periods?.length===4;
+    const content=el('div',null,'ai-summary'), buttons=el('div',null,'ai-periods');
+    function draw(){
+      const [start,end,priorStart,priorEnd,rows]=hasPeriods?doc.periods[periodIndex]:[doc.at-86400,doc.at];
+      const all=rows?rows.map(periodRow):codes.map(k=>({...doc.rows[k],name:names[k]}));
+      all.sort((a,b)=>(total(b)??-1)-(total(a)??-1));
+      const sum=k=>all.reduce((n,r)=>n+(r[k]??0),0);
+      const value=sum('measured')?sum('input')+sum('output'):null;
+      const prev=sum('prevCount')?sum('prev'):null;
+      const lead=el('div',null,'ai-lead'), stat=el('div');
+      const range=(from,to)=>periodIndex>0&&hasPeriods
+        ?[stamp(from*1000).slice(0,5),stamp((to-1)*1000).slice(0,5)].filter((s,i,a)=>!i||a[0]!==s).join(' – ')
+        :stamp(from*1000)+' – '+stamp((to-1)*1000);
+      stat.append(el('div','Вход без кеша + выход · токены','ai-kicker'),el('strong',fmt(value)),el('div',range(start,end)+' ЕКБ','ai-time'));
+      lead.append(stat);
+      if(hasPeriods){
+        const trend=el('div');
+        trend.append(el('div','Прошлый период · '+fmt(prev),'ai-kicker'),el('strong',compare(value,prev,sum('measured'),sum('gaps'),sum('prevCount'),sum('prevGaps'))),el('div',range(priorStart,priorEnd)+' ЕКБ','ai-time'));
+        lead.append(trend);
+      }
+      content.replaceChildren(lead);
+      const gaps=sum('gaps'),prevGaps=sum('prevGaps');
+      content.append(note('Ходов с замерами · '+fmt(sum('measured'))+(gaps||prevGaps?'. Без разбивки · '+fmt(gaps)+(hasPeriods?', в прошлом периоде · '+fmt(prevGaps):'')+'. Итоги по доступным замерам неполные.':''),!!(gaps||prevGaps)));
+      if(hasPeriods&&prev!=null&&value!=null&&(sum('measured')*3<7*gaps||sum('prevCount')*3<7*prevGaps))content.append(note('Динамика скрыта · в одном из периодов измерено меньше 70% ходов.'));
+      if(hasPeriods&&(periodIndex>=2||prev==null))content.append(note((periodIndex>=2?'Период включает только завершённые дни. ':'')+(prev==null?'Нет замеров за прошлый период.':'Журнал может охватывать только часть периода.')));
+      if(!hasPeriods)content.append(note('Доступны только последние 24 часа. Сравнение периодов и отдельные ходы пока недоступны.'));
+      if(doc.limits)content.append(quotas(doc));
+      const table=el('div',null,'ai-depts'),columns=el('div',null,'ai-columns');
+      for(const title of ['Чат и доля','Без кеша','Изм.','Ходы'])columns.append(el('span',title));
+      table.append(columns);
+      for(const r of all)table.append(breakdown(r,value,hasPeriods));
+      content.append(table,note('В строке чата доступны подробности. Прочерк в динамике — нет замеров или в одном из периодов измерено меньше 70% ходов. Сравнение учитывает только измеренные токены. Охват журнала менялся, поэтому снижение объёма само по себе не подтверждает экономию.'));
+      Array.from(buttons.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(periodIndex===i)));
+    }
+    if(hasPeriods){
+      for(const [i,label] of periodNames.entries()){
+        const b=el('button',label);b.type='button';b.onclick=()=>{periodIndex=i;draw();};buttons.append(b);
+      }
+      pane.append(buttons);
+    }
+    pane.append(content);draw();
+  }
+  function panels(doc){
+    if(!doc.days){overview(doc,body);return;}
+    const alerts=doc.limits.flatMap(([at,n,reset,drop],i)=>quotaFresh(at,n,reset)&&(n===0||drop>=1000)?[groups[Math.floor(i/2)]+' ('+(i%2?'5 ч':'неделя')+') '+(n===0?'остаток 0%':'быстрый расход, −'+fmt(drop/100)+' п.п.')]:[]);
     if(alerts.length)body.append(note(alerts.join(' · '),true));
     const nav=el('div',null,'ai-tabs'),pane=el('div',null,'ai-pane');
     const show=()=>{
       pane.replaceChildren();
       Array.from(nav.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(tab===i)));
-      if(!tab)pane.append(list);
-      else [null,charts,quota,ranking,ideas][tab](doc,pane);
+      [overview,charts,quota,ranking,ideas][tab](doc,pane);
     };
     ['Отделы','По дням','Квоты','Задания','Предложения'].forEach((s,i)=>{
       const b=el('button',s);b.type='button';b.onclick=()=>{tab=i;show();};nav.append(b);
@@ -142,50 +272,11 @@
     body.append(nav,pane);show();
   }
   function render(doc){
-    const all=Object.entries(names).map(([k,name])=>({...doc.rows[k],name}));
-    if(!Number.isSafeInteger(doc.at)||all.some(r=>!Number.isSafeInteger(r.budget)||r.budget<=0))throw Error();
+    if(!Number.isSafeInteger(doc.at)||codes.some(c=>!doc.rows[c]))throw Error();
     asOf=doc.at*1000;
-    all.sort((a,b)=>(total(b)??-1)-(total(a)??-1));
-    const sum=k=>all.reduce((n,r)=>n+r[k],0);
-    const lead=el('div',null,'ai-lead');
-    const stat=el('div');
-    stat.append(el('div','ББ · учтено за 24 часа','ai-kicker'),el('strong',sum('measured')?fmt(sum('input')+sum('cache')+sum('output')):'—'),el('span',' токенов'));
-    lead.append(stat,el('div',stamp(asOf-86400000)+' — '+stamp(asOf)+' ЕКБ · по времени хода','ai-time'));
-    body.append(lead);
-    if(Date.now()-asOf>300000||Date.now()<asOf-60000)body.append(el('p','Срез устарел. Время последнего замера указано выше.','ai-warning'));
-    const gaps=sum('gaps');
-    body.append(el('p','Ходов с замерами — '+fmt(sum('measured'))+'. Без полной разбивки — '+fmt(gaps)+'.'+(gaps?' Суммы неполные.':''),gaps?'ai-warning':'ai-muted'));
-    if(doc.days)body.append(note('Без кеша — '+(sum('measured')?fmt(sum('input')+sum('output')):'—')+' · кеш — '+(sum('measured')?fmt(sum('cache')):'—')));
-    body.append(el('p','Вход без кеша, кеш и выход показаны отдельно. Дневной ориентир служит для предупреждений. Это не квота и не сумма списаний.','ai-muted'));
-    if(doc.days)body.append(note('Codex по контрольным точкам — '+fmt(doc.native)+' ходов. Остальные — последние доступные замеры ББ, включая Gemini. Кеш входит в итог один раз.'));
-    const list=el('div',null,'ai-list');
-    for(const r of all){
-      const box=el('article',null,'ai-box');
-      const top=el('div',null,'ai-row');
-      top.append(el('h3',r.name),el('b',fmt(total(r))));
-      box.append(top);
-      const meta=el('div',null,'ai-row ai-budget');
-      meta.append(el('span','Ориентир '+fmt(r.budget)));
-      if (r.measured) {
-        const percent=100*total(r)/r.budget;
-        const warning=percent>=80;
-        meta.append(el('span',(percent>=100?'Достигнут · ':warning?'Внимание · ':'')+fmt(Math.floor(percent))+'%',warning?'ai-high':''));
-        const track=el('div',null,'ai-track');
-        const bar=el('div',null,warning?'ai-hot':'ai-fill');
-        bar.style.width=Math.min(100,percent)+'%';
-        track.append(bar);
-        box.append(meta,track);
-      } else {
-        meta.append(el('span','Нет замеров','ai-high'));box.append(meta);
-      }
-      const parts=el('div',null,'ai-parts');
-      for(const [k,label] of [['input','Вход'],['cache','Кеш'],['output','Выход']]){
-        const col=el('div');col.append(el('small',label),el('div',fmt(r[k])));parts.append(col);
-      }
-      box.append(parts,el('div','С замерами '+fmt(r.measured)+' · без разбивки '+fmt(r.gaps),'ai-muted'));
-      list.append(box);
-    }
-    panels(doc,list);
+    const stale=Date.now()-asOf>300000||Date.now()<asOf-60000;
+    body.append(note((stale?'Срез устарел · ':'Обновлено · ')+stamp(asOf)+' ЕКБ',stale));
+    panels(doc);
   }
   async function load(){
     clear();

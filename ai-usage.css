@@ -37,3 +37,61 @@
 #ai-usage .ai-day .ai-track div{height:9px}
 #ai-usage .ai-pane .ai-box{overflow-wrap:anywhere}
 @media(max-width:460px){#ai-usage .ai-tabs button{flex:1;padding:7px;font-size:13px}#ai-usage .ai-pane select{font-size:16px}#ai-usage .ai-muted{font-size:13px}}
+#ai-content>p{margin:0 0 8px}
+#ai-usage .ai-summary{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+#ai-usage .ai-summary p{margin:0}
+#ai-usage .ai-periods{display:flex;gap:3px;background:#e3ede9;border-radius:12px;padding:4px}
+#ai-usage .ai-periods button{min-width:0;flex:1;padding:5px 2px;border:0;border-radius:9px;background:transparent;color:#33574f;font:600 14px system-ui}
+#ai-usage .ai-periods button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #103b3126;color:#105744}
+#ai-usage .ai-lead{align-items:center;gap:14px}
+#ai-usage .ai-lead>div{min-width:0;overflow-wrap:anywhere}
+#ai-usage .ai-lead>div+div{text-align:right}
+#ai-usage .ai-lead>div+div strong{font-size:26px}
+#ai-usage .ai-time{font-size:13px}
+#ai-usage .ai-mini h3{font:650 15px system-ui;margin:0 0 6px}
+#ai-usage .ai-quotas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#ai-usage .ai-quotas>div{background:#fff;padding:10px 12px;border-radius:12px;border:1px solid #dce5e1}
+#ai-usage .ai-window{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;font-size:13px;margin-top:4px;gap:2px 6px}
+#ai-usage .ai-window span{min-width:50px}
+#ai-usage .ai-window small{font-size:12px;text-align:right}
+#ai-usage .ai-depts{background:#fff;border-radius:14px;border:1px solid #dce5e1;overflow:hidden}
+#ai-usage .ai-columns,#ai-usage .ai-dept summary{display:grid;align-items:center;text-align:right;grid-template-columns:minmax(0,1fr) 24% 18% 12%;gap:10px;position:relative;padding:13px 18px 13px 38px;overflow-wrap:anywhere;list-style:none}
+#ai-usage .ai-columns{background:#e7f0ed;color:#385a50;font-size:13px;font-weight:600;padding-block:10px}
+#ai-usage .ai-columns span:first-child,#ai-usage .ai-name{text-align:left}
+#ai-usage .ai-dept{border-top:1px solid #e7eeea;color:#163c34}
+#ai-usage .ai-dept summary{cursor:pointer}
+#ai-usage .ai-dept summary::-webkit-details-marker{display:none}
+#ai-usage .ai-dept summary:before{content:'';position:absolute;left:16px;width:6px;height:6px;border:solid #36695b;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+#ai-usage .ai-dept[open] summary:before{transform:rotate(45deg)}
+#ai-usage .ai-dept summary:hover,#ai-usage .ai-dept[open] summary{background:#f2f8f5}
+#ai-usage .ai-dept summary:focus-visible{outline:2px solid #a46b17;outline-offset:-2px}
+#ai-usage .ai-name .ai-track{margin-top:5px;max-width:220px}
+#ai-usage .ai-extra{padding:0 18px 15px 38px;background:#f2f8f5;display:grid;gap:8px;overflow-wrap:anywhere}
+#ai-usage .ai-extra .ai-parts{grid-template-columns:repeat(3,minmax(0,1fr));margin:0}
+#ai-usage .ai-extra h4{font:650 14px system-ui;margin:7px 0 0}
+#ai-usage .ai-task{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;font-size:14px}
+#ai-usage .ai-task b{margin-left:auto}
+@media(max-width:835px){
+ #ai-usage .ai-quotas{grid-template-columns:1fr}
+ #ai-usage .ai-quotas>div{display:grid;grid-template-columns:minmax(0,1fr) 35% 35%;gap:6px;align-items:center;font-size:14px}
+ #ai-usage .ai-window{margin:0}
+ #ai-usage .ai-window small{width:100%;text-align:left}
+}
+@media(max-width:610px){
+ #ai-usage .ai-lead>div+div{text-align:left;display:flex;flex-wrap:wrap;gap:3px 12px;align-items:center;border-top:1px solid #ffffff42;padding-top:9px;width:100%}
+ #ai-usage .ai-lead>div+div strong{font-size:17px;letter-spacing:0}
+ #ai-usage .ai-lead>div+div .ai-time{width:100%}
+ #ai-usage .ai-quotas>div{grid-template-columns:1fr 1fr;gap:3px 13px;padding:8px 12px}
+ #ai-usage .ai-quotas>div>b{grid-column:1/-1}
+ #ai-usage .ai-window{justify-content:start}
+ #ai-usage .ai-columns,#ai-usage .ai-dept summary{grid-template-columns:minmax(0,1fr) 29% 19% 12%;font-size:13px;gap:5px;padding:11px 9px 11px 22px}
+ #ai-usage .ai-dept summary:before{left:8px;width:5px;height:5px}
+ #ai-usage .ai-extra{padding:0 10px 12px}
+ #ai-usage .ai-task{font-size:13px}
+ #ai-usage .ai-task span{width:100%}
+}
+@media(max-width:390px){
+ #ai-usage .ai-periods button,#ai-usage .ai-columns,#ai-usage .ai-dept summary{font-size:12px}
+ #ai-usage .ai-extra .ai-parts{grid-template-columns:minmax(0,1fr)}
+ #ai-usage .ai-extra .ai-parts>div{display:flex;justify-content:space-between;gap:4px}
+}
