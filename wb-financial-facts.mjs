@@ -1,4 +1,4 @@
-import {monthlyCost} from './wb-finance-model.mjs';
+import {monthlyCost,wbTax} from './wb-finance-model.mjs';
 import {operatingByDay,yearTotals} from './wb-operations-model.mjs';
 const minor=n=>Math.round(Number(n)*100),DAY=86400000;
 const K=['before','buyer','payout','logistics','acquiring','storage','acceptance','fines','supplements','other','cost','loss'];
@@ -20,8 +20,7 @@ export function calculateFacts(p,parameters,ledger,advertising){
   const f=d.fields,adReady=advertising?.complete===true&&advertising.period.start<=d.date&&advertising.period.end>=d.date;
   f.ads=adReady?advertising.rows.filter(r=>r.date===d.date).reduce((a,r)=>a+r.spend_minor,0):p.ads_by_day?.[d.date]??null;
   f.operations=operations?.get(d.date)??(ledger?.active?0:null);
-  const vat=parameters.settings.filter(r=>r.key==='vat').sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]?.value;
-  const usn=parameters.settings.filter(r=>r.key==='usn').sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]?.value;
+  const {vat,usn}=wbTax(parameters.settings,d.date);
   // This is the existing accepted daily-history tax rule, distinct from P&L26's VAT threshold.
   f.tax=Number.isFinite(vat)&&Number.isFinite(usn)&&f.buyer!==null?Math.round(f.buyer/(1+vat)*usn+(d.date>'2026-09-01'?f.buyer/(1+vat)*vat:0)):null;
   f.commission=f.before!==null&&f.payout!==null?f.before-f.payout:null;
@@ -78,13 +77,13 @@ export function overlayFinancialReport(report,days,ledger=null,parameters=null){
  }
  if(r.id==='pnl'&&ledger?.active&&parameters){
   const year=String(r.cells.B2?.v??2026),months=yearTotals(ledger.operations,Number(year));
-  const vat=parameters.settings.filter(x=>x.key==='vat').sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]?.value,usn=parameters.settings.filter(x=>x.key==='usn').sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]?.value;
   const mapping={6:'before',18:'buyer',42:'payout',66:'returns',90:'sales',113:'commission_ex_acquiring',114:'reward',115:'spp',116:'logistics',117:'storage',118:'acceptance',119:'fines',120:'supplements',121:'acquiring',126:'cost',127:'loss'};
   for(let c=3;c<=r.cols;c++){
    const col=column(c),start=iso(r.cells[col+'3']?.v),end=iso(r.cells[col+'4']?.v);if(!start||!end)continue;const rows=days.filter(d=>d.date>=start&&d.date<=end);if(!rows.length)continue;
    for(const [row,key] of Object.entries(mapping)){const amount=['sales','returns'].includes(key)?rows.reduce((s,d)=>s+d[key],0):sum(rows,key);set(col+row,amount===null?null:['sales','returns'].includes(key)?amount:amount/100,'finance_api');}
+   const {vat,usn}=wbTax(parameters.settings,start);
    // API history before campaign coverage retains the explicitly migrated monthly archive.
-   const fullMonth=rows.at(-1)?.date===end;
+   const fullMonth=rows[0]?.date===start&&rows.at(-1)?.date===end&&rows.length===1+(Date.parse(end)-Date.parse(start))/DAY;
    const nativeAd=fullMonth&&rows.every(d=>d.fields.ads!==null);
    const ad=nativeAd?sum(rows,'ads'):typeof r.cells[col+'123']?.v==='number'?Math.round(r.cells[col+'123'].v*100):null;
    set(col+'123',ad===null?null:ad/100,nativeAd?'finance_api':'table_input');

@@ -19,10 +19,10 @@ function takeRecoveryCallback() {
 let initialRecovery = takeRecoveryCallback();
 
 const DATA_KEY = "pult-upravleniya:demo:v1";
-const SOURCE_KEY = "pult-upravleniya:sheet:v1";
-const SHEET_SNAPSHOT_KEY = "pult-upravleniya:sheet-snapshot:v1";
-const SALES_SNAPSHOT_KEY = "pult-upravleniya:sales-snapshot:v2";
-const MONTHLY_SALES_KEY = "pult-upravleniya:monthly-sales:v2";
+const SOURCE_KEY = "pult-upravleniya:sheet:native-v1";
+const SHEET_SNAPSHOT_KEY = "pult-upravleniya:sheet-snapshot:native-v1";
+const SALES_SNAPSHOT_KEY = "pult-upravleniya:sales-snapshot:native-v1";
+const MONTHLY_SALES_KEY = "pult-upravleniya:monthly-sales:native-v1";
 const DAY = 86_400_000;
 const ZONE = "Asia/Yekaterinburg";
 const fields = ["revenue", "profit", "costs", "ads"];
@@ -104,7 +104,8 @@ function yesterday() {
 }
 
 function currentMonthStart() {
-  return dateKey().slice(0, 7) + "-01";
+  const day=source?.managed?new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow"}).format(new Date()):dateKey();
+  return day.slice(0, 7) + "-01";
 }
 
 function periodLabel(start, end) {
@@ -445,8 +446,8 @@ async function loadTotal(){
   totalOzon=null;totalLoading=current();renderTotal();
   if(!current())return false;
   try{
-    const [data,ledger]=await Promise.all([requestOwnerQueue(undefined,current,'pult-markets?market=ozon'),window.PultFinanceReports.readOzonOperations().catch(()=>null)]);
-    if(current())totalOzon={snapshot:data.snapshot,ledger:ledger?.report};
+    const data=await requestOwnerQueue(undefined,current,'pult-markets?market=ozon');
+    if(current())totalOzon={snapshot:data.snapshot};
     return !!data.snapshot;
   }catch{return false;}
   finally{if(current()){totalLoading=false;renderTotal();}}
@@ -575,7 +576,7 @@ function wbReady(start,end){
 }
 function renderSales() {
   renderTotal();
-  const end = salesPeriod==='7'||(source?.managed&&salesPeriod==='1')
+  const end = salesPeriod==='7'||(source?.managed&&['month','1'].includes(salesPeriod))
     ?shiftDate(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date()),-1):yesterday();
   const productEnd=salesPeriod==='today'?dateKey():end;
   const pendingProof=['today','month'].includes(salesPeriod)?'':wbWaiting({start:end,end});
@@ -620,11 +621,11 @@ function renderSales() {
   else if (phase === "loading") status = saved + (isMonthly ? "Загружаем чистую прибыль за месяц…" : "Загружаем продажи…");
   else if (phase === "error") status = saved + (isMonthly ? monthlySalesProblem : salesProblem);
   else if (phase === "ready") {
-    status = (isMonthly ? "P&L26" : "Дневные продажи WB") + " · обновлено " + totalStamp(readAt) + " по Екатеринбургу.";
+    status = (isMonthly ? (source.managed ? "WB · с начала месяца по вчерашний день, Москва" : "P&L26") : "Дневные продажи WB") + " · обновлено " + totalStamp(readAt) + " по Екатеринбургу.";
     if (!isMonthly && source?.managed && (window.PultFinanceCompleteness.stale(wbProfitStamp,26*60) ||
         Date.parse(wbProfitStamp)<Date.parse(end+'T00:00:00+03:00')+DAY && salesPeriod!=='today'))
       status+=' Данные WB устарели или время не подтверждено.';
-    if (isMonthly && thisMonth.net === null) status += " За этот месяц данных нет.";
+    if (isMonthly && thisMonth?.net == null) status += " Нет полного набора закрытых дней.";
     if (!isMonthly && !selected.length) {
       const through = salesRows.map(row => row.date).sort().at(-1);
       status += through ? " Отчёт за выбранный день ещё не получен. Последний доступный день — " + periodLabel(through, through) + "." : " Дневные отчёты ещё не получены.";
@@ -773,9 +774,9 @@ function renderWBOrderForecast(start,end){
   for(const [id,title]of [['revenue-before','Ожидаемая выручка до СПП'],['revenue','Ожидаемая выручка после СПП'],['cost','Себестоимость ожидаемых выкупов']])byId('metric-'+id).previousElementSibling.textContent=title;
   byId('metric-operations').closest('article').hidden=true;
   byId('coverage').textContent=result.paused?result.gaps[0]:result.net===null?'Прогноз прибыли не рассчитан: '+result.gaps.slice(0,3).join('; '):'Ожидается '+new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(result.expected)+' продаж после возвратов по прогнозу выкупа';
-  byId('source-status').textContent='Заказы WB · день Москвы · '+(orders?.note??'ожидаем источник')+' · параметры таблицы '+(result.observed_at?rateUpdateFormat.format(new Date(result.observed_at)):'ещё не получены');
+  byId('source-status').textContent='Заказы WB · день Москвы · '+(orders?.note??'ожидаем источник')+' · параметры Пульта '+(result.observed_at?rateUpdateFormat.format(new Date(result.observed_at)):'ещё не получены');
   byId('metric-details').hidden=false;
-  const forecastExplanation='Заказы × процент выкупа каждого артикула из «ЮнитТехничкаРНП», с ограничением по уже известным отменам. Возвраты после выкупа оценены по последним 30 завершённым дням (при отсутствии выкупов — по той же категории, затем доступной истории артикула; выборка указана в разборе): выручка и себестоимость уменьшаются, обратная доставка учтена один раз. Выручка — по ценам заказов. Логистика уже включает невыкупы; второй раз не вычитается. Скидка СПП для налогов — по фактическому соотношению цен за 30 дней, при отсутствии истории — по ценам таблицы. Себестоимость — по месяцам, при пустом месяце берётся предыдущий. Некорректный резерв 100% выкупа заменён фактическим средним той же категории; связанная логистика пересчитана по тарифам доставки. Источник указан в разборе. Реклама — фактическая за московский день, хранение — дневной норматив. Налоги учтены. Операционные расходы исключены. Это прогнозная оценка; фактическая прибыль — в «Продажах».';
+  const forecastExplanation='Выкуп и возвраты по артикулу за 30 завершённых дней по Москве из заказов и отчётов WB. Цены до и после СПП по реализации. Комиссия, логистика, эквайринг и хранение из параметров Пульта, обратная доставка по отчётам WB. При нехватке данных прогноз недоступен.';
   byId('metric-details').textContent='Прогноз прибыли по заказам с учётом выкупа, возвратов, рекламы и налогов. До операционных расходов. Фактическая прибыль — в разделе «Продажи».';
   let detail=byId('wb-order-forecast-detail');if(!detail){detail=document.createElement('details');detail.id='wb-order-forecast-detail';byId('metric-details').after(detail);}detail.hidden=!!result.paused;detail.replaceChildren();const summary=document.createElement('summary');summary.textContent='Как рассчитан прогноз прибыли WB';detail.append(summary);const explanation=document.createElement('p');explanation.textContent=forecastExplanation;detail.append(explanation);
   const dl=document.createElement('dl');dl.className='profit-totals';for(const [key,label]of [['revenue','Ожидаемая выручка до СПП'],['commission','Комиссия WB'],['cost','Себестоимость ожидаемых выкупов'],['logistics','Логистика с невыкупами'],['acquiring','Эквайринг'],['tax','НДС и УСН'],['storage','Хранение — норматив'],['ads','Реклама — факт']]){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=money(result.net===null?null:result.lines[key]);dl.append(dt,dd);}detail.append(dl);
@@ -1294,6 +1295,7 @@ function dashboardKey(data) {
     data.sales.source_observed_at??data.sales.observed_at,data.sales.error,data.month.valueRanges,currentMonthStart()]);
 }
 function applyOwnerDashboard(data) {
+  if(data.sales?.native_finance!==true || data.month?.source!=="WB Finance API")throw Error("Ожидаются данные WB Finance API");
   const overview = parseRnpSheet(data.forecast.valueRanges);
   const sales = Array.isArray(data.sales.records) ? data.sales.records.filter(row => validDate(row.date)).map(row=>({
     ...row, margin: wbAfterTax(row)
@@ -1302,7 +1304,7 @@ function applyOwnerDashboard(data) {
   const [starts, profits] = data.month.valueRanges;
   const monthIndex = (starts.values?.[0] ?? []).findIndex((value) => sheetDate(value) === monthStart);
   const monthProfit = profits.values?.[0]?.[monthIndex];
-  const net = Number.isFinite(monthProfit) ? Math.round(monthProfit * 100) : null;
+  const net = data.month.complete===true && Number.isFinite(monthProfit) ? Math.round(monthProfit * 100) : null;
   const loadedAt = new Date();
 
   source = { client: "supabase", sheetId: "owner", format: RNP_FORMAT, range: "", managed: true };
@@ -1315,13 +1317,13 @@ function applyOwnerDashboard(data) {
     salesReadAt = data.sales.source_observed_at || data.sales.observed_at ? new Date(data.sales.source_observed_at || data.sales.observed_at) : loadedAt;
   }
   lastRead = loadedAt;
-  monthlySales = { date: monthStart, net, loadedAt };
+  monthlySales = { date: monthStart, net, loadedAt: salesReadAt };
   monthlySalesPhase = "ready";salesPhase = data.sales.error ? "error" : "ready";salesProblem = data.sales.error || "";
   salesSaveFailed = monthlySalesSaveFailed = false;
   try {
     saveSheetSnapshot(SHEET_SNAPSHOT_KEY, googleRows, loadedAt, 30);
     if (!data.sales.error) saveSheetSnapshot(SALES_SNAPSHOT_KEY, salesRows, salesReadAt, 7);
-    saveSheetSnapshot(MONTHLY_SALES_KEY, [{ date: monthStart, net }], loadedAt, 31);
+    saveSheetSnapshot(MONTHLY_SALES_KEY, [{ date: monthStart, net }], salesReadAt, 31);
     showNotice("");
   } catch {
     showNotice("Устройство не сохранило показатели для следующего запуска.", true);
@@ -1887,14 +1889,13 @@ window.PultTraffic.subscribe((v,quiet)=>{
     const current=()=>valid()&&seq===requestNumber&&!ownerRefresh&&!!readOwnerSession();
     const combined=v.name==='total';
     if(combined&&totalLoading)return false;
-    const [data,ozon,ledger]=await Promise.all([
+    const [data,ozon]=await Promise.all([
       requestOwnerQueue(undefined,current,'pult-metrics'),
-      combined?requestOwnerQueue(undefined,current,'pult-markets?market=ozon'):null,
-      combined?window.PultFinanceReports.readOzonOperations():null
+      combined?requestOwnerQueue(undefined,current,'pult-markets?market=ozon'):null
     ]);
     if(!current()||!window.PultTraffic.idle()||data.sales.error)return false;
-    if(combined&&(totalRequest!==totalSeq||!ozon?.snapshot||!ledger?.report))return false;
-    const next=combined?{snapshot:ozon.snapshot,ledger:ledger.report}:null;
+    if(combined&&(totalRequest!==totalSeq||!ozon?.snapshot))return false;
+    const next=combined?{snapshot:ozon.snapshot}:null;
     const wbChanged=dashboardSignature!==dashboardKey(data)||salesPhase!=='ready';
     if(wbChanged||combined&&!window.PultTraffic.same(next,totalOzon)){
       window.PultTraffic.stable(()=>{

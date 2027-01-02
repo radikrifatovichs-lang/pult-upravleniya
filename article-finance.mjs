@@ -16,13 +16,13 @@ export function ledgerArticleFinance(ledger,items,observed_at){
  for(const r of map.values()){
   const f=r.fields,u=items[r.article],validTax=u&&['Доходы','УСН-доходы'].includes(u.tax_system)&&finite(u.usn)&&finite(u.vat);
   if(r.article&&f.cost===0&&r.sales!==r.returns&&u?.cost>0)f.cost=null;
-  f.commission=f.before!==null&&f.payout!==null?f.before-f.payout:null;f.tax=f.buyer===0?0:validTax&&f.buyer!==null?money(f.buyer/100/(1+u.vat)*(u.vat+u.usn)):null;
+  f.commission=f.before!==null&&f.payout!==null?f.before-f.payout:null;f.tax=f.buyer===0?0:validTax&&f.buyer!==null?money(f.buyer/100/(1+u.vat)*(u.vat+(r.date<'2027-01-01'?.01:r.date<'2028-01-01'?.06:u.usn))):null;
   const keys=['payout','logistics','acquiring','services','ads','cost','tax'];f.net=keys.every(k=>Number.isSafeInteger(f[k]))?f.payout-f.logistics-f.acquiring-f.services-f.ads-f.cost-f.tax:null;
   if(!days.has(r.date))days.set(r.date,{date:r.date,before:0,buyer:0,accrual:0});const d=days.get(r.date);
   for(const k of ['before','buyer'])d[k]=d[k]!==null&&f[k]!==null?d[k]+f[k]:null;
   const cash=['payout','logistics','acquiring','services','ads'];d.accrual=d.accrual!==null&&cash.every(k=>Number.isSafeInteger(f[k]))?d.accrual+f.payout-f.logistics-f.acquiring-f.services-f.ads:null;
  }
- return {version:1,observed_at,source:'РР_WBOY_OZON-3.5 · НачисленияЛК / Юнит',days:[...days.values()],rows:[...map.values()]};
+ return {version:1,observed_at,source:'Ozon Seller API · Ozon2027 · Юнит',days:[...days.values()],rows:[...map.values()]};
 }
 export function wbArticleFinance(days,products,advertising){
  const names=new Map(products.map(p=>[String(p.product_id),p.article]));

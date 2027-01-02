@@ -1,6 +1,6 @@
 // U РР ОЗОН, Цены H. December archive and January 2027 revision.
 function datedRate(profit,date){
- if(profit?.source!=='РР_WBOY_OZON-3.5 · Юнит / НачисленияЛК / P&L26'||!/^202(?:6-12|7-\d{2})-\d{2}$/.test(date))return null;
+ if(profit?.source!=='Ozon Seller API · Ozon2027 · Юнит'||!/^202(?:6-12|7-\d{2})-\d{2}$/.test(date))return null;
  return {vat:.05,usn:date<'2027-01-01'?.01:.06};
 }
 import {ledgerArticleFinance} from './article-finance.mjs';
@@ -12,7 +12,7 @@ const finite=v=>typeof v==='number'&&Number.isFinite(v);
 const group=a=>String(a).replace(/_(?:\d+(?:[-–]\d+)?|[2-5]?X{0,2}[SML])$/i,'');
 const add=(a,b)=>{for(const k of ['sales','returns','refusals'])a[k]+=b[k];return a;};
 const empty=()=>({sales:0,returns:0,refusals:0});
-export function buildProfitInputs(units,ledger,months,overheads,observedAt,paymentTreatment='expense',buyoutPolicy=null){
+export function buildProfitInputs(units,ledger,monthly,observedAt,buyoutPolicy=null){
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(observedAt));
  const end=day(Date.parse(today)-DAY),start=day(Date.parse(end)-29*DAY),items={},articles={},groups={},shop=empty();let fees=0,first=null,last=null,historyStart=null;
  for(const r of ledger){const date=serial(r[15]);if(date&&date<=end)historyStart=!historyStart||date<historyStart?date:historyStart;if(!date||date<start||date>end)continue;first=!first||date<first?date:first;last=!last||date>last?date:last;
@@ -23,18 +23,11 @@ export function buildProfitInputs(units,ledger,months,overheads,observedAt,payme
   const c={sales:r[11]??0,returns:r[12]??0,refusals:r[14]??0};if(Object.values(c).some(v=>!finite(v)||v<0))throw Error('invalid_buyout_counts');
   add(articles[a]??=empty(),c);add(groups[group(a)]??=empty(),c);add(shop,c);
  }
- for(const r of units){const a=r[1];if(typeof a!=='string'||!a.trim())continue;if(items[a])throw Error('duplicate_unit_article');
-  const price=r[21],cost=r[28],commission=r[33],acquiring=finite(r[35])&&finite(price)&&price>0?r[35]/price:null;
-  items[a]={cost,commission,acquiring,forward:r[42],reverse:r[43],tax_system:r[52]?.trim()||units[0]?.[52],usn:r[53],vat:r[55],group:group(a)};
+ for(const {article:a,...params} of units){
+  if(!a||typeof a!=='string'||a in items)throw Error('invalid_or_duplicate_unit');
+  items[a]={...params,group:group(a)};
  }
- const monthly={};
- for(let i=0;i<months.length;i++){const date=serial(months[i]);if(!date)continue;const key=date.slice(0,7);const value=label=>overheads.find(r=>r[0]===label)?.[i+1];
-  // The legacy payment category may be removed from P&L after debt is moved to DDS.
-  // Only an absent category means zero; missing cells and required totals stay unknown.
-  const operating=value('Операционные расходы'),payment=overheads.some(r=>r[0]==='(-) Оплата Ozon')?value('(-) Оплата Ozon'):0,interest=value('(-) Займ (Выплата процентов)');
-  monthly[key]={operating,payment,interest,payment_treatment:paymentTreatment};
- }
- return {version:1,observed_at:observedAt,article_finance:ledgerArticleFinance(ledger,items,observedAt),history_start:historyStart,buyout_policy:buyoutPolicy,window:{start,end,days:30,available_start:first,available_end:last},items,articles,groups,shop,other_daily:first?Math.max(0,fees)/(Math.round((Date.parse(end)-Date.parse(first))/DAY)+1):null,monthly,source:'РР_WBOY_OZON-3.5 · Юнит / НачисленияЛК / P&L26'};
+ return {version:1,generation:'ozon-seller-2027-v1',observed_at:observedAt,article_finance:ledgerArticleFinance(ledger,items,observedAt),history_start:historyStart,buyout_policy:buyoutPolicy,window:{start,end,days:30,available_start:first,available_end:last},items,articles,groups,shop,other_daily:first?Math.max(0,fees)/(Math.round((Date.parse(end)-Date.parse(first))/DAY)+1):null,monthly,source:'Ozon Seller API · Ozon2027 · Юнит'};
 }
 function coefficient(c){const n=(c?.sales??0)+(c?.refusals??0);if(!n||c.returns>c.sales)return null;return {rate:(c.sales-c.returns)/n,return_rate:c.returns/n,sample:n,...c};}
 export function buyoutFor(inputs,article){
@@ -59,7 +52,7 @@ export function forecastPause(range,now){
 export function forecastProfit(inputs,orders,range,ads,now=Date.now(),history=null){
  const paused=forecastPause(range,now);if(paused)return paused;
  const gaps=[],warnings=[],lines={revenue:0,cost:0,commission:0,acquiring:0,forward:0,reverse:0,cancelled_logistics:0,taxes:0,advertising:0,other:0,overhead:0},rows=[];
- if(!inputs||inputs.version!==1||!orders)return {net:null,gaps:['Ещё не загружены заказы или параметры расчёта'],warnings,lines,rows};
+ if(inputs?.generation!=='ozon-seller-2027-v1'||inputs.source!=='Ozon Seller API · Ozon2027 · Юнит'||inputs.version!==1||!orders)return {net:null,gaps:['Ещё не загружены заказы или параметры расчёта'],warnings,lines,rows};
  const age=now-Date.parse(inputs.observed_at);if(!Number.isFinite(age)||age>26*3600000||age< -60000)gaps.push('Параметры расчёта устарели');
  if(!finite(ads)||ads<0)gaps.push('Не подтверждены расходы рекламы за выбранный период');else lines.advertising=ads;
  let quantity=0,expected=0;
@@ -93,17 +86,3 @@ export function forecastProfit(inputs,orders,range,ads,now=Date.now(),history=nu
  return {net:gaps.length?null:lines.revenue-expenses,subtotal:lines.revenue-expenses,gaps:[...new Set(gaps)],warnings,lines,rows,quantity,expected,days,observed_at:inputs.observed_at,window:inputs.window};
 }
 
-// Radik, 16.12.2026: December's 40,000 RUB payment settles existing debt.
-// Apply only to the exact confirmed month and amount; retain raw P&L for audit.
-export function excludeConfirmedDebtRepayment(finance){
- const month='2026-12',m=finance.profit?.monthly?.[month];
- if(!m||!finite(m.payment)||m.payment===0)return finance;
- if(m.payment_treatment==='debt_repayment')return finance;
- if(m.payment!==40000||m.payment_treatment!=='expense'||!finite(m.operating)||m.operating<m.payment)throw Error('debt_repayment_source_changed');
- const result=structuredClone(finance);
- result.profit.monthly[month].payment_treatment='debt_repayment';
- result.month_net_source=[...finance.month_net];
- result.month_net=finance.month_net.map((net,i)=>serial(finance.month_dates[i])?.slice(0,7)===month&&finite(net)?net+m.payment:net);
- result.debt_repayments={[month]:{amount:m.payment,source:'РР_WBOY_OZON-3.5 · P&L26 · (-) Оплата Ozon',treatment:'settlement_of_existing_debt',decision_date:'2026-12-16'}};
- return result;
-}

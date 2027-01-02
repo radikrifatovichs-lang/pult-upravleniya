@@ -28,7 +28,7 @@ export function productSales(market,snapshot,orders,article,range,now=Date.now()
  const fields=['before','buyer','commission','logistics','acquiring','storage','acceptance','services','fines','cost','tax','ads','net'],wanted=dates(range),output=[];let shared=0,reason=null;
  if(market==='wb'){
   const source=snapshot?.article_finance,age=now-Date.parse(source?.observed_at);
-  if(!source||!Number.isFinite(age)||age< -60000||age>26*3600000)return {rows:[],reason:'Детализация отчёта реализации ещё не получена.',shared:null};
+  if(snapshot?.finance?.generation!=='ozon-seller-2027-v1'||snapshot.finance.profit?.seller_at!==api?.observed_at||!source||!Number.isFinite(age)||age< -60000||age>26*3600000)return {rows:[],reason:'Детализация отчёта реализации ещё не получена.',shared:null};
   const adAge=now-Date.parse(orders?.advertising?.observed_at),freshAd=Number.isFinite(adAge)&&adAge>=-60000&&adAge<=40*60000?orders.advertising:null;
   const days=wbArticleFinance(source.days,source.products,freshAd);
   for(const date of wanted){const d=days.find(d=>d.date===date);if(!d?.complete){reason='Не все финансовые дни подтверждены.';continue;}
@@ -40,13 +40,15 @@ export function productSales(market,snapshot,orders,article,range,now=Date.now()
   }
  }else{
   const source=snapshot?.finance?.profit?.article_finance,api=snapshot?.buyouts,age=now-Date.parse(source?.observed_at),apiAge=now-Date.parse(api?.observed_at);
-  if(!source||!Number.isFinite(age)||age< -60000||age>26*3600000||!Number.isFinite(apiAge)||apiAge< -60000||apiAge>90*60000)return {rows:[],reason:'Детализация начислений ещё не получена.',shared:null};
+  if(snapshot?.finance?.generation!=='ozon-seller-2027-v1'||snapshot.finance.profit?.seller_at!==api?.observed_at||!source||!Number.isFinite(age)||age< -60000||age>26*3600000||!Number.isFinite(apiAge)||apiAge< -60000||apiAge>90*60000)return {rows:[],reason:'Детализация начислений ещё не получена.',shared:null};
   for(const date of wanted){const d=source.days.find(d=>d.date===date),live=api.days?.find(d=>d.date===date);
-   if(!d||!live?.complete||!live.finance||[['before','seller_minor'],['buyer','buyer_minor'],['accrual','net_accrual_minor']].some(([k,a])=>!int(d[k])||!int(live.finance[a])||Math.abs(d[k]-live.finance[a])>100)){reason='Начисления таблицы за выбранный день ещё не совпадают с полным API. Прибыль товара пока не подтверждена.';continue;}
+   if(!d||!live?.complete||!live.finance||[['before','seller_minor'],['buyer','buyer_minor'],['accrual','net_accrual_minor']].some(([k,a])=>!int(d[k])||!int(live.finance[a])||Math.abs(d[k]-live.finance[a])>100)){reason='Детализация по товарам расходится с итогом Seller API. Прибыль товара пока не подтверждена.';continue;}
    const rows=source.rows.filter(r=>r.date===date&&modelArticle(r.article,'ozon')===article),f=Object.fromEntries(fields.map(k=>[k,rows.length?sum(rows.map(r=>r.fields),k):0]));
    for(const k of ['storage','acceptance','fines'])f[k]=0;output.push({date,sales:sum(rows,'sales'),returns:sum(rows,'returns'),fields:f});
    const unallocated=source.rows.filter(r=>r.date===date&&!r.article);const expenses=unallocated.map(r=>r.fields);const cash=expenses.every(f=>int(f.payout)&&int(f.logistics)&&int(f.acquiring)&&int(f.services)&&int(f.ads))?expenses.reduce((s,f)=>s-f.payout+f.logistics+f.acquiring+f.services+f.ads,0):null;
-   const m=snapshot.finance.profit.monthly[date.slice(0,7)],monthly=m&&[m.operating,m.payment,m.interest].every(Number.isFinite)?Math.round((m.operating-(['debt_repayment','topup'].includes(m.payment_treatment)?m.payment:0)+m.interest)*100/new Date(Date.UTC(+date.slice(0,4),+date.slice(5,7),0)).getUTCDate()):null;
+   const m=snapshot.finance.profit.monthly[date.slice(0,7)],daily=snapshot.finance.operating_by_day;
+   const monthly=daily&&Number.isFinite(m?.interest)&&Number.isFinite(daily[date]??0)
+    ?Math.round(((daily[date]??0)+m.interest/new Date(Date.UTC(+date.slice(0,4),+date.slice(5,7),0)).getUTCDate())*100):null;
    shared=shared!==null&&cash!==null&&monthly!==null?shared+cash+monthly:null;
   }
  }
@@ -58,7 +60,7 @@ export function productForecast(snapshot,orders,article,range,now=Date.now()){
  const o=selectArticleOrders('ozon',orders,article,range),spend=articleAds('ozon',orders,article,range,now),base=snapshot?.finance?.profit;
  if(!base||o.quantity===null)return {net:null,cost:null,ads:spend,reason:o.reason??'Нет параметров прогноза прибыли.'};
  const inputs={...base,other_daily:0,monthly:Object.fromEntries(Object.keys(base.monthly??{}).map(k=>[k,{operating:0,payment:0,interest:0,payment_treatment:'expense'}]))};
- const result=forecastProfit(inputs,{rows:o.rows},range,spend===null?null:spend/100,now,orders?.campaign_orders??orders);
+ const result=forecastProfit(inputs,{rows:o.rows.map(r=>({...r,taxDate:r.date}))},range,spend===null?null:spend/100,now,orders?.campaign_orders??orders);
  return {net:result.net===null?null:Math.round(result.net*100),cost:result.net===null?null:Math.round(result.lines.cost*100),ads:spend,lines:result.lines,reason:result.gaps.join('; '),expected:result.expected};
 }
 export function productWBForecast(snapshot,orders,article,range,now=Date.now()){

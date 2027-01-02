@@ -8,6 +8,20 @@ export function monthlyCost(costs,product,month){
 export function effective(list,key,day,product){
  return list.filter(x=>x.key===key&&x.effective_from<=day&&(product===undefined||x.product_id===product)).sort((a,b)=>b.effective_from.localeCompare(a.effective_from))[0]??null;
 }
+// Effective dates are evaluated per sale. Keep the approved 2027 transition for
+// a site still holding the original December rate and respect later owner settings.
+export function wbTax(settings,date){
+ const rate=key=>effective(settings,key,date);
+ let vat=rate('vat'),usn=rate('usn');
+ if(date<'2026-12-17'&&date>='2026-01-01'){
+  // Original parameters were imported on 17 December. Only extend the known historical pair.
+  vat??=settings.find(r=>r.key==='vat'&&r.effective_from==='2026-12-17'&&r.value===.05);
+  usn??=settings.find(r=>r.key==='usn'&&r.effective_from==='2026-12-17'&&r.value===.01);
+ }
+ if(date>='2027-01-01'&&date<'2028-01-01'&&usn?.value===.01&&usn.effective_from==='2026-12-17')
+  usn={value:.06,effective_from:'2027-01-01'};
+ return {vat:vat?.value,usn:usn?.value};
+}
 export function validateParams(p){
  if(!p||!Array.isArray(p.products)||!Array.isArray(p.costs)||!Array.isArray(p.norms)||!Array.isArray(p.settings)||p.products.length>2000||p.costs.length>50000||p.norms.length>20000||p.settings.length>2000)throw Error('invalid_parameters');
  const ids=new Set(),keys=new Set();for(const r of p.products){if(!/^\d{1,20}$/.test(r.product_id)||typeof r.article!=='string'||r.article.length>200||ids.has(r.product_id))throw Error('invalid_product');ids.add(r.product_id);}
@@ -26,8 +40,8 @@ export function calculateWB(params,inputs,advertising){
  for(let d=inputs.period.start;d<=inputs.period.end;d=new Date(Date.parse(d)+86400000).toISOString().slice(0,10)){if(days.size>=62)throw Error('period_too_large');addDay(d);}
  const grouped=new Map();for(const row of inputs.rows){if(!validDay(row.date)||row.date<inputs.period.start||row.date>inputs.period.end||!/^\d+$/.test(row.product_id)||!Number.isInteger(row.sales)||!Number.isInteger(row.returns)||row.sales<0||row.returns<0||!Number.isSafeInteger(row.before)||!Number.isSafeInteger(row.buyer))throw Error('invalid_sale');const key=row.date+'/'+row.product_id;if(grouped.has(key))throw Error('duplicate_sale_aggregate');grouped.set(key,row);}
  for(const row of grouped.values()){
-  const d=addDay(row.date),id=row.product_id,q=row.sales-row.returns,cost=monthlyCost(params.costs,id,row.date.slice(0,7)),norm=Object.fromEntries(NORM_KEYS.map(k=>[k,effective(params.norms,k,row.date,id)])),vat=effective(params.settings,'vat',row.date),usn=effective(params.settings,'usn',row.date);
-  const f={'revenue-before':row.before,revenue:row.buyer,cost:cost?cost.value*q:null,commission:norm.commission?round(row.before*norm.commission.value):null,logistics:norm.logistics?norm.logistics.value*q:null,acquiring:norm.acquiring?norm.acquiring.value*q:null,tax:vat&&usn?round(row.buyer/(1+vat.value)*(vat.value+usn.value)):null};
+  const d=addDay(row.date),id=row.product_id,q=row.sales-row.returns,cost=monthlyCost(params.costs,id,row.date.slice(0,7)),norm=Object.fromEntries(NORM_KEYS.map(k=>[k,effective(params.norms,k,row.date,id)])),{vat,usn}=wbTax(params.settings,row.date);
+  const f={'revenue-before':row.before,revenue:row.buyer,cost:cost?cost.value*q:null,commission:norm.commission?round(row.before*norm.commission.value):null,logistics:norm.logistics?norm.logistics.value*q:null,acquiring:norm.acquiring?norm.acquiring.value*q:null,tax:Number.isFinite(vat)&&Number.isFinite(usn)?round(row.buyer/(1+vat)*(vat+usn)):null};
   d.quantity+=row.sales;d.returns_quantity+=row.returns;
   for(const [key,value] of Object.entries(f)){if(value===null){d.fields[key]=null;d.gaps.push((products.get(id)?.article??id)+': нет параметра '+key);}else if(d.fields[key]!==null)d.fields[key]+=value;}
   d.articles.push({product_id:id,article:products.get(id)?.article??id,sales:row.sales,returns:row.returns,fields:f,cost_month:cost?.month??null,cost_carried:cost?.carried??false});

@@ -27,7 +27,7 @@ export function reserveLoader(read){
    pending=Promise.resolve().then(read).then(result=>{
     if(ticket!==generation)return;
     const item=result?.reserve;
-    if(result?.source!=='google_sheets_v21'||item?.version!==2||!fresh(item.observed_at,now,26*60*minute))throw Error('reserve_unavailable');
+    if(result?.source!=='google_sheets_v21'||item?.source!=='Ozon2027'||item.version!==2||!fresh(item.observed_at,now,26*60*minute))throw Error('reserve_unavailable');
     if(!data||Date.parse(item.observed_at)>=Date.parse(data.observed_at))data=item;
     failed=false;
    }).catch(()=>{if(ticket===generation){failed=true;next=now+5*minute;}})
@@ -49,7 +49,7 @@ function mappings(data,history){
  return map;
 }
 export function selectReserve(data,range,article='',history=null,now=Date.now()){
- if(data?.version!==2||!fresh(data.observed_at,now,26*60*minute))return null;
+ if(data?.source!=='Ozon2027'||data.version!==2||!fresh(data.observed_at,now,26*60*minute))return null;
  const {start,end}=range,expected=(Date.parse(end)-Date.parse(start))/day+1;
  if(!Number.isInteger(expected)||expected<1||expected>31)return null;
  if(end>=moscowDay(now)||end>=moscowDay(Date.parse(data.observed_at)))return null;
@@ -109,7 +109,7 @@ export function reservePanel(cache,range,history,view,needs,live){
    out.style.cssText='grid-column:1/-1;border-left:4px solid #c68b24;overflow-wrap:anywhere;margin-bottom:14px';
    const v=article?selectReserve(data,range,article,history,at):base;
    out.append(element('h2',any?'Данные из Google-таблицы (без сверки с API Ozon)':'Сверка после восстановления API'));
-   out.append(element('small','РР_WBOY_OZON-3.5 · '+short(range.start)+(range.start===range.end?'':' — '+short(range.end))+' · Москва'));
+   out.append(element('small','Ozon2027 · '+short(range.start)+(range.start===range.end?'':' — '+short(range.end))+' · Москва'));
    if(!v){
     out.append(element('p',cache.busy?'Читаем таблицу…':'Резервный срез недоступен. Ниже — доступные данные API.'));
    }else{

@@ -20,13 +20,18 @@ window.PultFinanceReports=(()=>{
   if(state?.report.id===id&&hash&&hash===state.comparison?.source_sha256&&latest.revision===state.revision)return true;
   return refresh(id,null,valid);
  }
+ function assertMirror(result,id){
+  if(result?.mode!=='google_table_mirror')return;
+  const report=result.report;
+  if(report?.id!==id||report.book!==(id.startsWith('ozon_')?'Ozon2027':'WB2027'))throw Error('awaiting_new_mirror');
+ }
  async function refresh(next=id,revision=null,background=null){
   if(!api?.hasSession()){state=null;render();return;}const generation=++epoch;loading=true;id=next;version=revision;if(!background)render();
-  try{const m=await model;catalog=market==='ozon'?m.OZON_REPORTS:m.REPORTS;const result=await api.request(undefined,'?report='+id+(revision?'&revision='+revision:''));if(generation!==epoch||!api.hasSession())return;if(['daily','ozon_daily'].includes(result.report.id)&&result.report.rnp_inputs_gzip&&window.PultRNP)result.report=await window.PultRNP.decode(result.report);if(generation!==epoch||!api.hasSession())return;if(['weekly','ozon_weekly'].includes(result.report.id)&&result.mode==='google_table_mirror'){
+  try{const m=await model;catalog=market==='ozon'?m.OZON_REPORTS:m.REPORTS;const result=await api.request(undefined,'?report='+id+(revision?'&revision='+revision:''));if(generation!==epoch||!api.hasSession())return;assertMirror(result,id);if(['daily','ozon_daily'].includes(result.report.id)&&result.report.rnp_inputs_gzip&&window.PultRNP)result.report=await window.PultRNP.decode(result.report);if(generation!==epoch||!api.hasSession())return;if(['weekly','ozon_weekly'].includes(result.report.id)&&result.mode==='google_table_mirror'){
     result.weekly=await import('./weekly.mjs');
     try{
      const detail=await api.request(undefined,'?report='+(market==='ozon'?'ozon_daily':'daily'));
-     result.weeklyInputs=(await window.PultRNP.decode(detail.report)).rnp_inputs;
+     assertMirror(detail,market==='ozon'?'ozon_daily':'daily');result.weeklyInputs=(await window.PultRNP.decode(detail.report)).rnp_inputs;
     }catch{result.weeklyInputs=null;}
     if(generation!==epoch||!api.hasSession())return;
    }
@@ -36,7 +41,7 @@ window.PultFinanceReports=(()=>{
      result.overview=await import('./dashboard.mjs');
      if(generation!==epoch||!api.hasSession())return;
      const weekly=await api.request(undefined,'?report='+weeklyId);
-     if(weekly.mode==='google_table_mirror'&&weekly.report.id===weeklyId)result.series=weekly.report;
+     assertMirror(weekly,weeklyId);if(weekly.mode==='google_table_mirror'&&weekly.report.id===weeklyId)result.series=weekly.report;
     }catch(e){if(e.status===401)throw e;}
     if(generation!==epoch||!api.hasSession())return;
    }
@@ -117,9 +122,9 @@ window.PultFinanceReports=(()=>{
    const detail=node('details');detail.append(node('summary','Расходы и данные по дням'));const table=node('table');table.className='finance-native-table';const head=table.createTHead().insertRow();for(const x of ['Дата','Продажи','Возвраты','Реклама, ₽','Операционные расходы, ₽','Прибыль, ₽'])head.append(node('th',x));const body=table.createTBody();for(const d of [...state.native_finance].reverse()){const tr=body.insertRow();for(const x of [d.date,d.sales,d.returns,...['ads','operations','net'].map(k=>d.fields[k]===null?'нет данных':new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(d.fields[k]/100))])tr.insertCell().textContent=x;}const scroll=node('div');scroll.className='finance-report-scroll';scroll.append(table);detail.append(scroll);box.append(detail,node('small',last.source+' · получено '+when(state.facts_observed_at)));r.append(box);
   }
   for(const note of report.notices??[])r.append(node('p',note));
-  const info=node('p',mirrored?'Копия Google-таблицы «'+(report.book??'РР_WBOY_РНП+ФинУчет_6.0')+'», вкладка «'+report.title+'». Значения и формулы перенесены из таблицы.':'Перенесённый отчёт');info.className='finance-report-source';r.append(info,node('p','Данные таблицы получены: '+when(report.observed_at)));
+  const info=node('p',mirrored?'Копия Google-таблицы «'+report.book+'», вкладка «'+report.title+'». Значения и формулы перенесены из таблицы.':'Перенесённый отчёт');info.className='finance-report-source';r.append(info,node('p','Данные получены '+when(report.observed_at)));
   const comparison=state.comparison,check=node('details');check.append(node('summary',mirrored?'Обновление из Google-таблицы · ежедневно с 09:00 Екатеринбурга':'Ежедневная сверка с таблицей'));
-  if(comparison?.mode==='google_table_mirror')check.append(node('p','Последняя проверка: '+when(comparison.source_observed_at)+'. Проверено значений: '+comparison.checked+'. Ошибок в исходной таблице: '+comparison.source_errors.length+'.'));
+  if(comparison?.mode==='google_table_mirror')check.append(node('p','Снимок от '+when(comparison.source_observed_at)+' · '+(comparison.mirror_cells??Object.keys(report.cells).length)+' ячеек. Независимая сверка проводится отдельно.'));
   else check.append(node('p','Первоначальная копия. Подтверждение обновления появится после следующего чтения источника.'));r.append(check);
   if(['daily','ozon_daily'].includes(id)&&window.PultRNP){const box=node('div');r.append(box);window.PultRNP.render(box,state,{display,explain,collapsed,saveGroups});return;}
   const tools=node('div');tools.className='finance-report-tools';const find=node('input');find.type='search';find.placeholder='Найти строку, артикул или статью';find.setAttribute('aria-label','Поиск в отчёте');find.value=search;let timer;find.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{search=find.value;limit=100;void drawTable(report);},180);};
