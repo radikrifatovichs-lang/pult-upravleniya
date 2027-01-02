@@ -657,3 +657,37 @@ html { overscroll-behavior-y: contain; }
 #tests-feed .ab-bids button:not(.primary){background:white;color:#095b48;border:1px solid #9fbeb4}
 #tests-feed .ab-bids .bid-line:has(form)>button{display:none}
 #tests-feed .ab-bids form{margin:0}
+
+/* Редактирование кампаний на узких и сенсорных экранах */
+@media (max-width:1100px), (pointer:coarse){
+  .campaign-quick:not(:empty) { margin-top:10px }
+  .campaign-quick .button,
+  .ozon-campaign-table .campaign-status-actions > .button.ozon-manage {
+    min-height:44px; width:100%; padding:7px 6px; font-size:13px;
+    background:#ebf6f2; color:#0d5848; border:1px solid #a8d1c4;
+    line-height:1.3; border-radius:10px; white-space:normal; touch-action:manipulation
+  }
+  .campaign-quick .button:disabled,
+  .ozon-campaign-table .campaign-status-actions > .button.ozon-manage:disabled {
+    color:#53645f; background:#f1f4f3; border-color:#dae5e1
+  }
+  .ozon-campaign-table .campaign-status-actions > .button:not(.ozon-manage),
+  .campaign-identity .campaign-phrases-button {min-height:40px}
+  #campaign-action-dialog, .ozon-action-dialog {
+    max-height:90vh;max-height:90dvh;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;
+    padding:16px;scroll-padding-top:82px;padding-bottom:max(16px,env(safe-area-inset-bottom))
+  }
+  :is(#campaign-action-dialog,.ozon-action-dialog) .campaign-dialog-header {top:-16px;gap:6px}
+  :is(#campaign-action-dialog,.ozon-action-dialog) .campaign-dialog-header h2 {font-size:18px;line-height:1.2;min-width:0}
+  :is(#campaign-action-dialog,.ozon-action-dialog) :is(input,select) {font-size:16px;max-width:100%;min-width:0}
+  :is(#campaign-action-dialog,.ozon-action-dialog) :is(form,label,.form-grid,.campaign-action-form) {min-width:0;max-width:100%}
+  :is(#campaign-action-dialog,.ozon-action-dialog) .button {
+    min-height:44px;white-space:normal;overflow-wrap:anywhere;max-width:100%;touch-action:manipulation
+  }
+  :is(#campaign-action-dialog,.ozon-action-dialog) > .button {width:100%;margin-top:10px}
+}
+@media(max-width:650px){
+  #campaign-action-dialog, .ozon-action-dialog {width:calc(100vw - 24px);max-width:calc(100vw - 24px)}
+  .campaign-dialog-header .button {padding-inline:8px}
+  .ozon-product-list label span {min-width:0}
+}

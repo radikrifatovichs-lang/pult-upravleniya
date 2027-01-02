@@ -24,8 +24,42 @@ window.PultCampaigns=(()=>{
  function filtered(){const term=$('campaigns-search').value.trim().toLocaleLowerCase('ru');return (snapshot?.items??[]).filter(c=>bucket(c)===list&&($('campaigns-payment').value==='all'||c.payment===$('campaigns-payment').value)&&($('campaigns-placement').value==='all'||zone(c)===$('campaigns-placement').value)&&(!term||[c.name,c.id,...c.products.filter(p=>p.advertised!==false).map(p=>[p.nm_id,p.vendor_code,p.name].join(' '))].join(' ').toLocaleLowerCase('ru').includes(term)));}
  function cell(main,sub){const td=node('td','campaign-number');td.append(node('strong','',main));if(sub)td.append(node('small','',sub));return td;}
  function bidDisabled(c,b){return !canAct()||c.write_access?.ready===false||!c.capabilities?.bid||!b.min||!b.step||![4,9,11].includes(c.status);}
+ const compact=window.matchMedia('(max-width:1100px), (pointer:coarse)');
+ function unavailable(){
+  if(!navigator.onLine)return 'Нет подключения к сети.';
+  if(!api.hasSession())return 'Для управления нужен вход в аккаунт.';
+  if(loading||!ready)return 'Идёт проверка данных кампании.';
+  if(!fresh())return 'Данные устарели. Для изменения нужна свежая версия кампании.';
+  return '';
+ }
+ function dialogNotice(text){
+  const d=$('campaign-action-dialog');
+  d.querySelector('[role=alert]')?.remove();
+  const note=node('p','form-error',text);note.setAttribute('role','alert');d.append(note);note.scrollIntoView({block:'nearest'});
+ }
+ function quickBid(c){
+  const box=node('div','campaign-quick');
+  const bids=c.bids.filter(b=>c.products.some(p=>p.nm_id===b.nm_id&&p.advertised!==false));
+  if(!bids.length)return box;
+  const single=bids.length===1;
+  const button=btn(single?'Ставка '+rub(bids[0].value/100):'Ставки · '+bids.length,()=>{
+   if(single)return openBid(c,bids[0]);
+   const d=dialogBase('Ставки WB');
+   d.append(node('p','',c.name));
+   for(const b of bids){
+    const p=c.products.find(p=>p.nm_id===b.nm_id&&p.advertised!==false);
+    const edit=btn((p.vendor_code||'WB '+b.nm_id)+' · '+(placements[b.placement]||b.placement)+' · '+rub(b.value/100),()=>openBid(c,b));
+    edit.disabled=bidDisabled(c,b);d.append(edit);
+   }
+  },'button button-outline');
+  button.setAttribute('aria-label','Изменить '+(single?'ставку':'ставки')+' '+c.payment.toUpperCase()+' · '+c.name);
+  button.disabled=bids.every(b=>bidDisabled(c,b));
+  box.append(button);
+  if(button.disabled&&!busy)box.append(node('small','',unavailable()||(!c.capabilities?.bid||c.write_access?.ready===false?'Изменение недоступно':'Допустимые ставки уточняются')));
+  return box;
+ }
  function bidCell(c){
-  if(c.payment!=='cpc'||!c.bids.length)return cell(c.bids.map(x=>rub(x.value/100)).join(' / ')||'—',c.payment==='cpc'?'за клик':'за 1 000 показов');
+  if(compact.matches||c.payment!=='cpc'||!c.bids.length)return cell(c.bids.map(x=>rub(x.value/100)).join(' / ')||'—',c.payment==='cpc'?'за клик':'за 1 000 показов');
   const td=node('td','campaign-number');
   for(const b of c.bids){
    const p=c.products.find(x=>x.nm_id===b.nm_id);
@@ -42,7 +76,7 @@ window.PultCampaigns=(()=>{
   }
   return td;
  }
- function identity(c){const current=c.products.filter(p=>p.advertised!==false);const td=node('td','campaign-identity');const b=btn(c.name,()=>{expanded.has(c.id)?expanded.delete(c.id):expanded.add(c.id);render();},'campaign-name');b.setAttribute('aria-label',c.name);b.setAttribute('aria-expanded',String(expanded.has(c.id)));b.setAttribute('aria-controls','campaign-detail-'+c.id);td.append(b,node('small','',`ID ${c.id} · ${current.length===1?'WB '+current[0].nm_id:current.length+' товаров'}`));const tags=node('div','campaign-tags');tags.append(node('span','campaign-tag campaign-wb-'+c.status,wbStates[c.status]??'Статус '+c.status),node('span','campaign-tag',c.payment?.toUpperCase()??'Тип неизвестен'),node('span','campaign-tag',(c.placements??[]).map(x=>placements[x]??x).join(' + ')||'Зона неизвестна'));td.append(tags);if(c.payment==='cpm'&&c.placements?.includes('search'))td.append(btn('Фразы',()=>openPhrases(c),'button button-quiet campaign-phrases-button'));return td;}
+ function identity(c){const current=c.products.filter(p=>p.advertised!==false);const td=node('td','campaign-identity');const b=btn(c.name,()=>{expanded.has(c.id)?expanded.delete(c.id):expanded.add(c.id);render();},'campaign-name');b.setAttribute('aria-label',c.name);b.setAttribute('aria-expanded',String(expanded.has(c.id)));b.setAttribute('aria-controls','campaign-detail-'+c.id);td.append(b,node('small','',`ID ${c.id} · ${current.length===1?'WB '+current[0].nm_id:current.length+' товаров'}`));const tags=node('div','campaign-tags');tags.append(node('span','campaign-tag campaign-wb-'+c.status,wbStates[c.status]??'Статус '+c.status),node('span','campaign-tag',c.payment?.toUpperCase()??'Тип неизвестен'),node('span','campaign-tag',(c.placements??[]).map(x=>placements[x]??x).join(' + ')||'Зона неизвестна'));td.append(tags);if(compact.matches&&['cpc','cpm'].includes(c.payment)&&[4,9,11].includes(c.status))td.append(quickBid(c));if(c.payment==='cpm'&&c.placements?.includes('search'))td.append(btn('Фразы',()=>openPhrases(c),'button button-quiet campaign-phrases-button'));return td;}
  function stockCell(c){const state=api.stocks?.()??{};return window.PultStocks.cell(c.products.filter(p=>p.advertised!==false).map(p=>state.data?.by_product?.[String(p.nm_id)]??{article:p.vendor_code||String(p.nm_id),sizes:[],error:'Размеры не получены'}),state.data,state.error);}
  function bidderCell(c){const td=node('td','campaign-bidder');td.append(node('strong','',bidderLabel(c)),node('small','',strategyText(c.bidder?.strategy)));if(c.cluster_bidder)td.append(node('small','','Ставки кластеров: '+({running:'работает',paused:'на паузе',error:'ошибка'}[c.cluster_bidder.state]??'нет сведений')));return td;}
  function dailyStatistics(c){
@@ -116,14 +150,39 @@ window.PultCampaigns=(()=>{
  function allOrdersCell(t){const td=cell(fmt(t.quantity),rub(t.cost)+' за заказ');td.dataset.allOrders='quantity';if(t.cancelled_quantity>0)td.append(node('small','','Из них отменено: '+fmt(t.cancelled_quantity)));td.title=t.reason||'Все полученные заказы товаров кампании, рекламные и обычные. Расход этой кампании / все заказы. Данные: '+time(t.observed_at);return orderStatus(td,t);}
  function allDrrCell(t){const td=cell(pct(t.drr),t.amount==null?'Нет суммы общих заказов':'Заказано: '+rub(t.amount));td.dataset.allOrders='drr';td.title=t.reason||'Расход этой кампании / сумма всех заказов её товаров до СПП × 100%. Москва. Заказы: '+time(t.observed_at);return orderStatus(td,t);}
  function closeActionDialog(){modalVersion++;$('campaign-action-dialog').close();}
- function dialogBase(title){const d=$('campaign-action-dialog');modalVersion++;const header=node('div','campaign-dialog-header'),heading=node('h2','',title),close=btn('Закрыть',closeActionDialog,'button button-quiet');heading.id='campaign-action-title';close.setAttribute('aria-label','Закрыть окно');header.append(heading,close);d.replaceChildren(header);if(!d.open)d.showModal();return d;}
+ function dialogBase(title){const d=$('campaign-action-dialog');modalVersion++;const header=node('div','campaign-dialog-header'),heading=node('h2','',title),close=btn('Закрыть',closeActionDialog,'button button-quiet');heading.id='campaign-action-title';close.setAttribute('aria-label','Закрыть окно');header.append(heading,close);d.replaceChildren(header);if(!d.open)d.showModal();d.scrollTop=0;return d;}
 
  function field(form,label,name,value,type='number',attrs={}){const l=node('label','',label),input=node('input');input.type=type;input.name=name;input.value=value;input.required=true;for(const [k,v] of Object.entries(attrs))input.setAttribute(k,v);l.append(input);form.append(l);return input;}
  function select(form,label,name,value,options){const l=node('label','',label),input=node('select');input.name=name;input.setAttribute('aria-label',label);for(const [v,t] of options){const o=node('option','',t);o.value=v;input.append(o);}input.value=value;l.append(input);form.append(l);return input;}
  function openPhrases(c){window.PultClusterUI.open(c,{model:contract,period:chosenPeriod,canAct,refreshPositions,editBid:openClusterBid,editStrategy:openClusterStrategy,disableStrategy:campaign=>preview(campaign,{kind:'cluster_disable'})});}
+ function bidInput(c,d,form,b,action){
+  const input=field(form,'Новая ставка, ₽','bid',(b.value/100).toFixed(2).replace('.',','),'text',{inputmode:'decimal',autocomplete:'off',maxlength:12});
+  const hint=node('small','campaign-note');hint.setAttribute('aria-live','polite');
+  const submit=node('button','button button-primary','Показать изменение');submit.type='submit';
+  function check(){
+   const match=/^(\d+)(?:[.,](\d{1,2}))?$/.exec(input.value.trim());
+   const value=match?Number(match[1])*100+Number((match[2]||'').padEnd(2,'0')):NaN;
+   const max=action.kind==='cluster_bid'?b.max:100000000;
+   const why=!Number.isSafeInteger(value)?'Нужна сумма с точностью до копейки.':
+    value<b.min?'Минимум WB · '+rub(b.min/100):
+    value>max?'Максимум WB · '+rub(max/100):
+    value%b.step?'Шаг ставки · '+rub(b.step/100):
+    value===b.value?'Ставка не изменилась.':'';
+   hint.textContent=why||rub(b.value/100)+' → '+rub(value/100);
+   submit.disabled=!!why;
+   return why?null:value;
+  }
+  input.addEventListener('input',check);
+  input.addEventListener('focus',()=>input.select());
+  form.append(hint,submit,btn('Закрыть без сохранения',closeActionDialog));d.append(form);check();
+  form.addEventListener('submit',e=>{
+   e.preventDefault();if(busy)return;
+   const value=check();if(value!==null)void preview(c,{...action,value});
+  });
+ }
  function openClusterBid(c,nm,q){if(!canAct())return;const b=contract.clusterScope(c,nm,q.query).bid,d=dialogBase('Изменить ставку кластера'),form=node('form','campaign-action-form');d.append(node('p','',c.name+' · WB '+nm),node('p','','Кластер: '+q.query),node('p','',`Сейчас ${rub(b.value/100)} ${b.explicit?'— своя ставка':'— ставка товара'}. Минимум WB ${rub(b.min/100)}, максимум ${rub(b.max/100)}.`));
   if(c.cluster_bidder?.strategy?.enabled)d.append(node('p','campaign-note','Стратегия ставок включена и при следующей проверке может изменить ставку по своим правилам.'));
-  const input=field(form,'Новая ставка кластера, ₽','bid',(b.value/100).toFixed(2),'number',{min:b.min/100,max:b.max/100,step:b.step/100});const submit=node('button','button button-primary','Показать изменение');submit.type='submit';form.append(submit);form.addEventListener('submit',e=>{e.preventDefault();void preview(c,{kind:'cluster_bid',nm_id:nm,query:q.query,value:Math.round(Number(input.value)*100)});});form.append(btn('Закрыть без сохранения',closeActionDialog));d.append(form);
+  bidInput(c,d,form,b,{kind:'cluster_bid',nm_id:nm,query:q.query});
  }
  function openClusterStrategy(c,nm,query){if(!canAct())return;const active=contract.clusterRows(c,nm).filter(q=>q.state==='active');if(!active.length)return;const current=c.cluster_bidder?.strategy,old=current?.mode==='cluster_position'&&current.nm_id===nm?current:{},first=active.find(q=>q.query===query)??active[0],bid=contract.clusterScope(c,nm,first.query).bid;
   const d=dialogBase('Желаемое место в поиске WB'),form=node('form','campaign-action-form'),grid=node('div','form-grid');d.append(node('p','',c.name+' · WB '+nm),node('p','campaign-note','Москва · фактическая выдача серверного Chrome. Бидер повышает ставку, если товар ниже цели, и понижает, если выше. Минимум ставки берётся из WB.'));form.append(grid);
@@ -133,9 +192,14 @@ window.PultCampaigns=(()=>{
   const submit=node('button','button button-primary','Показать стратегию');submit.type='submit';form.append(submit);form.addEventListener('submit',e=>{e.preventDefault();const f=new FormData(form);void preview(c,{kind:'cluster_strategy',strategy:{mode:'cluster_position',enabled:f.get('enabled')==='true',nm_id:nm,query:f.get('query'),targetPosition:Number(f.get('targetPosition')),maxBid:Math.round(Number(f.get('maxBid'))*100),step:Math.round(Number(f.get('step'))*100),intervalMinutes:Number(f.get('intervalMinutes')),region:'Москва',timezone:'Asia/Yekaterinburg'}});});form.append(btn('Закрыть без сохранения',closeActionDialog));d.append(form);
  }
 
- function openBid(c,b){if(!canAct())return;const d=dialogBase('Изменить ставку'),form=node('form','campaign-action-form');d.append(node('p','',`${c.name} · WB ${b.nm_id} · ${placements[b.placement]} · ${c.payment.toUpperCase()}`),node('p','',`Сейчас ${rub(b.value/100)}. Минимум WB ${rub(b.min/100)}.`));
+ function openBid(c,b){
+  if(busy)return;
+  if(bidDisabled(c,b)){
+   dialogBase('Ставка WB');dialogNotice(unavailable()||'Изменение сейчас недоступно.');return;
+  }
+  const d=dialogBase('Изменить ставку'),form=node('form','campaign-action-form');d.append(node('p','',`${c.name} · WB ${b.nm_id} · ${placements[b.placement]} · ${c.payment.toUpperCase()}`),node('p','',`Сейчас ${rub(b.value/100)}. Минимум WB ${rub(b.min/100)}.`));
   if(c.bidder?.state==='running'&&c.bidder.strategy?.mode==='bid')d.append(node('p','campaign-note',`Бидер включён. Его следующая проверка ${time(c.bidder.next_check)} может изменить ставку по действующей стратегии.`));
-  const input=field(form,'Новая ставка, ₽','bid',(b.value/100).toFixed(2),'number',{min:b.min/100,step:b.step/100,max:1000000});const submit=node('button','button button-primary','Показать изменение');submit.type='submit';form.append(submit);form.addEventListener('submit',e=>{e.preventDefault();void preview(c,{kind:'bid',nm_id:b.nm_id,placement:b.placement,value:Math.round(Number(input.value)*100)});});form.append(btn('Закрыть без сохранения',closeActionDialog));d.append(form);
+  bidInput(c,d,form,b,{kind:'bid',nm_id:b.nm_id,placement:b.placement});
  }
  function openStrategy(c){if(!canAct())return;if(c.payment==='cpm'&&c.placements?.includes('search')){const p=c.products.find(p=>p.advertised!==false&&p.clusters?.rows?.some(q=>q.state==='active'));if(p)return openClusterStrategy(c,p.nm_id,p.clusters.rows.find(q=>q.state==='active').query);}const d=dialogBase('Стратегия Бидера ВБ'),s=c.bidder?.strategy??{},form=node('form','campaign-action-form'),grid=node('div','form-grid');form.append(grid);d.append(node('p','',c.name),node('p','campaign-note','Правило действует только на выбранный товар и зону. Оценка по завершённым дням WB. Наблюдение не меняет рекламу.'));
   const scope=select(grid,'Товар и зона','scope',s.nm_id+':'+s.placement,c.bids.map(b=>[b.nm_id+':'+b.placement,'WB '+b.nm_id+' · '+placements[b.placement]]));if(!scope.value&&scope.options.length)scope.selectedIndex=0;
@@ -157,9 +221,9 @@ window.PultCampaigns=(()=>{
   if(action.kind==='bid')return `${c.name} · WB ${action.nm_id} · ${placements[action.placement]} · ${action.payment.toUpperCase()}: ${rub(action.old/100)} → ${rub(action.value/100)} ${action.payment==='cpc'?'за клик':'за 1 000 показов'}.`;
   if(action.kind==='disable')return 'Выключить автоматическое управление Бидера ВБ в кампании '+c.name+'. Реклама WB продолжит работать.';
   const s=action.strategy;return `${c.name} · WB ${s.nm_id} · ${placements[s.placement]}. ${s.enabled?'Включить':'Сохранить выключенным'}: ${strategyText(s)}. Не менее ${s.minViews} показов, ${s.minClicks} кликов, ${s.minOrders} заказов. Проверка каждые ${s.intervalMinutes} мин. ${s.mode==='bid'?`Ставка ${rub(s.minBid/100)} — ${rub(s.maxBid/100)}, шаг ${rub(s.step/100)}. Выше цели: ${s.above==='decrease'?'снизить':'сохранить'}, ниже цели: ${s.below==='increase'?'повысить':'сохранить'}.`:''} Екатеринбург.`;}
- async function preview(c,action){if(!canAct())return;try{contract.validateAction(c,action);}catch{const d=$('campaign-action-dialog');d.append(node('p','form-error','Проверьте поля, допустимые ставки WB и границы стратегии.'));return;}const attempt=generation,version=modalVersion;busy=true;setDialogBusy(true);render();try{const {command}=await api.request({operation:'preview',campaign_id:c.id,action},()=>generation===attempt);if(generation!==attempt||version!==modalVersion||!api.hasSession())return;const d=dialogBase('Подтвердить точное изменение');d.append(node('p','',actionDescription(c,command.action)),node('p','campaign-note','Версия '+command.content_hash.slice(0,12)+' · Срок '+time(command.expires_at)+' · Екатеринбург'));const b=btn('Подтверждаю изменение',()=>confirm(command));d.append(b);}catch(e){if(generation===attempt&&version===modalVersion)$('campaign-action-dialog').append(node('p','form-error',e.status===409?'Данные изменились или устарели. Обновите кампании.':'Не удалось подготовить изменение. Ничего не подтверждено.'));}finally{if(generation===attempt){busy=false;setDialogBusy(false);render();}}}
+ async function preview(c,action){if(busy)return;if(!canAct())return dialogNotice(unavailable());try{contract.validateAction(c,action);}catch{const d=$('campaign-action-dialog');d.append(node('p','form-error','Проверьте поля, допустимые ставки WB и границы стратегии.'));return;}const attempt=generation,version=modalVersion;busy=true;setDialogBusy(true);render();try{const {command}=await api.request({operation:'preview',campaign_id:c.id,action},()=>generation===attempt);if(generation!==attempt||version!==modalVersion||!api.hasSession())return;const d=dialogBase('Подтвердить точное изменение');d.append(node('p','',actionDescription(c,command.action)),node('p','campaign-note','Версия '+command.content_hash.slice(0,12)+' · Срок '+time(command.expires_at)+' · Екатеринбург'));const b=btn('Подтверждаю изменение',()=>confirm(command));d.append(b);}catch(e){if(generation===attempt&&version===modalVersion)$('campaign-action-dialog').append(node('p','form-error',e.status===409?'Данные изменились или устарели. Обновите кампании.':'Не удалось подготовить изменение. Ничего не подтверждено.'));}finally{if(generation===attempt){busy=false;setDialogBusy(false);render();}}}
  function setDialogBusy(value){for(const b of $('campaign-action-dialog').querySelectorAll('button,input,select'))if(!b.textContent.startsWith('Закрыть'))b.disabled=value;}
- async function confirm(command){if(!canAct()||Date.parse(command.expires_at)<=Date.now())return;const attempt=generation;busy=true;setDialogBusy(true);render();try{const {command:result}=await api.request({operation:'confirm',id:command.id,content_hash:command.content_hash},()=>generation===attempt);if(generation!==attempt||!api.hasSession())return;$('campaign-action-dialog').close();message=states[result.status]+' · '+(result.status==='queued'?'Гермес перепроверит текущие значения перед действием.':result.result??'');}catch(e){if(generation===attempt){$('campaign-action-dialog').close();message=e.status===409?'Изменение устарело или кампания занята другим действием. Обновите данные.':'Ответ не получен. Обновите историю и проверьте статус; повторно изменение не отправляем.';}}finally{if(generation===attempt){busy=false;ready=false;render();void load(message);}}}
+ async function confirm(command){if(busy)return;if(!canAct())return dialogNotice(unavailable());if(!(Date.parse(command.expires_at)>Date.now()))return dialogNotice('Срок подтверждения истёк. Ставка не отправлена.');const attempt=generation;busy=true;setDialogBusy(true);render();try{const {command:result}=await api.request({operation:'confirm',id:command.id,content_hash:command.content_hash},()=>generation===attempt);if(generation!==attempt||!api.hasSession())return;$('campaign-action-dialog').close();message=states[result.status]+' · '+(result.status==='queued'?'Гермес перепроверит текущие значения перед действием.':result.result??'');}catch(e){if(generation===attempt){$('campaign-action-dialog').close();message=e.status===409?'Изменение устарело или кампания занята другим действием. Обновите данные.':'Ответ не получен. Обновите историю и проверьте статус; повторно изменение не отправляем.';}}finally{if(generation===attempt){busy=false;ready=false;render();void load(message);}}}
  let pendingLoad=null;
  async function background(valid){
   if(!active||loading||busy||!api.hasSession())return false;
@@ -186,5 +250,5 @@ window.PultCampaigns=(()=>{
   finally{busy=false;await load(message);}
  }
  function reset(){window.PultClusterUI?.close();generation++;loading=false;busy=false;ready=false;snapshot=null;commands=[];positionRequests=[];expanded.clear();expandedPhrases.clear();$('campaign-action-dialog').close();render();if(active&&api.hasSession())void load();}
- return {refresh:()=>active?refreshPositions():load(),mount(options){api=options;window.PultTraffic.subscribe((v,quiet)=>{if(quiet&&active&&v.name==='campaigns'&&v.market==='wb')window.PultTraffic.live('campaigns',background);});for(const b of document.querySelectorAll('[data-campaign-list]'))b.addEventListener('click',()=>{list=b.dataset.campaignList;render();});for(const id of ['campaigns-search','campaigns-payment','campaigns-placement','campaigns-start','campaigns-end'])$(id).addEventListener('input',render);$('campaigns-refresh').addEventListener('click',()=>refreshPositions());window.addEventListener('pult-stocks',render);window.addEventListener('pult-orders',()=>{if(active)render();});window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(window.PultTraffic.sameSession(e))return;if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('offline',()=>{ready=false;$('campaign-action-dialog').close();render();});$('campaign-action-dialog').addEventListener('cancel',e=>{e.preventDefault();closeActionDialog();});render();},open(){active=true;void load();},close(){window.PultClusterUI?.close();active=false;$('campaign-action-dialog').close();}};
+ return {refresh:()=>active?refreshPositions():load(),mount(options){api=options;compact.addEventListener('change',()=>{if(active)render();});window.PultTraffic.subscribe((v,quiet)=>{if(quiet&&active&&v.name==='campaigns'&&v.market==='wb')window.PultTraffic.live('campaigns',background);});for(const b of document.querySelectorAll('[data-campaign-list]'))b.addEventListener('click',()=>{list=b.dataset.campaignList;render();});for(const id of ['campaigns-search','campaigns-payment','campaigns-placement','campaigns-start','campaigns-end'])$(id).addEventListener('input',render);$('campaigns-refresh').addEventListener('click',()=>refreshPositions());window.addEventListener('pult-stocks',render);window.addEventListener('pult-orders',()=>{if(active)render();});window.addEventListener('pult-session',reset);window.addEventListener('storage',e=>{if(window.PultTraffic.sameSession(e))return;if(e.key===null||e.key==='pult-upravleniya:owner-session:v1')reset();});window.addEventListener('offline',()=>{ready=false;$('campaign-action-dialog').close();render();});$('campaign-action-dialog').addEventListener('cancel',e=>{e.preventDefault();closeActionDialog();});render();},open(){active=true;void load();},close(){window.PultClusterUI?.close();active=false;$('campaign-action-dialog').close();}};
 })();
