@@ -226,6 +226,21 @@ window.PultMarkets=(()=>{
   for(let at=Date.parse(r.end);at>=Date.parse(r.start);at-=86400000){const day=new Date(at).toISOString().slice(0,10),weekday=new Intl.DateTimeFormat('ru-RU',{weekday:'short',timeZone:'UTC'}).format(new Date(at));append(body,day.slice(8)+'.'+day.slice(5,7)+'.'+day.slice(0,4)+' ('+weekday+')',campaignDayMetrics(c,rows.filter(x=>x.date===day)),day,day);}
   table.append(body);scroll.append(table);wrap.append(scroll);return wrap;
  }
+ // ЕКБ = UTC+5. До конца 20-минутного окна публикации действует предыдущий срез.
+ const bonusHours=[9,13,17,21]
+ const bonusSchedule='каждые 4 часа · '+bonusHours.map(h=>String(h).padStart(2,'0')+':09').join(', ')+' ЕКБ'
+ function bonusLate(stamp,now){
+  const minute=60000, day=1440*minute, ekb=5*60*minute
+  const cutoff=now-20*minute
+  const midnight=Math.floor((cutoff+ekb)/day)*day-ekb
+  let due=midnight-day+(bonusHours[bonusHours.length-1]*60+9)*minute
+  for(const hour of bonusHours){
+   const slot=midnight+(hour*60+9)*minute
+   if(slot>cutoff)break
+   due=slot
+  }
+  return stamp<due
+ }
  function bonusInfo(c,history,now=Date.now()){
   const row=history?.[String(c.id)]
   const key=items=>items.map(String).sort().join(',')
@@ -238,7 +253,7 @@ window.PultMarkets=(()=>{
   const note='Ozon Seller · бонусы на товар · '+when(row.observed_at)+' ЕКБ'
   const membership=Date.parse(row.scope_at)
   const outdated=row.scope_at!=null&&(!Number.isFinite(membership)||membership>now||now-membership>20*60000)
-  const stale=row.error?'ошибка загрузки':row.skipped?'пропуск чтения':row.mismatch?'расхождение чтений':outdated?'состав устарел':now-stamp>75*60000?'данные устарели':''
+  const stale=row.error?'ошибка загрузки':row.skipped?'пропуск чтения':row.mismatch?'расхождение чтений':outdated?'состав устарел':bonusLate(stamp,now)?'данные устарели':''
   const date=row.expires_on
   const day=typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date?date:null
   const expiry=day?' · Дата сгорания '+day.split('-').reverse().join('.'):''
@@ -261,8 +276,8 @@ window.PultMarkets=(()=>{
   const reason={mismatch:'расхождение данных',skipped:'пропуск чтения',error:'ошибка чтения'}[sync.warning]
   const valid=Number.isFinite(stamp)&&stamp<=now
   const at=valid?' · '+when(sync.observed_at)+' ЕКБ':' · нет подтверждённого среза'
-  const state=reason||(valid&&now-stamp>75*60000?'задержка':'')
-  return source+(sync.hourly===true?' · не чаще раза в час':' · контрольный срез')+at+(state?' · '+state:'')
+  const state=reason||(valid&&bonusLate(stamp,now)?'задержка':'')
+  return source+' · '+bonusSchedule+at+(state?' · '+state:'')
  }
  function renderCampaigns(){
   const root=$('ozon-campaign-table'),expanded=new Set([...root.querySelectorAll('details[data-campaign-products][open]')].map(e=>e.dataset.campaignProducts)),expandedDays=new Set([...root.querySelectorAll('[data-campaign-days]:not([hidden])')].map(e=>e.dataset.campaignDays));root.replaceChildren();window.PultOzonActions?.update(chosen==='ozon'?snapshot:null,commands);const campaigns=available()?snapshot.campaigns??[]:[];
